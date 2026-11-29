@@ -1296,10 +1296,17 @@ class WinPlatform final : public AppPlatform
             {
                 return true;
             }
+            is_in_query_             = true;
+            is_query_declined_       = false;
             const std::string reason = session_query_handler_();
+            is_in_query_             = false;
             if (reason.empty())
             {
                 return true;
+            }
+            if (is_query_declined_)
+            {
+                return false; // canceled before the handler returned: refused, with no reason left behind
             }
             const std::wstring wide = WideOf(reason);
             if (ShutdownBlockReasonCreate(hwnd, wide.c_str()) != FALSE)
@@ -1449,6 +1456,10 @@ class WinPlatform final : public AppPlatform
 
     void DeclineQuitFromOutside() override
     {
+        if (is_in_query_)
+        {
+            is_query_declined_ = true;
+        }
         if (blocking_window_ != nullptr)
         {
             ShutdownBlockReasonDestroy(blocking_window_); // the person canceled: the session may end when it asks again
@@ -1508,6 +1519,8 @@ class WinPlatform final : public AppPlatform
     std::function<void()>
         session_end_handler_; ///< the app's complete ending, run first when the session ends; may be empty.
     std::function<std::string()> session_query_handler_; ///< the app's reason to hold the session's end; may be empty.
+    bool                         is_in_query_{false};    ///< the session query's handler is running.
+    bool                         is_query_declined_{false}; ///< the app canceled inside that handler.
     HWND                         blocking_window_{nullptr}; ///< the window whose shutdown block reason is set, if any.
     /** The menu bar and its choosing, shared with every window's shortcuts and commands. */
     std::shared_ptr<MenuBarController> menu_{std::make_shared<MenuBarController>()};
