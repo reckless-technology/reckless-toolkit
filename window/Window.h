@@ -10,6 +10,7 @@
 #include "GpuDrawing.h"
 #include "ProcessEnvironment.h"
 #include "RawKey.h"
+#include "Redraw.h"
 #include "View.h"
 #include "VisibilityGate.h"
 
@@ -185,6 +186,31 @@ class ChildWindow
         reports or logs its drawing reads this rather than keeping SetDrawing's answer.
         @return  the drawing in force */
     virtual DrawingState DrawingNow() const
+    {
+        return {};
+    }
+
+    /** How the window keeps what its views ask to paint again (docs/window/redraw.md): one bounding rectangle, as it
+        always did, or a short list of rectangles with each request cut to what shows of its view
+        (RedrawRequest). **Nothing until it is asked**: a window whose owner never calls this paints as it always did,
+        and `RedrawRequest{}` puts a window back. It may be called at any time; the window is painted whole once on a
+        change. RECKLESS_REDRAW=bounding in the environment keeps the one rectangle whatever is asked, and
+        RECKLESS_REDRAW_CHECK set to a number of frames gives `check_every` to a request for rectangles that gave none.
+
+        **Where a window has no list yet** - on Windows and macOS until their surfaces take it - the request is
+        accepted, the window goes on painting one bounding rectangle, and the answer says so.
+        @param request  what the owner asks for; `RedrawRequest{}` for the default
+        @return         what the window now does */
+    virtual Redraw SetRedraw(const RedrawRequest &request)
+    {
+        (void)request;
+        return Redraw::kBoundingRectangle;
+    }
+
+    /** What the window has painted since it was made, kept in both modes so an owner measures before and after with
+        the same numbers. All zero where the window does not count yet (Windows and macOS).
+        @return  the counts */
+    virtual RedrawCounts RedrawCountsNow() const
     {
         return {};
     }

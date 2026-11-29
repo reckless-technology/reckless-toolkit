@@ -4,11 +4,14 @@
 // (view::Host::DoesClipInvalidations, in View::Repaint and ZoomView).
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "DirtyRegion.h"
+#include "Redraw.h"
 #include "View.h"
 #include "ZoomView.h"
 
@@ -214,6 +217,40 @@ TEST(DirtyRegion, AShorterLimitJoinsTheListDownAtOnce)
     EXPECT_EQ(region.Take().size(), 1u);
     region.AddWhole();
     EXPECT_EQ(region.Take().front(), (RectI{0, 0, 8000, 8000}));
+}
+
+// ---- what the environment says of a request
+// ---------------------------------------------------------------------------
+
+TEST(RedrawRequestChosen, AnAppThatAsksForNothingGetsNothingWhateverTheEnvironmentSaysOfTheCheck)
+{
+    using reckless::window::ChosenRedraw;
+    using reckless::window::Redraw;
+    using reckless::window::RedrawRequest;
+    const auto none = std::optional<std::string>();
+    const auto five = std::optional<std::string>("5");
+    EXPECT_EQ(ChosenRedraw({}, none, none).redraw, Redraw::kBoundingRectangle);
+    EXPECT_EQ(ChosenRedraw({}, none, five).check_every, 0) << "the check word is for a request for rectangles";
+    EXPECT_EQ(ChosenRedraw({Redraw::kRectangles, 0}, none, none).redraw, Redraw::kRectangles);
+    EXPECT_EQ(ChosenRedraw({Redraw::kRectangles, 0}, none, five).check_every, 5);
+    EXPECT_EQ(ChosenRedraw({Redraw::kRectangles, 3}, none, five).check_every, 3) << "a request that gave one keeps it";
+    for (const char *word : {"0", "-2", "x", "3x", ""})
+    {
+        EXPECT_EQ(ChosenRedraw({Redraw::kRectangles, 0}, none, std::optional<std::string>(word)).check_every, 0)
+            << "'" << word << "' is no number of frames";
+    }
+}
+
+TEST(RedrawRequestChosen, TheWordBoundingKeepsOneRectangleAndNothingElseDoes)
+{
+    using reckless::window::ChosenRedraw;
+    using reckless::window::Redraw;
+    const auto none = std::optional<std::string>();
+    EXPECT_EQ(ChosenRedraw({Redraw::kRectangles, 0}, std::optional<std::string>("bounding"), none).redraw,
+              Redraw::kBoundingRectangle);
+    EXPECT_EQ(ChosenRedraw({Redraw::kRectangles, 0}, std::optional<std::string>("rectangles"), none).redraw,
+              Redraw::kRectangles)
+        << "any other word leaves it to the request";
 }
 
 // ---- a request cut to what shows ------------------------------------------------------------------------------------
