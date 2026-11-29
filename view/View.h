@@ -178,6 +178,15 @@ class Host
         @param root_area  the rectangle to paint again, in the root's coordinates, in pixels */
     virtual void Invalidate(gfx::RectI root_area) = 0;
 
+    /** Whether a view's request to be painted again is cut to what shows of the view through its parents' bounds
+        before it reaches Invalidate (View::Repaint). False for every host until a window is asked for a list of
+        rectangles (window/Redraw.h); where false, a request reaches Invalidate exactly as the view made it.
+        @return  true when requests are cut */
+    virtual bool DoesClipInvalidations() const
+    {
+        return false;
+    }
+
     /** The pointer's shape, as the view under it asks.
         @param cursor  the shape */
     virtual void SetCursor(Cursor cursor)
@@ -626,6 +635,23 @@ class View
         }
         if (Host *h = host())
         {
+            if (h->DoesClipInvalidations())
+            {
+                // Cut to what shows: moved up through each parent's coordinates and cut to that parent's bounds, which
+                // clip every pixel of what is drawn inside them. Not cut to this view's own bounds: a view may ask for
+                // pixels round itself that its parent draws.
+                gfx::RectI cut = area;
+                for (const View *v = this; v->parent_ != nullptr; v = v->parent_)
+                {
+                    cut = cut.Translated(v->bounds_.TopLeft()).Intersection(v->parent_->LocalBounds());
+                    if (cut.IsEmpty())
+                    {
+                        return;
+                    }
+                }
+                h->Invalidate(cut);
+                return;
+            }
             const gfx::PointI origin = ToRoot(gfx::PointI{0, 0});
             h->Invalidate(area.Translated(origin));
         }

@@ -291,6 +291,14 @@ class ZoomView final : public View, private Host
         Repaint(scaled.SmallestIntegerContainer().Expanded(1));
     }
 
+    /** The content's requests are cut as the window's are: when this view's own host cuts, so does the tree inside.
+        @return  what this view's own host answers; false with none */
+    bool DoesClipInvalidations() const override
+    {
+        const Host *h = host();
+        return h != nullptr && h->DoesClipInvalidations();
+    }
+
     /** A popup of the content's: its content shown at this zoom (ZoomedPopup) in a popup of the window's.
         @param popup_content    the popup's view tree; the caller owns it and keeps it alive while the popup is open
         @param at               the popup's top left, in the content's coordinates, in pixels
