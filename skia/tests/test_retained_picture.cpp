@@ -81,9 +81,11 @@ RectI PixelsOf(RectI design, double scale)
         static_cast<int>(std::ceil(design.right() * scale)), static_cast<int>(std::ceil(design.bottom() * scale)));
 }
 
+/** A pixel as Skia's ARGB color: the surface's own byte order (RGBA on one platform, BGRA on another) is not the
+ * test's. */
 std::uint32_t PixelAt(const SkBitmap &bitmap, int x, int y)
 {
-    return *bitmap.getAddr32(x, y);
+    return static_cast<std::uint32_t>(bitmap.getColor(x, y));
 }
 
 /** A root 200 by 160 whose size is a whole number of pixels at each scale the tests use. */
