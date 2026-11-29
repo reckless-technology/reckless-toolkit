@@ -296,6 +296,16 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     # measured in green CI of this repository and vst-plugins on Linux, Windows and macOS (12.98 s, on Windows (MSVC) in this repository's run 43642585588), 25.96 s, rounded up to 30.
     set_tests_properties(child_window PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
 
+    # The child window kept on a list of rectangles (ChildWindow::SetRedraw, window/DirtyRegion.h), on Linux under
+    # xvfb-run: what a window not asked paints, what one asked paints, an Expose, a show and the window's own check.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(reckless_redraw_window_test tests/test_redraw_window.cpp)
+        target_link_libraries(reckless_redraw_window_test PRIVATE reckless_window reckless_test_host_window
+                                                                  reckless_warnings GTest::gtest_main)
+        add_test(NAME redraw_window COMMAND reckless_redraw_window_test)
+        set_tests_properties(redraw_window PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
+    endif()
+
     # The child window drawn on the GPU (tests/test_gpu_window.cpp), apart from the window's own suite because it links
     # the GPU's back end, which that suite must not: it holds a window that carries none of it. On Windows, a known
     # frame drawn on the GPU and read back off the canvas and off the screen, at other scales, through a lost GPU and
