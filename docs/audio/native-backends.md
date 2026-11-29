@@ -344,9 +344,9 @@ Decided and built on 2026-11-28 (issue #102): `MidiSystem` sends as well as rece
 `OpenOutput(name, port)` opens one as a port number from 0 to `kMidiOutputPorts - 1` (63), finding the name as `Open`
 finds an input's; several are open at once. `Send(port, time_nanoseconds, bytes, size)` queues one message to leave
 at that time on `NowNanoseconds()`'s clock, or at once if the time has passed, and returns false when the port is not
-open, its queue is full, or the message is not one whole channel message or system real-time message of the length its
-status asks (`IsSendableMidiMessage`). **System exclusive is not sent**, nor running status, nor the system common
-messages. `CloseAll()` closes the outputs too, and nothing is sent after it returns: what was queued and not yet sent
+open, its queue is full, or the message is not one whole channel message, song position pointer (`0xF2`, two data
+bytes) or system real-time message of the length its status asks (`IsSendableMidiMessage`). **System exclusive is not
+sent**, nor running status, nor the system common messages other than song position. `CloseAll()` closes the outputs too, and nothing is sent after it returns: what was queued and not yet sent
 is dropped, what a back end had handed its platform ahead of the time with it, and the sender has stopped. `Send` is
 for any thread, an audio callback among them, and for several at once on one port; the rest is the owner's thread's. A
 device that goes away is not reported, as it is not for an input.

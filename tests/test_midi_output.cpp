@@ -93,7 +93,7 @@ TEST(MidiOutputMessages, AreWholeChannelOrRealTimeMessagesOfTheirStatusesLength)
     EXPECT_FALSE(IsSendableMidiMessage(sysex, 3)) << "system exclusive is not sent";
     EXPECT_FALSE(IsSendableMidiMessage(sysex, 1));
     for (const std::uint8_t common :
-         std::initializer_list<std::uint8_t>{0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF9, 0xFD})
+         std::initializer_list<std::uint8_t>{0xF1, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF9, 0xFD})
     {
         for (int size = 1; size <= 3; ++size)
         {
@@ -101,6 +101,27 @@ TEST(MidiOutputMessages, AreWholeChannelOrRealTimeMessagesOfTheirStatusesLength)
             EXPECT_FALSE(IsSendableMidiMessage(message, size)) << int{common} << " of " << size;
         }
     }
+}
+
+TEST(MidiOutputMessages, SongPositionPointerIsThreeBytesWithTwoDataBytes)
+{
+    using reckless::audio::SendableMidiLength;
+    EXPECT_EQ(SendableMidiLength(0xF2), 3) << "song position pointer";
+    const std::uint8_t position[] = {0xF2, 0x11, 0x02}; // 0x11 + (0x02 << 7) = 273
+    EXPECT_TRUE(IsSendableMidiMessage(position, 3));
+    const std::uint8_t origin[] = {0xF2, 0x00, 0x00};
+    EXPECT_TRUE(IsSendableMidiMessage(origin, 3)) << "position zero";
+    const std::uint8_t top[] = {0xF2, 0x7F, 0x7F};
+    EXPECT_TRUE(IsSendableMidiMessage(top, 3)) << "the largest position";
+
+    EXPECT_FALSE(IsSendableMidiMessage(position, 2)) << "a short song position pointer";
+    EXPECT_FALSE(IsSendableMidiMessage(position, 1)) << "a song position pointer with no data";
+    const std::uint8_t low_high_set[] = {0xF2, 0x91, 0x02};
+    EXPECT_FALSE(IsSendableMidiMessage(low_high_set, 3)) << "a low data byte with its top bit set";
+    const std::uint8_t high_set[] = {0xF2, 0x11, 0x82};
+    EXPECT_FALSE(IsSendableMidiMessage(high_set, 3)) << "a high data byte with its top bit set";
+    const std::uint8_t status_as_data[] = {0xF2, 0xF8, 0x02};
+    EXPECT_FALSE(IsSendableMidiMessage(status_as_data, 3)) << "a status where a data byte goes";
 }
 
 TEST(MidiOutputQueues, HandOnInOrderAndSayWhenFullKeepingWhatTheyHold)
@@ -601,6 +622,35 @@ TEST(OfflineMidiOutputs, RecordWhatTheyAreSentInTheOrderOfTheTimes)
     EXPECT_FALSE(midi.Send(9, 20, clock, 1));
     ASSERT_EQ(midi.Sent().size(), 1u) << "what was accepted before the close is kept";
     EXPECT_EQ(midi.Sent()[0].time, 10);
+}
+
+TEST(OfflineMidiOutputs, SongPositionPointerComesOutByteForByte)
+{
+    OfflineMidiSystem midi({"Keys"}, {"Clock"});
+    ASSERT_TRUE(midi.OpenOutput("Clock", 3));
+    const std::uint8_t position[] = {0xF2, 0x11, 0x02};
+    EXPECT_TRUE(midi.Send(3, 4000, position, 3));
+    EXPECT_FALSE(midi.Send(3, 4000, position, 2)) << "refused, and not recorded";
+    ASSERT_EQ(midi.Sent().size(), 1u);
+    EXPECT_EQ(midi.Sent()[0].port, 3);
+    EXPECT_EQ(midi.Sent()[0].time, 4000);
+    EXPECT_EQ(midi.Sent()[0].bytes, (std::vector<std::uint8_t>{0xF2, 0x11, 0x02}));
+}
+
+TEST(MidiOutputPorts, SongPositionPointerReachesTheQueueByteForByte)
+{
+    MidiOutputPorts ports;
+    MidiOutputQueue queue;
+    ports.Publish(7, queue);
+    const std::uint8_t position[] = {0xF2, 0x7F, 0x7F};
+    EXPECT_TRUE(ports.Send(7, 5678, position, 3));
+    MidiOutputMessage message;
+    ASSERT_TRUE(queue.TryPop(message));
+    EXPECT_EQ(message.time, 5678);
+    EXPECT_EQ(message.size, 3);
+    EXPECT_EQ(message.bytes, (std::array<std::uint8_t, 3>{0xF2, 0x7F, 0x7F}));
+    EXPECT_FALSE(queue.TryPop(message));
+    ports.Withdraw(7);
 }
 
 TEST(OfflineMidiOutputs, TakeSendsFromManyThreadsRacingCloseAll)
