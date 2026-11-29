@@ -64,6 +64,7 @@ TEST(ChildWindow, AUriListsFilePathsArePercentDecodedAndAStrayPercentIsItself)
 // Xlib last: its macros (None, Bool, Status) would reach into the headers above.
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
+#include <X11/Xutil.h>
 #include <X11/keysym.h>
 
 namespace
@@ -569,6 +570,54 @@ TEST(ChildWindow, ATopLevelThatIsUnmappedIsNotDrawnOrGivenFramesAndDrawsOnceAsIt
     EXPECT_EQ(counter.painted, painted_before + 1) << "the 30 requests made while unmapped were one draw, at once";
     EXPECT_TRUE(child->IsVisibleOnScreen());
     child.reset();
+}
+
+TEST(ChildWindow, ATopLevelTheWindowManagerHasIconicIsHiddenAndOneItHasNormalIsNot)
+{
+    // A window manager may keep a minimized window mapped and say so in WM_STATE (and _NET_WM_STATE_HIDDEN): iconic is
+    // hidden, read on the PropertyNotify. Nothing else is guessed: a mapped window that is covered is drawn.
+    reckless::test::TestHostWindow top(240, 160);
+    if (!top.Valid())
+    {
+        if (reckless::test::WindowRequired())
+        {
+            FAIL() << "the run promises a window and there is no display";
+        }
+        GTEST_SKIP() << "no display";
+    }
+    reckless::view::View root;
+    root.SetBounds({240, 160});
+    top.Show(true);
+    auto        loop  = std::make_unique<TurnedLoop>();
+    TurnedLoop &turns = *loop;
+    auto        child = reckless::window::CreateChildWindow(top.Parent(), root, 240, 160, 1.0f, std::move(loop));
+    ASSERT_NE(child, nullptr);
+    ASSERT_TRUE(child->IsVisibleOnScreen());
+
+    Display *display = XOpenDisplay(nullptr);
+    ASSERT_NE(display, nullptr);
+    const auto toplevel  = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(top.Parent()));
+    const Atom wm_state  = XInternAtom(display, "WM_STATE", False);
+    const auto set_state = [&](long state) {
+        const long value[2] = {state, 0};
+        XChangeProperty(display, toplevel, wm_state, wm_state, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char *>(value), 2);
+        XSync(display, False);
+    };
+    const auto turn_until = [&](bool wanted) {
+        for (int i = 0; i < 400 && child->IsVisibleOnScreen() != wanted; ++i)
+        {
+            turns.WaitOnWatches(5);
+            turns.TurnTimer();
+        }
+        return child->IsVisibleOnScreen() == wanted;
+    };
+    set_state(IconicState);
+    EXPECT_TRUE(turn_until(false)) << "iconic: hidden";
+    set_state(NormalState);
+    EXPECT_TRUE(turn_until(true)) << "normal again: visible";
+    child.reset();
+    XCloseDisplay(display);
 }
 
 namespace

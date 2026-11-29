@@ -393,7 +393,7 @@ class LinuxConnection
     void WatchParent(::Window parent, LinuxSurface *surface)
     {
         parent_watch_[parent] = surface;
-        XSelectInput(display_, parent, StructureNotifyMask | VisibilityChangeMask);
+        XSelectInput(display_, parent, StructureNotifyMask | VisibilityChangeMask | PropertyChangeMask);
     }
 
     /** `surface` takes the drops dragged over `top_level`, a window of another's that names it its XDND proxy: the
@@ -1106,23 +1106,22 @@ class LinuxSurface : public view::Host
         return drawing_;
     }
 
-    LinuxConnection     &connection_;      ///< the connection the window is on
-    Display             *display_;         ///< the connection's display
-    ::Window             window_;          ///< the X window drawn in
-    Visual              *visual_;          ///< the window's visual
-    int                  depth_;           ///< the window's depth, in bits
-    view::View          &root_;            ///< the root of the tree drawn
-    view::MouseRouter    router_;          ///< hands the mouse and keys to the tree
-    float                scale_;           ///< window pixels per design pixel
-    int                  pixel_width_{1};  ///< the raster's width, in pixels
-    int                  pixel_height_{1}; ///< the raster's height, in pixels
-    gfx::RectI           dirty_;           ///< the part of the raster to draw and put on screen again, in pixels
-    bool                 released_{false}; ///< true once Release ran: nothing of the surface reaches the display
-    VisibilityGate       gate_;            ///< whether the window may draw and be given frames, by what X says of it
-    bool                 is_fully_obscured_{false}; ///< the last VisibilityNotify said fully obscured
-    int                  ticks_since_poll_{0};      ///< ticks since the visibility was last read from the server
-    static constexpr int kTicksBetweenVisibilityPolls = 15; ///< about a quarter of a second of 16 ms ticks
-    bool                 popup_does_not_watch_{false};      ///< a popup is shown by its opener, and tracks nothing
+    LinuxConnection  &connection_;      ///< the connection the window is on
+    Display          *display_;         ///< the connection's display
+    ::Window          window_;          ///< the X window drawn in
+    Visual           *visual_;          ///< the window's visual
+    int               depth_;           ///< the window's depth, in bits
+    view::View       &root_;            ///< the root of the tree drawn
+    view::MouseRouter router_;          ///< hands the mouse and keys to the tree
+    float             scale_;           ///< window pixels per design pixel
+    int               pixel_width_{1};  ///< the raster's width, in pixels
+    int               pixel_height_{1}; ///< the raster's height, in pixels
+    gfx::RectI        dirty_;           ///< the part of the raster to draw and put on screen again, in pixels
+    bool              released_{false}; ///< true once Release ran: nothing of the surface reaches the display
+    VisibilityGate    gate_;            ///< whether the window may draw and be given frames, by what X says of it
+    bool              is_fully_obscured_{false}; ///< the last VisibilityNotify said fully obscured
+    ::Window          iconic_window_{0}; ///< the window whose iconic state hides this one: the host's; 0 for none
+    bool              popup_does_not_watch_{false}; ///< a popup is shown by its opener, and tracks nothing
 
   private:
     /** The atoms XDND names its messages and its selection by, interned once by AcceptDrops. */
@@ -1276,38 +1275,92 @@ class LinuxSurface : public view::Host
     }
 
   public:
-    /** The window's visibility taken from X again, after a signal that may have changed it: viewable (mapped with every
-        window above it mapped) and not reported fully obscured. A change is told to the gate; a window that shows draws
-        the whole of itself at the next paint, whatever was invalidated while it did not. The server is asked only here,
-        on a signal and at PollVisibility's slow watch - never once a frame. */
+    /** The window's visibility taken from X again, after a signal that may have changed it. Hidden **only** where the
+        window is unmapped or a window it sits in is (not viewable), the host's window is iconic (WM_STATE, or
+        _NET_WM_STATE_HIDDEN), or X said VisibilityFullyObscured - which a compositor never says, and that is fine.
+        Coverage is never worked out from the geometry of the windows above: a false hidden freezes a window a person
+        can see, which is far worse than drawing one nobody can. The server is asked only here, on a signal, never
+        once a frame. A change is told to the gate; a window that shows draws the whole of itself at the next paint. */
     void UpdateVisibility()
     {
         if (released_ || popup_does_not_watch_)
         {
             return;
         }
-        if (gate_.SetVisible(IsWindowViewable(window_) && !is_fully_obscured_) && gate_.IsVisible())
+        if (gate_.SetVisible(IsWindowViewable(window_) && !is_fully_obscured_ && !IsIconic(iconic_window_)) &&
+            gate_.IsVisible())
         {
             dirty_ = {pixel_width_, pixel_height_};
         }
     }
 
-    /** The window this one sits in was mapped, unmapped or covered: the visibility is read again. */
-    void ParentVisibilityChanged()
+    /** The window this one sits in has an event: a map, unmap or visibility change, or a change of the window
+        manager's word on it (WM_STATE, _NET_WM_STATE), and the visibility is read again. Any other property is no
+        signal.
+        @param event  the event, on the window this one sits in */
+    void ParentEvent(const XEvent &event)
     {
+        if (event.type == PropertyNotify)
+        {
+            if (event.xproperty.atom != XInternAtom(display_, "WM_STATE", False) &&
+                event.xproperty.atom != XInternAtom(display_, "_NET_WM_STATE", False))
+            {
+                return;
+            }
+        }
+        else if (event.type != MapNotify && event.type != UnmapNotify && event.type != VisibilityNotify)
+        {
+            return;
+        }
         UpdateVisibility();
     }
 
-    /** The visibility read again every fifteenth tick: the signals above are the prompt route, and this the watch for
-        what they cannot tell - a window above the one this sits in being unmapped, which only that window's own
-        events announce. */
-    void PollVisibility()
+    /** Whether the window manager has `window` iconic: WM_STATE says IconicState, or _NET_WM_STATE holds
+        _NET_WM_STATE_HIDDEN. False for no window, and where neither is set (a host's embedding window).
+        @param window  the host's window; 0 for none
+        @return        true when it is iconic */
+    bool IsIconic(::Window window) const
     {
-        if (++ticks_since_poll_ >= kTicksBetweenVisibilityPolls)
+        if (window == 0)
         {
-            ticks_since_poll_ = 0;
-            UpdateVisibility();
+            return false;
         }
+        const Atom     wm_state = XInternAtom(display_, "WM_STATE", False);
+        Atom           type     = 0;
+        int            format   = 0;
+        unsigned long  items = 0, after = 0;
+        unsigned char *data      = nullptr;
+        bool           is_iconic = false;
+        if (XGetWindowProperty(display_, window, wm_state, 0, 2, False, wm_state, &type, &format, &items, &after,
+                               &data) == Success &&
+            data != nullptr && format == 32 && items >= 1)
+        {
+            is_iconic = reinterpret_cast<const long *>(data)[0] == IconicState; // format 32 arrives as longs
+        }
+        if (data != nullptr)
+        {
+            XFree(data);
+        }
+        if (is_iconic)
+        {
+            return true;
+        }
+        const Atom hidden = XInternAtom(display_, "_NET_WM_STATE_HIDDEN", False);
+        data              = nullptr;
+        if (XGetWindowProperty(display_, window, XInternAtom(display_, "_NET_WM_STATE", False), 0, 64, False, XA_ATOM,
+                               &type, &format, &items, &after, &data) == Success &&
+            data != nullptr && format == 32)
+        {
+            for (unsigned long i = 0; i < items; ++i)
+            {
+                is_iconic = is_iconic || static_cast<Atom>(reinterpret_cast<const long *>(data)[i]) == hidden;
+            }
+        }
+        if (data != nullptr)
+        {
+            XFree(data);
+        }
+        return is_iconic;
     }
 
     /** The rule for a window nobody can see, as this surface keeps it.
@@ -1673,7 +1726,7 @@ void LinuxConnection::Pump()
         }
         else if (const auto parent = parent_watch_.find(event.xany.window); parent != parent_watch_.end())
         {
-            parent->second->ParentVisibilityChanged(); // the window it sits in was mapped, unmapped or covered
+            parent->second->ParentEvent(event); // the window it sits in was mapped, unmapped, iconified or covered
             continue;
         }
         if (surface != nullptr)
@@ -1694,10 +1747,6 @@ void LinuxConnection::Pump()
 
 void LinuxConnection::Tick()
 {
-    for (const auto &[window, surface] : surfaces_)
-    {
-        surface->PollVisibility();
-    }
     if (tick_ && !(clock_ && clock_->is_running()))
     {
         tick_();
@@ -2125,7 +2174,8 @@ class LinuxChildWindow final : public ChildWindow
             @param parent  the host's X window the child sits in */
         void SetParent(::Window parent)
         {
-            parent_ = parent;
+            parent_        = parent;
+            iconic_window_ = parent;
             connection_.WatchParent(parent, this);
             UpdateVisibility(); // a window made inside one that is not on screen starts hidden
         }
