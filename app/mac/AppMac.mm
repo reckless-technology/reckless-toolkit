@@ -12,8 +12,14 @@
 // goes to a full-screen space of its own, the Mac's own full screen (toggleFullScreen:, its collection behaviour
 // FullScreenPrimary), which its green button, Control-Command-F and the Globe key's F all take it to and back from as
 // every Mac app's do; any other window stays out of every full-screen space (FullScreenAuxiliary), its green button
-// zooming it. The change is AppKit's animation, so it is begun when asked and told when it is done.
+// zooming it. The change is AppKit's animation, so it is begun when asked and told when it is done. A terminate
+// request (the app menu's Quit, the Dock, a logout) is answered by app/TerminateRequest.h: AppKit waits for the answer
+// in a nested loop of its own and ends the process from there, so `[NSApp run]` never returns on that path and the
+// app's ending is run from the request itself, before the yes. A termination signal (SIGTERM, SIGINT, SIGHUP) is turned
+// into the same request, as the Dock's Quit is, so it reaches the app's ending - and its card - the same way.
 #import <AppKit/AppKit.h>
+
+#include <signal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -29,6 +35,7 @@
 #include "AppPlatform.h"
 #include "OpenFileQueue.h"
 #include "SkiaCanvas.h"
+#include "TerminateRequest.h"
 #include "WindowPlace.h"
 
 namespace reckless::app
@@ -40,13 +47,8 @@ class MacPlatform;
 @interface RecklessAppDelegate : NSObject <NSApplicationDelegate>
 {
   @public
-    std::function<void()> quit_handler; ///< the app's own ending, run when a quit comes from outside; may be empty.
-    bool is_stop_requested; ///< true once the platform's Quit was called; the terminate request reads it after the
-                            ///< handler.
-    bool is_hold_requested; ///< true once the app held the request pending (HoldQuitFromOutside) inside the handler.
-    bool is_in_handler;     ///< true while the terminate request runs the quit handler.
-    bool is_declined;       ///< true once the app answered no (DeclineQuitFromOutside) inside the handler.
-    bool is_reply_owed; ///< true while a terminate request was answered NSTerminateLater and AppKit awaits the reply.
+    /** The terminate requests' answers: the app's quit handler and ending, and the reply AppKit waits for. */
+    std::shared_ptr<reckless::app::TerminateRequest> terminate;
     /** Where the files the system opens go (OpenFileQueue::Receive); may be empty. */
     std::function<void(std::vector<std::string>)> open_files;
     /** Whether the app asked for opened files (AppPlatform::SetOpenFilesHandler): the delegate answers the open-file
@@ -60,39 +62,21 @@ class MacPlatform;
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
     (void)sender;
-    // The app menu's Quit (Cmd+Q), the Dock's, a logout, a restart: the app's ending asks what it asks and stops the
-    // loop, and the process must end only after the app's own code after the loop (saving, closing) has run - so the
-    // answer is NSTerminateLater, and RunApp replies yes when it is done (FinishQuitFromOutside). NSTerminateNow ended
-    // the process at once. If the ending declined - a question the person may cancel is up - the loop was not stopped,
-    // and the answer is NSTerminateCancel, the app's no (a logout is then told so, as it should be). The ending runs
-    // again on a second request. Once the loop has ended the handler is cleared (RunApp) and a late request ends the
-    // process.
-    if (quit_handler && !is_reply_owed)
+    // The app menu's Quit (Cmd+Q), the Dock's, a logout, a restart. AppKit is inside -terminate: now, and whatever it
+    // is told it never lets `[NSApp run]` return: NSTerminateNow ends the process as this returns, and NSTerminateLater
+    // makes it run a nested loop (NSModalPanelRunLoopMode) until the reply, and end the process from there. So the
+    // app's ending runs here before NSTerminateNow, or after the person's answer in that nested loop before the yes;
+    // stopping the loop and replying after it returned, as this once did, waited for ever.
+    switch (terminate->ShouldTerminate())
     {
-        is_stop_requested = false;
-        is_hold_requested = false;
-        is_declined       = false;
-        is_in_handler     = true;
-        quit_handler();
-        is_in_handler = false;
-        if (is_declined)
-        {
-            return NSTerminateCancel; // the person canceled before the handler even returned
-        }
-        if (is_stop_requested || is_hold_requested)
-        {
-            // Stopped: replied yes by FinishQuitFromOutside. Held (a card is up): replied when the person answers - yes
-            // by the app's Quit and FinishQuitFromOutside, no by DeclineQuitFromOutside. A logout waits meanwhile.
-            is_reply_owed = true;
-            return NSTerminateLater;
-        }
-        return NSTerminateCancel; // the app neither stopped nor held: it declined, with nothing to wait for
+    case reckless::app::TerminateAnswer::kNow:
+        return NSTerminateNow;
+    case reckless::app::TerminateAnswer::kLater:
+        return NSTerminateLater;
+    case reckless::app::TerminateAnswer::kCancel:
+        break;
     }
-    if (is_reply_owed)
-    {
-        return NSTerminateLater; // already ending: AppKit is told once the app is done
-    }
-    return NSTerminateNow;
+    return NSTerminateCancel;
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender
@@ -1019,14 +1003,20 @@ class MacPlatform final : public AppPlatform
     {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        delegate_                    = [[RecklessAppDelegate alloc] init];
-        delegate_->wants_open_files  = false;
-        delegate_->is_stop_requested = false;
-        delegate_->is_reply_owed     = false;
-        delegate_->is_hold_requested = false;
-        delegate_->is_in_handler     = false;
-        delegate_->is_declined       = false;
-        delegate_->open_files        = [queue = open_files_](std::vector<std::string> paths) {
+        delegate_                   = [[RecklessAppDelegate alloc] init];
+        delegate_->wants_open_files = false;
+        delegate_->terminate        = std::make_shared<TerminateRequest>(
+            [](bool is_ending) { [NSApp replyToApplicationShouldTerminate:is_ending ? YES : NO]; },
+            [](std::function<void()> call) {
+                // Performed in every common mode, NSModalPanelRunLoopMode among them: the mode AppKit's nested loop
+                // runs in while it waits for a held request's reply.
+                auto shared = std::make_shared<std::function<void()>>(std::move(call));
+                CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+                  (*shared)();
+                });
+                CFRunLoopWakeUp(CFRunLoopGetMain());
+            });
+        delegate_->open_files = [queue = open_files_](std::vector<std::string> paths) {
             queue->Receive(std::move(paths));
         };
         NSApp.delegate = delegate_;
@@ -1041,6 +1031,7 @@ class MacPlatform final : public AppPlatform
             }
         };
         BuildMenu({});
+        WatchTerminationSignals();
         // A post that finds the queue empty dispatches one block to the main queue, which runs the batch: the main
         // queue is served on the main thread in the run loop's common modes, so posts run while a menu is tracked or
         // a window dragged too. The block holds the queue weakly, and finds it closed once Run has returned.
@@ -1066,6 +1057,14 @@ class MacPlatform final : public AppPlatform
     /** Close the posts' queue, invalidate every timer the app made and drop the application delegate. */
     ~MacPlatform() override
     {
+        for (const dispatch_source_t source : signal_sources_)
+        {
+            dispatch_source_cancel(source);
+        }
+        for (const int number : kTerminationSignals)
+        {
+            signal(number, SIG_DFL);
+        }
         posts_->Close();
         for (const auto &[token, timer] : timers_)
         {
@@ -1204,7 +1203,10 @@ class MacPlatform final : public AppPlatform
 
     void Quit() override
     {
-        delegate_->is_stop_requested = true;
+        if (!delegate_->terminate->Quit())
+        {
+            return; // a terminate request ends the program: AppKit ends the process once the app's ending has run
+        }
         // The loop stops after the event being handled; an event of no meaning wakes it to see that.
         [NSApp stop:nil];
         NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
@@ -1221,36 +1223,27 @@ class MacPlatform final : public AppPlatform
 
     void SetQuitHandler(std::function<void()> handler) override
     {
-        delegate_->quit_handler = std::move(handler);
+        delegate_->terminate->SetQuitHandler(std::move(handler));
+    }
+
+    void SetEndHandler(std::function<void()> handler) override
+    {
+        delegate_->terminate->SetEndHandler(std::move(handler));
     }
 
     void HoldQuitFromOutside() override
     {
-        delegate_->is_hold_requested = true;
+        delegate_->terminate->Hold();
     }
 
     void DeclineQuitFromOutside() override
     {
-        // At most one reply per request: the flag is cleared first, and the app's later Quit cannot owe another.
-        if (delegate_->is_in_handler)
-        {
-            delegate_->is_declined = true; // answered as the handler returns: NSTerminateCancel
-        }
-        else if (delegate_->is_reply_owed)
-        {
-            delegate_->is_reply_owed = false;
-            [NSApp replyToApplicationShouldTerminate:NO];
-        }
+        delegate_->terminate->Decline(); // at most one reply per request
     }
 
     void FinishQuitFromOutside() override
     {
-        // Exactly once: the flag is cleared before the reply, which makes AppKit end the process.
-        if (delegate_->is_reply_owed)
-        {
-            delegate_->is_reply_owed = false;
-            [NSApp replyToApplicationShouldTerminate:YES];
-        }
+        delegate_->terminate->Finish(); // a yes still owed, if any: exactly once
     }
 
     void SetOpenFilesHandler(std::function<void(const std::vector<std::string> &paths)> handler) override
@@ -1350,6 +1343,33 @@ class MacPlatform final : public AppPlatform
         return built;
     }
 
+    /** A termination signal - `kill`, a terminal's Ctrl+C, its hang-up - asks the program to end as the Dock's Quit
+        does: a terminate request, so the app's quit handler runs, a card may be shown, and the app's ending runs before
+        the process ends. Its default action, ending the process at once with nothing saved, is replaced by a handler
+        that does nothing, and the signal is read by a dispatch source on the main queue - served in the run loop's
+        common modes - so no work is done in a signal handler. A handler rather than SIG_IGN, because an ignored signal
+        stays ignored in every program the app starts (a plugin scanner would shrug off its own SIGTERM), where a
+        handler is reset by exec; kqueue reports the signal to the source either way. Until the loop runs the signal
+        waits, and with no quit handler the request ends the process at once. */
+    void WatchTerminationSignals()
+    {
+        for (const int number : kTerminationSignals)
+        {
+            struct sigaction action{};
+            action.sa_handler = [](int) {}; // nothing here: the source on the main queue answers it
+            action.sa_flags   = SA_RESTART; // a call the signal lands in goes on rather than failing EINTR
+            sigemptyset(&action.sa_mask);
+            sigaction(number, &action, nullptr);
+            dispatch_source_t source = dispatch_source_create(
+                DISPATCH_SOURCE_TYPE_SIGNAL, static_cast<uintptr_t>(number), 0, dispatch_get_main_queue());
+            dispatch_source_set_event_handler(source, ^{
+              [NSApp terminate:nil];
+            });
+            dispatch_resume(source);
+            signal_sources_.push_back(source);
+        }
+    }
+
     /** A menu bar holding the app menu alone - About, Hide, Hide Others, Show All, Quit - for the app's menus to
        follow. About is the system's standard panel, or, where the bar names an entry for it (MenuBar::about_id),
        that entry chosen through the bar as its own click chooses it.
@@ -1389,6 +1409,9 @@ class MacPlatform final : public AppPlatform
     std::shared_ptr<core::PostQueue> posts_{std::make_shared<core::PostQueue>()};
     std::string                      name_;          ///< the app's name.
     RecklessAppDelegate             *delegate_{nil}; ///< the application's delegate, which holds the quit handler.
+    /** The signals that end a program from outside it, as the Linux platform takes them. */
+    static constexpr int           kTerminationSignals[] = {SIGTERM, SIGINT, SIGHUP};
+    std::vector<dispatch_source_t> signal_sources_; ///< one per termination signal, on the main queue.
     /** The files the system opened, held until the app's handler is set (SetOpenFilesHandler); shared with the
         delegate's block. */
     std::shared_ptr<OpenFileQueue> open_files_{std::make_shared<OpenFileQueue>()};

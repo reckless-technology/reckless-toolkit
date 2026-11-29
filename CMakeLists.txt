@@ -789,7 +789,8 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
     # an app suite of its own: vst-plugins' reckless_app_test, its Standalone's.
     add_executable(reckless_app_shell_test tests/test_post_queue.cpp tests/test_fake_app_platform.cpp
                                            tests/test_app_shell.cpp tests/test_menu_bar.cpp tests/test_window_sizes.cpp
-                                           tests/test_window_place.cpp tests/test_full_screen.cpp tests/test_open_file_queue.cpp)
+                                           tests/test_window_place.cpp tests/test_full_screen.cpp tests/test_open_file_queue.cpp
+                                           tests/test_terminate_request.cpp)
     target_link_libraries(reckless_app_shell_test PRIVATE reckless_app_shell reckless_toolkit_test_support
                                                           reckless_warnings GTest::gtest_main)
     add_test(NAME app COMMAND reckless_app_shell_test)
@@ -850,6 +851,23 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
         endif()
         add_test(NAME app_menu COMMAND reckless_app_menu_test)
         set_tests_properties(app_menu PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 5)
+
+        # macOS's terminate request end to end, on the real AppKit and the real app runner: the suite starts itself
+        # again as a child for each case - the app menu's Quit agreed to at once, a card answered Save, Don't Save or
+        # Cancel, the Dock's quit Apple event, SIGTERM - and holds, with a bound on each wait, that the child ends with
+        # the app's ending run (or, canceled, goes on). A fake platform cannot see the deadlock this guards against:
+        # AppKit answering inside a nested loop of its own while `[NSApp run]` never returns. Its own main, not
+        # gtest_main, since the child is the same binary. TIMEOUT: seven children, each ending in under a second when
+        # it works and bounded at 15 s inside the suite when it does not - so 120 lets every case report its hang.
+        if(APPLE)
+            add_executable(reckless_app_terminate_test tests/test_app_terminate_mac.mm)
+            target_link_libraries(reckless_app_terminate_test PRIVATE reckless_app_platform reckless_app_shell
+                                                                      reckless_warnings GTest::gtest
+                                                                      "-framework AppKit" "-framework CoreServices")
+            target_compile_options(reckless_app_terminate_test PRIVATE -fobjc-arc)
+            add_test(NAME app_terminate COMMAND reckless_app_terminate_test)
+            set_tests_properties(app_terminate PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 120)
+        endif()
     endif()
 endif()
 
