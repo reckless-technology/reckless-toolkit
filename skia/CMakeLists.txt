@@ -157,6 +157,14 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     target_compile_definitions(reckless_list_text_views_test PRIVATE
         RECKLESS_ASSETS_DIR="${RECKLESS_TOOLKIT_DIR}/assets")
     add_test(NAME list_text_views COMMAND reckless_list_text_views_test)
+
+    # The two promises of a window that paints a list of rectangles (window/RegionPaint.h, window/RetainedPicture.h),
+    # held with no window at four scales: every pixel of every rectangle painted and none outside, and the views'
+    # requests checked against two whole paints.
+    add_executable(reckless_retained_picture_test tests/test_retained_picture.cpp)
+    target_link_libraries(reckless_retained_picture_test PRIVATE reckless_gfx_skia reckless_window_headers
+                                                                 reckless_warnings GTest::gtest_main)
+    add_test(NAME retained_picture COMMAND reckless_retained_picture_test)
 endif()
 
 # The child window that shows a panel in a host's window on Skia (window/: an NSView on macOS, an HWND on Windows, an
