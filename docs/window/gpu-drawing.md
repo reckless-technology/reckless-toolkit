@@ -84,6 +84,9 @@ On Windows, through WGL (macOS's is [Metal on macOS](#metal-on-macos), below):
    bottom-up as GL's is), Skia's work submitted, and `SwapBuffers`. A swap leaves the back buffer's contents undefined, so
    the views' surface is what keeps the frame and the copy is the GPU's.
 
+   A window that keeps a list of rectangles ([redraw.md](redraw.md)) paints the same list into this surface, a rectangle at
+   a time, and the whole surface is presented all the same.
+
 Several windows on one thread each have their own context, made current before each thing a presenter does, so they
 never draw into one another's.
 
