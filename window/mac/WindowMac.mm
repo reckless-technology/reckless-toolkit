@@ -1346,11 +1346,6 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         is_link_silent_ = false;
         [timer_ invalidate];
         timer_ = nil;
-        if (!gate_.ShouldRequestFrames())
-        {
-            StartHiddenWatch(); // no frames and no display link for a window nobody can see
-            return;
-        }
         if (!frame_)
         {
             return;
@@ -1413,8 +1408,15 @@ class MacChildWindow final : public ChildWindow, public MacSurface
                 [view_ setNeedsDisplay:YES];
             }
         }
-        ArrangePacing();
-        ScheduleGpuPaint();
+        ScheduleGpuPaint(); // the frame source is left as it is: the link falls silent and returns by itself
+    }
+
+    /** Whether the frame callback runs at this tick: while the window shows, or where the product asked for frames off
+        a screen (FrameRequest::keeps_frames_off_screen), or at the hidden interval it asked for. Never decides drawing.
+        @return  true when the callback runs now */
+    bool IsFrameWanted()
+    {
+        return gate_.IsFrameCallbackDue(NowMilliseconds()) || request_.keeps_frames_off_screen;
     }
 
     /** The notifications that change what a person can see - occlusion, miniaturizing and deminiaturizing -
@@ -1453,39 +1455,20 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         visibility_watches_ = nil;
     }
 
-    /** The slow watch a hidden window runs instead of a frame source: kHiddenWatchMilliseconds apart it reads the
-        visibility again and runs the frame callback only where the product asked for one while hidden. */
-    void StartHiddenWatch()
-    {
-        MacChildWindow *self = this;
-        timer_ =
-            [NSTimer scheduledTimerWithTimeInterval:VisibilityGate::kHiddenWatchMilliseconds / 1000.0
-                                            repeats:YES
-                                              block:^(NSTimer *) {
-                                                self->RefreshVisibility();
-                                                if (self->frame_ && self->gate_.IsFrameCallbackDue(NowMilliseconds()))
-                                                {
-                                                    self->frame_();
-                                                }
-                                              }];
-        [[NSRunLoop currentRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
-    }
-
     /** The timer the window has always used, running the frame callback at a sixtieth. */
     void StartPlatformTimer()
     {
         MacChildWindow *self = this;
-        timer_ =
-            [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
-                                            repeats:YES
-                                              block:^(NSTimer *) {
-                                                self->RefreshVisibility();
-                                                if (self->frame_ && self->gate_.IsFrameCallbackDue(NowMilliseconds()))
-                                                {
-                                                    self->frame_();
-                                                }
-                                                self->PaintOnTheGpu();
-                                              }];
+        timer_               = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
+                                                               repeats:YES
+                                                                 block:^(NSTimer *) {
+                                                     self->RefreshVisibility();
+                                                     if (self->frame_ && self->IsFrameWanted())
+                                                     {
+                                                         self->frame_();
+                                                     }
+                                                     self->PaintOnTheGpu();
+                                                                 }];
         [[NSRunLoop currentRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
     }
 
@@ -1531,10 +1514,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         @param period_seconds  the display's refresh period, in seconds; 0 where the link did not say */
     void PacedTick(double tick_seconds, double period_seconds)
     {
-        if (!gate_.ShouldRequestFrames())
-        {
-            return; // a tick on its way as the window hid: the link is stopped by the next arrangement
-        }
+        RefreshVisibility(); // the first tick of a link that came back is also word that the window shows
         last_tick_seconds_ = CACurrentMediaTime();
         if (is_link_silent_)
         {
@@ -1601,7 +1581,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         {
             gpu_->AcquireBackBuffer();
         }
-        if (frame_)
+        if (frame_ && IsFrameWanted())
         {
             frame_();
         }

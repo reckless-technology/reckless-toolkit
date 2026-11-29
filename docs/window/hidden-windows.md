@@ -27,6 +27,8 @@ window shows. An app whose callback also carries work it cannot move asks for a 
 `ChildWindow::SetHiddenFrameInterval(milliseconds)` - held to at least 250 ms - and whatever the callback invalidates
 meanwhile is remembered, not drawn. `0` is the default and means never.
 
+On macOS a product that already asked for frames off a screen (`FrameRequest::keeps_frames_off_screen`) keeps its frame callback while hidden, as it always has, and the window keeps reporting why its display link fell silent; nothing is drawn.
+
 An app can ask `ChildWindow::IsVisibleOnScreen()` to skip its own work, such as meter ballistics, while nobody looks.
 It is tracked from the platform's signals and costs no call to the system.
 
@@ -35,7 +37,7 @@ It is tracked from the platform's signals and costs no call to the system.
 | Platform | Signal | Notes |
 |---|---|---|
 | macOS | `NSWindowDidChangeOcclusionStateNotification` (`occlusionState & NSWindowOcclusionStateVisible`), `NSWindowDidMiniaturizeNotification`, `NSWindowDidDeminiaturizeNotification` | Read as `Showing()` (ordered in, not miniaturized, no hidden ancestor) and the occlusion bit. A window that is only partly covered is visible. |
-| Windows | `WM_SIZE` and `WM_SHOWWINDOW`, `IsIconic` of the top-level, `IsWindowVisible`, DWM cloaking (`DWMWA_CLOAKED`, looked up, never linked) | A child window is not sent `SIZE_MINIMIZED` when its top-level is minimized, so the visibility is also read at each frame tick, and at the hidden watch's. |
+| Windows | `WM_SIZE` and `WM_SHOWWINDOW`, `IsIconic` of the top-level, DWM cloaking (`DWMWA_CLOAKED`, looked up, never linked) | A child window is not sent `SIZE_MINIMIZED` when its top-level is minimized, so the visibility is also read at each frame tick, and at the hidden watch's. |
 | X11 | `UnmapNotify`/`MapNotify` on the window and on the window it sits in; `WM_STATE` IconicState or `_NET_WM_STATE_HIDDEN` on the host's window, read on `PropertyNotify`; `VisibilityNotify` `VisibilityFullyObscured` | Each signal re-reads whether the window is viewable and not iconic. **Coverage is never worked out from the windows above**, and nothing polls: a false hidden freezes a window a person can see, which is far worse than drawing a hidden one, and geometry goes wrong with shaped or transparent windows, compositors, panels, other monitors and other workspaces. Under a compositor `VisibilityFullyObscured` never comes, and a covered window is drawn; unmapped and iconic are the cases that hold. |
 
 There is no Wayland backend in the toolkit.
