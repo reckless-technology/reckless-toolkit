@@ -32,6 +32,14 @@ On macOS a product that already asked for frames off a screen (`FrameRequest::ke
 An app can ask `ChildWindow::IsVisibleOnScreen()` to skip its own work, such as meter ballistics, while nobody looks.
 It is tracked from the platform's signals and costs no call to the system.
 
+## Drawing while hidden, on request
+
+`ChildWindow::SetDrawsWhileHidden(true)` bypasses the gate for drawing and frames on every platform, **default off**.
+It is for a launch check or a capture that has to draw with nothing on a screen: on a machine whose display is asleep,
+or whose session is not lit, every window is "not visible" and a launch check that counts drawn frames would see none.
+**An app's launch check should set it.** The app shell (`RunApp`) does for `--smoke`, and for nothing else.
+`IsVisibleOnScreen()` still tells the truth, and turning the opt-in on draws the whole window again.
+
 ## Each platform's signal
 
 | Platform | Signal | Notes |
@@ -46,6 +54,6 @@ There is no Wayland backend in the toolkit.
 
 `tests/test_visibility_gate.cpp` holds the rule against a fake platform on every platform: hidden then invalidated
 many times then shown draws exactly once; visible draws as before; no frames requested and no callback while hidden;
-the hidden interval. `skia/tests/test_child_window.cpp` unmaps a real X11 top-level under Xvfb and checks no paint
+the hidden interval, and the opt-in to draw while hidden. `skia/tests/test_child_window.cpp` unmaps a real X11 top-level under Xvfb and checks no paint
 and no frame callback happen, and that mapping it again draws once. The macOS and Windows backends are written from
 the platforms' documentation and built, not run by hand, by CI.

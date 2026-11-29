@@ -118,6 +118,12 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
         std::fprintf(stderr, "%s: no window to draw in - no display, or none Skia can draw on\n", name.c_str());
         return 1;
     }
+    // A launch check proves the window draws, on a machine whose display may be asleep or not lit: a window nobody can
+    // see is otherwise given no frames (docs/window/hidden-windows.md).
+    if (options.is_smoke)
+    {
+        child->SetDrawsWhileHidden(true);
+    }
     child->TakeDropsFor(window->Handle());
     if (hooks.has_menu_bar)
     {

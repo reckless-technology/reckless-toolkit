@@ -1085,7 +1085,7 @@ class WinSurface : public view::Host
             return; // let go: no window, and a null one would invalidate every window on the desktop
         }
         gate_.RequestDraw();
-        if (!gate_.IsVisible())
+        if (!gate_.MayDraw())
         {
             return; // remembered, and the whole window drawn as it shows (RefreshVisibility)
         }
@@ -1238,7 +1238,7 @@ class WinSurface : public view::Host
         case WM_PAINT: {
             PAINTSTRUCT paint{};
             HDC         dc = BeginPaint(hwnd_, &paint);
-            if (gate_.IsVisible())
+            if (gate_.MayDraw())
             {
                 gate_.TakeDraw();
                 Paint(dc, paint.rcPaint);
@@ -2108,6 +2108,16 @@ class WinChildWindow final : public ChildWindow, public WinSurface
     void SetHiddenFrameInterval(int milliseconds) override
     {
         gate_.SetHiddenFrameInterval(milliseconds);
+    }
+
+    void SetDrawsWhileHidden(bool does_draw) override
+    {
+        gate_.SetDrawsWhileHidden(does_draw);
+        ArrangePacing(); // the frame source for what is allowed now: the real timer or clock, or the slow watch
+        if (does_draw && hwnd_ != nullptr)
+        {
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
     }
 
     void SetScale(float scale) override

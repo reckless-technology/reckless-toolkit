@@ -838,7 +838,7 @@ class LinuxSurface : public view::Host
         presented. */
     void Paint()
     {
-        if (!gate_.IsVisible())
+        if (!gate_.MayDraw())
         {
             return; // nobody can see it: what was invalidated stays in `dirty_` and is drawn as the window shows
         }
@@ -2109,6 +2109,11 @@ class LinuxChildWindow final : public ChildWindow
         surface_->gate().SetHiddenFrameInterval(milliseconds);
     }
 
+    void SetDrawsWhileHidden(bool does_draw) override
+    {
+        surface_->DrawWholeAgain(does_draw);
+    }
+
     void TakeDropsFor(void *top_level) override
     {
         surface_->ProxyDropsFor(static_cast<::Window>(reinterpret_cast<std::uintptr_t>(top_level)));
@@ -2160,6 +2165,17 @@ class LinuxChildWindow final : public ChildWindow
             XResizeWindow(display_, window_, static_cast<unsigned>(pixel_width_), static_cast<unsigned>(pixel_height_));
             dirty_ = {pixel_width_, pixel_height_};
             XFlush(display_);
+        }
+
+        /** The opt-in to keep drawing while hidden set, and the whole window drawn again where it is on.
+            @param does_draw  true to keep drawing while hidden */
+        void DrawWholeAgain(bool does_draw)
+        {
+            gate_.SetDrawsWhileHidden(does_draw);
+            if (does_draw)
+            {
+                dirty_ = {pixel_width_, pixel_height_};
+            }
         }
 
         /** Whether the window is mapped with every window above it mapped.

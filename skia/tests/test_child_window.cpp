@@ -572,6 +572,43 @@ TEST(ChildWindow, ATopLevelThatIsUnmappedIsNotDrawnOrGivenFramesAndDrawsOnceAsIt
     child.reset();
 }
 
+TEST(ChildWindow, AWindowThatOptedInToDrawingWhileHiddenKeepsGettingFramesAndPaintsWhileUnmapped)
+{
+    reckless::test::TestHostWindow top(240, 160);
+    if (!top.Valid())
+    {
+        if (reckless::test::WindowRequired())
+        {
+            FAIL() << "the run promises a window and there is no display";
+        }
+        GTEST_SKIP() << "no display";
+    }
+    reckless::view::View root;
+    PaintCounter         counter;
+    root.SetBounds({240, 160});
+    counter.SetBounds({0, 0, 240, 160});
+    root.AddChild(counter);
+    auto        loop  = std::make_unique<TurnedLoop>();
+    TurnedLoop &turns = *loop;
+    auto        child = reckless::window::CreateChildWindow(top.Parent(), root, 240, 160, 1.0f, std::move(loop));
+    ASSERT_NE(child, nullptr);
+    int frames = 0;
+    child->SetFrameCallback([&] {
+        ++frames;
+        counter.Repaint();
+    });
+    child->SetDrawsWhileHidden(true); // as a launch check does; the top-level is not mapped
+    for (int i = 0; i < 40 && (frames < 10 || counter.painted < 10); ++i)
+    {
+        turns.WaitOnWatches(5);
+        turns.TurnTimer();
+    }
+    EXPECT_FALSE(child->IsVisibleOnScreen()) << "still not on a screen";
+    EXPECT_GE(frames, 10) << "frames, hidden";
+    EXPECT_GE(counter.painted, 10) << "and drawn, hidden";
+    child.reset();
+}
+
 TEST(ChildWindow, ATopLevelTheWindowManagerHasIconicIsHiddenAndOneItHasNormalIsNot)
 {
     // A window manager may keep a minimized window mapped and say so in WM_STATE (and _NET_WM_STATE_HIDDEN): iconic is
