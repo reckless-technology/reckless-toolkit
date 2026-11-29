@@ -451,7 +451,7 @@ class MacSurface : public view::Host
             return;
         }
         gate_.RequestDraw();
-        if (!gate_.IsVisible())
+        if (!gate_.MayDraw())
         {
             return; // remembered: AppKit is not asked to draw a window nobody sees, and the whole is drawn as it shows
         }
@@ -735,7 +735,7 @@ class MacSurface : public view::Host
         {
             return; // the Metal layer over the view shows the frame, and the view's own layer is not drawn
         }
-        if (!gate_.IsVisible())
+        if (!gate_.MayDraw())
         {
             return; // nobody can see it: AppKit's draw is answered with nothing, and the view drawn whole as it shows
         }
@@ -1305,6 +1305,23 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         gate_.SetHiddenFrameInterval(milliseconds);
     }
 
+    void SetDrawsWhileHidden(bool does_draw) override
+    {
+        gate_.SetDrawsWhileHidden(does_draw);
+        if (does_draw)
+        {
+            if (gpu_)
+            {
+                GpuInvalidate(WholeRoot());
+            }
+            else
+            {
+                [view_ setNeedsDisplay:YES];
+            }
+        }
+        ScheduleGpuPaint();
+    }
+
     bool Showing() const override
     {
         NSWindow *window = [view_ window];
@@ -1500,7 +1517,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         is_link_silent_ = true;
         pacing_         = {
             FramePacing::kPlatformTimer, 0, pacing_.display_hertz, 0.0, FramePacingFallback::kDisplayLinkSilent, 0};
-        if (request_.keeps_frames_off_screen)
+        if (request_.keeps_frames_off_screen || gate_.DoesDrawWhileHidden())
         {
             StartPlatformTimer();
         }
@@ -1654,7 +1671,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         {
             return;
         }
-        if (!gate_.IsVisible())
+        if (!gate_.MayDraw())
         {
             return; // nothing is drawn for a window nobody can see: `gpu_dirty_` is kept, and painted as it shows
         }

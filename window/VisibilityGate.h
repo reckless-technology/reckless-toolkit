@@ -68,12 +68,40 @@ class VisibilityGate
         is_draw_pending_ = true;
     }
 
+    /** Whether the window keeps drawing and being given frames while hidden, as an app has asked (SetDrawsWhileHidden).
+        @return  true when the gate is bypassed for drawing and frames */
+    bool DoesDrawWhileHidden() const noexcept
+    {
+        return does_draw_while_hidden_;
+    }
+
+    /** The opt-in to keep drawing while hidden, **default off**: for a launch check or a capture that has to draw with
+        nothing on a screen. While on, MayDraw, TakeDraw, ShouldRequestFrames and IsFrameCallbackDue answer as they do
+        for a visible window; IsVisible still tells the truth, and the rest is untouched.
+        @param does_draw  true to keep drawing while hidden */
+    void SetDrawsWhileHidden(bool does_draw) noexcept
+    {
+        does_draw_while_hidden_ = does_draw;
+        if (does_draw)
+        {
+            is_draw_pending_ = true; // what the screen holds is not known to be current
+        }
+    }
+
+    /** Whether drawing is allowed now: the window is visible, or the app opted in to drawing while hidden. What a
+        platform asks before it draws, never IsVisible.
+        @return  true when the window may draw and be given frames */
+    bool MayDraw() const noexcept
+    {
+        return is_visible_ || does_draw_while_hidden_;
+    }
+
     /** Whether a draw is owed and may be made now: the window is visible and something was requested. Taking it
         clears it, so the draw is made once.
         @return  true when the caller draws now; never while hidden */
     bool TakeDraw() noexcept
     {
-        if (!is_visible_ || !is_draw_pending_)
+        if (!MayDraw() || !is_draw_pending_)
         {
             return false;
         }
@@ -93,7 +121,7 @@ class VisibilityGate
         @return  true while visible */
     bool ShouldRequestFrames() const noexcept
     {
-        return is_visible_;
+        return MayDraw();
     }
 
     /** How often the frame callback runs while the window is hidden, where the app wants it to: 0, the default, for
@@ -122,7 +150,7 @@ class VisibilityGate
         @return                  true when the callback runs now */
     bool IsFrameCallbackDue(std::int64_t now_milliseconds) noexcept
     {
-        if (is_visible_)
+        if (MayDraw())
         {
             return true;
         }
@@ -142,6 +170,7 @@ class VisibilityGate
 
   private:
     bool         is_visible_;                        ///< what the platform last said.
+    bool         does_draw_while_hidden_{false};     ///< the app's opt-in to draw and have frames while hidden.
     bool         is_draw_pending_;                   ///< a draw is owed: requested, or the window just showed.
     int          hidden_interval_milliseconds_{0};   ///< the frame callback's period while hidden; 0 for never.
     bool         is_last_hidden_frame_set_{false};   ///< whether a hidden frame callback has run since hiding.

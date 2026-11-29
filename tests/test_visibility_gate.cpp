@@ -168,3 +168,37 @@ TEST(VisibilityGate, AHiddenIntervalIsHeldToTheWatchPeriodAndZeroMeansNever)
     gate.SetHiddenFrameInterval(2000);
     EXPECT_EQ(gate.HiddenFrameInterval(), 2000);
 }
+
+TEST(VisibilityGate, AnAppThatOptsInToDrawingWhileHiddenIsDrawnAndGivenFramesAsIfVisible)
+{
+    FakeWindow window;
+    window.Paint();
+    window.gate.SetDrawsWhileHidden(true);
+    window.SetVisible(false);
+    EXPECT_FALSE(window.gate.IsVisible()) << "the truth about the window is not changed by the opt-in";
+    for (int i = 0; i < 5; ++i)
+    {
+        window.Tick(i * 16);
+    }
+    EXPECT_EQ(window.frames_requested, 5) << "a frame every tick, hidden or not";
+    EXPECT_EQ(window.callbacks, 5);
+    EXPECT_GE(window.draws, 5) << "and each one drawn";
+    EXPECT_GT(window.draws_while_hidden, 0) << "while the window is hidden";
+}
+
+TEST(VisibilityGate, TheOptInIsOffByDefaultAndTurningItOffHidesTheWindowAgain)
+{
+    FakeWindow window;
+    EXPECT_FALSE(window.gate.DoesDrawWhileHidden());
+    window.gate.SetDrawsWhileHidden(true);
+    window.SetVisible(false);
+    window.Tick(0);
+    const int drawn = window.draws;
+    window.gate.SetDrawsWhileHidden(false);
+    for (int i = 1; i < 10; ++i)
+    {
+        window.Tick(i * 16);
+    }
+    EXPECT_EQ(window.draws, drawn) << "drawing stops with the opt-in";
+    EXPECT_EQ(window.frames_requested, 1);
+}

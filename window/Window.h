@@ -220,6 +220,18 @@ class ChildWindow
         static_cast<void>(milliseconds);
     }
 
+    /** Whether the window keeps drawing and being given frames while it is not visible, for a launch check or a capture
+        that has to draw with nothing on a screen (a machine whose display is asleep or whose session is not lit shows
+        nothing, and a window nobody can see is otherwise given no frames). **Default off.** While on, the visibility
+        gate is bypassed for drawing and the frame callback on every platform; IsVisibleOnScreen still tells the truth.
+        An app's launch check should set it (the app shell does for `--smoke`). Turning it on draws the whole window
+        again.
+        @param does_draw  true to keep drawing and having frames while hidden */
+    virtual void SetDrawsWhileHidden(bool does_draw)
+    {
+        static_cast<void>(does_draw);
+    }
+
     /** Files a desktop drags over `top_level` - the window this one sits in, which its owner hands this one the drops
         of: a Standalone's own window, never a host's - taken here as though dragged over this window. On Linux a drag
         source asks the top-level window under the pointer whether it takes files and never the windows inside it
