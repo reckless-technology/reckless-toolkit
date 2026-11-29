@@ -34,10 +34,11 @@ struct MidiOutputMessage
 };
 
 /** The length of the message a status byte starts, among those MidiSystem::Send carries: 3 for a note off, note on,
-    polyphonic pressure, control change or pitch bend; 2 for a program change or channel pressure; 1 for a system
-    real-time message (timing clock, start, continue, stop, active sensing, reset); 0 for everything else - a data byte
-    (Send takes no running status), system exclusive and its end, the system common messages, and the two undefined
-    real-time statuses (F9 and FD).
+    polyphonic pressure, control change, pitch bend or song position pointer (F2, whose two data bytes are the
+   position's low and high 7 bits); 2 for a program change or channel pressure; 1 for a system real-time message (timing
+   clock, start, continue, stop, active sensing, reset); 0 for everything else - a data byte (Send takes no running
+   status), system exclusive and its end, the system common messages other than song position (F1 and F3 to F6), and the
+   two undefined real-time statuses (F9 and FD).
     @param status  the message's first byte
     @return        the length its status asks, or 0 for a message Send does not carry */
 constexpr int SendableMidiLength(std::uint8_t status) noexcept
@@ -60,6 +61,8 @@ constexpr int SendableMidiLength(std::uint8_t status) noexcept
     }
     switch (status)
     {
+    case 0xF2:
+        return 3;
     case 0xF8:
     case 0xFA:
     case 0xFB:
@@ -72,8 +75,9 @@ constexpr int SendableMidiLength(std::uint8_t status) noexcept
     }
 }
 
-/** Whether `bytes` is a message MidiSystem::Send carries: one whole channel message, or a system real-time message, of
-    exactly the length its status asks (SendableMidiLength), every byte after the status a data byte.
+/** Whether `bytes` is a message MidiSystem::Send carries: one whole channel message, a song position pointer, or a
+   system real-time message, of exactly the length its status asks (SendableMidiLength), every byte after the status a
+   data byte.
     @param bytes  the message's bytes; may be null
     @param size   its length, in bytes
     @return       true when Send may queue it */

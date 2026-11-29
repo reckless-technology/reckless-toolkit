@@ -306,8 +306,9 @@ inline constexpr int kMidiOutputPorts = 64;
     end's sender, an ordinary thread that is never a realtime one and that no Send waits for. A message is queued with
     the time it is to leave on NowNanoseconds' clock, and leaves then - or at once when that time has passed when the
     sender reaches it - in the order of the times; two of one time leave in the order one thread sent them. System
-    exclusive is not sent, nor running status, nor the system common messages: Send takes one whole channel message or
-    one system real-time message (IsSendableMidiMessage in MidiOutputQueue.h).
+    exclusive is not sent, nor running status, nor the system common messages but song position: Send takes one whole
+    channel message, a song position pointer or one system real-time message (IsSendableMidiMessage in
+   MidiOutputQueue.h).
 
     Lifetime: a Send racing CloseAll, or racing an OpenOutput that reopens its port, either returns false or has its
     message dropped; it never touches an output that has been closed, and once CloseAll returns nothing is sent. What
@@ -347,8 +348,8 @@ class MidiSystem
     /** Any thread, wait-free: a message queued to the output open as `port`, to leave at `time_nanoseconds` on
         NowNanoseconds' clock, or at once if that time has passed (the class says how the messages are ordered). False,
         with nothing queued, when the port is not open, its queue is full, or the message is not one whole channel
-        message or system real-time message of the length its status asks (IsSendableMidiMessage). Sets no LastError,
-        which is the owner's.
+        message, song position pointer or system real-time message of the length its status asks
+       (IsSendableMidiMessage). Sets no LastError, which is the owner's.
         @param port              the port the output was opened as
         @param time_nanoseconds  when the message is to leave, in nanoseconds on NowNanoseconds' clock
         @param bytes             the message's bytes, the status first; read during the call only
