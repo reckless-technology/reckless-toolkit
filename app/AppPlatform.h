@@ -524,6 +524,16 @@ class AppPlatform
         @param handler  the app's ending, called on the main thread */
     virtual void SetQuitHandler(std::function<void()> handler) = 0;
 
+    /** What runs when the system ends the session (Windows' WM_ENDSESSION at a log off or shut down), in place of the
+        quit handler: the process may end as soon as the call returns, so the handler finishes everything the app
+        keeps - synchronously, with no question asked and no wait for the loop to end - before it returns. Only Windows
+        has such a message; elsewhere the call is ignored, and a platform with none set runs the quit handler there.
+        @param handler  the app's complete ending, called on the main thread; empty for none */
+    virtual void SetSessionEndHandler(std::function<void()> handler)
+    {
+        static_cast<void>(handler);
+    }
+
     /** What takes the files the system opens in the app: a document double-clicked in the Finder, or dropped on the
         Dock's icon - on macOS, which hands the program an open-file event rather than an argument. Told each batch of
         paths (UTF-8) on the main thread, in order; batches that came before a handler was set are given when it is

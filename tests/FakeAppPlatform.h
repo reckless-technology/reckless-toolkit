@@ -496,6 +496,27 @@ class FakeAppPlatform final : public app::AppPlatform
         quit_handler_ = std::move(handler);
     }
 
+    /** The app's complete ending for a session's end, kept for EndSession.
+        @param handler  what runs when the system ends the session */
+    void SetSessionEndHandler(std::function<void()> handler) override
+    {
+        session_end_handler_ = std::move(handler);
+    }
+
+    /** The system ends the session (Windows' WM_ENDSESSION): the session-end handler where one is set, else the quit
+        handler, as the Windows platform does.
+        @return  true when a handler ran */
+    bool EndSession()
+    {
+        if (session_end_handler_)
+        {
+            const auto handler = session_end_handler_;
+            handler();
+            return true;
+        }
+        return RequestQuit();
+    }
+
     /** The handler the app asked for opened files with, behind the queue a platform keeps them in (OpenFileQueue).
         @param handler  what takes each batch of paths; empty for none */
     void SetOpenFilesHandler(std::function<void(const std::vector<std::string> &paths)> handler) override
@@ -790,6 +811,7 @@ class FakeAppPlatform final : public app::AppPlatform
     std::vector<FakeAppWindow *> windows_;             ///< the windows open, not owned
     std::vector<view::MenuItem>  menu_;                ///< the menu SetMenu set
     std::function<void(int)>     chosen_;              ///< SetMenu's chosen
+    std::function<void()>        session_end_handler_; ///< SetSessionEndHandler's handler
     std::function<void()>        quit_handler_;        ///< SetQuitHandler's handler
     app::OpenFileQueue           open_files_;          ///< the opened files, held until SetOpenFilesHandler's handler
     /** SetMenuBar's bar, shared with the drawn bars. */

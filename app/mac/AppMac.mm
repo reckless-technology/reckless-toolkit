@@ -40,9 +40,7 @@ class MacPlatform;
 @interface RecklessAppDelegate : NSObject <NSApplicationDelegate>
 {
   @public
-    std::function<void()>
-         quit_handler; ///< the app's own ending, run once when a quit comes from outside; may be empty.
-    bool ending;       ///< true once quit_handler has run, so it runs only once.
+    std::function<void()> quit_handler; ///< the app's own ending, run when a quit comes from outside; may be empty.
     /** Where the files the system opens go (OpenFileQueue::Receive); may be empty. */
     std::function<void(std::vector<std::string>)> open_files;
     /** Whether the app asked for opened files (AppPlatform::SetOpenFilesHandler): the delegate answers the open-file
@@ -56,11 +54,15 @@ class MacPlatform;
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
     (void)sender;
-    // The app menu's Quit, the Dock's, a logout: the app saves what it keeps, and the process ends here.
-    if (!ending && quit_handler)
+    // The app menu's Quit (Cmd+Q), the Dock's, a logout: the app's ending asks what it asks and stops the loop, and the
+    // process ends by Run returning and the app's own code after it (saving, closing) running - not here. Answering
+    // NSTerminateNow ended the process at once, before any of that, and even while the app was holding a question open.
+    // The ending runs again on a second request, so a question the person put off is asked again. Once the loop has
+    // ended the handler is cleared (RunApp), and a late request ends the process.
+    if (quit_handler)
     {
-        ending = true;
         quit_handler();
+        return NSTerminateCancel;
     }
     return NSTerminateNow;
 }
@@ -990,7 +992,6 @@ class MacPlatform final : public AppPlatform
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         delegate_                   = [[RecklessAppDelegate alloc] init];
-        delegate_->ending           = false;
         delegate_->wants_open_files = false;
         delegate_->open_files       = [queue = open_files_](std::vector<std::string> paths) {
             queue->Receive(std::move(paths));
