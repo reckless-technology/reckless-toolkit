@@ -56,6 +56,26 @@ runs the loop until the window is closed or the app is quit, calls `on_end` with
 it. A smoke run prints the name and the version, quits once the window has drawn its frames (thirty unless the count
 says) and returns 3 where it drew fewer - none in twenty seconds means no display; 1 is no window at all.
 
+### Ending the program: quit, terminate and session end
+
+Every ordinary end runs the app's own ending, and the process leaves **after** it. The close button, the app's Quit
+command and a termination signal end the loop; `RunApp` calls `on_end`, which is where an app **closes and saves what
+it keeps**, and returns. Two requests come from outside the windows:
+
+- **macOS's terminate request** (the app menu's Quit, Cmd+Q, the Dock's, a logout or restart) runs the quit handler
+  `RunApp` installs. If the handler stopped the loop, AppKit is answered `NSTerminateLater`, and `RunApp` replies yes
+  (`AppPlatform::FinishQuitFromOutside`) once `on_end` has run, exactly once, just before it returns; that reply is
+  what lets AppKit end the process, so nothing after `RunApp` returns is certain to run. If the app's ending declined
+  (a card asking about unsaved changes that the person may cancel), the loop is not stopped and AppKit is answered
+  `NSTerminateCancel`, the app's no: a logout is told it was refused, as it should be. The earlier code answered
+  `NSTerminateNow`, which ended the process before the loop returned. The fake platform records the reply
+  (`TerminateReply`): nothing while the app is ending, then yes, or no for a declined request.
+- **Windows' session end** (`WM_ENDSESSION`, a log off or shut down) may end the process the moment it is answered, so
+  `AppRunHooks::on_session_end`, where set, runs the app's whole ending synchronously and asks nothing; without it the
+  quit handler runs, as before.
+
+A process killed (SIGKILL) or crashed runs none of this, which is what an app's "open" marker is for.
+
 ### Documents the system opens: `AppRunHooks::on_open_files`
 
 A product that registers a document type asks to be told what the system opens in it:

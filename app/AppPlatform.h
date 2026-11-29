@@ -524,6 +524,15 @@ class AppPlatform
         @param handler  the app's ending, called on the main thread */
     virtual void SetQuitHandler(std::function<void()> handler) = 0;
 
+    /** Called by RunApp when the app's whole ending is done - after the loop, the app's `on_end` and with it whatever
+       the app closed and saved there - and a quit from outside (SetQuitHandler) asked for it: macOS's terminate request
+        was answered "later", and this is the yes that lets AppKit end the process. Called at most once per quit; a
+        quit the app declined was already answered no. Elsewhere the process ends by returning, and this does nothing.
+     */
+    virtual void FinishQuitFromOutside()
+    {
+    }
+
     /** What runs when the system ends the session (Windows' WM_ENDSESSION at a log off or shut down), in place of the
         quit handler: the process may end as soon as the call returns, so the handler finishes everything the app
         keeps - synchronously, with no question asked and no wait for the loop to end - before it returns. Only Windows

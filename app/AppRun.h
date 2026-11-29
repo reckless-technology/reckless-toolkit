@@ -46,7 +46,9 @@ struct AppRunHooks
 {
     /** Called once a display frame with the seconds since the last (view::FrameSteps); may be empty. */
     std::function<void(double seconds)> on_frame;
-    /** Called as the loop ends with where the window stood, before it closes; may be empty. */
+    /** Called as the loop ends with where the window stood, before it closes; may be empty. **It is the app's last
+        word before a macOS terminate request is answered yes** (the process ends then, before any code after
+        `RunApp`): close and save what the app keeps here, not after `RunApp` returns. */
     std::function<void(std::optional<std::pair<int, int>> position)> on_end;
     /** Called once the window is open, with it, before the loop runs - the place to hand a product the window it set
         a menu or a dialog's owner by; may be empty. */
