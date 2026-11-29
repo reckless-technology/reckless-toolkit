@@ -11,6 +11,7 @@
 #include "ProcessEnvironment.h"
 #include "RawKey.h"
 #include "View.h"
+#include "VisibilityGate.h"
 
 namespace reckless::window
 {
@@ -194,6 +195,29 @@ class ChildWindow
     virtual bool Showing() const
     {
         return true;
+    }
+
+    /** Whether a person can see the window now, as the platform last said - tracked from its own signals, never asked
+        of the system a frame: the window is not minimized, ordered in, mapped and not fully covered. **While it is not,
+        the window draws nothing and asks for no frames** (docs/window/hidden-windows.md): its invalidations are
+        remembered and drawn once, at once, as it shows again. A product reads this to skip work that only a person
+        looking needs, such as meter ballistics; its input, audio and own timers are never affected.
+        @return  true when the window is on a screen a person can see; the default, for a window with no way to know,
+                 is what Showing() says */
+    virtual bool IsVisibleOnScreen() const
+    {
+        return Showing();
+    }
+
+    /** How often the frame callback runs while the window is not visible. **By default never**: a callback that
+       animates has nothing to animate for, and it is not run again until the window shows (the first frame after is at
+       once). A product whose callback also carries work it cannot move may ask for a slow one, and what the callback
+        invalidates meanwhile is remembered, not drawn. Nothing is drawn while hidden whatever is asked.
+        @param milliseconds  0 for no frame callback while hidden (the default), else its period, held to at least
+                             VisibilityGate::kHiddenWatchMilliseconds */
+    virtual void SetHiddenFrameInterval(int milliseconds)
+    {
+        static_cast<void>(milliseconds);
     }
 
     /** Files a desktop drags over `top_level` - the window this one sits in, which its owner hands this one the drops

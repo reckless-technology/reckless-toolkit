@@ -405,6 +405,15 @@ struct DwmCalls
         @return        S_OK where it answered */
     using CompositionTimingInfoCall = HRESULT(WINAPI *)(HWND window, DWM_TIMING_INFO *timing);
 
+    /** DwmGetWindowAttribute, as dwmapi.dll exports it.
+        @param window     the window
+        @param attribute  the attribute asked for (DWMWA_CLOAKED)
+        @param value      filled with the answer
+        @param size       the size of `value`, in bytes
+        @return           S_OK where it answered */
+    using WindowAttributeCall = HRESULT(WINAPI *)(HWND window, DWORD attribute, PVOID value, DWORD size);
+
+    WindowAttributeCall       window_attribute{nullptr};        ///< null where dwmapi.dll has not got it.
     IsCompositionEnabledCall  is_composition_enabled{nullptr};  ///< null where dwmapi.dll has not got it.
     CompositionTimingInfoCall composition_timing_info{nullptr}; ///< null where dwmapi.dll has not got it.
 };
@@ -419,6 +428,8 @@ const DwmCalls &Dwm() noexcept
         {
             found.is_composition_enabled = reinterpret_cast<decltype(found.is_composition_enabled)>(
                 reinterpret_cast<void *>(GetProcAddress(library, "DwmIsCompositionEnabled")));
+            found.window_attribute = reinterpret_cast<decltype(found.window_attribute)>(
+                reinterpret_cast<void *>(GetProcAddress(library, "DwmGetWindowAttribute")));
             found.composition_timing_info = reinterpret_cast<decltype(found.composition_timing_info)>(
                 reinterpret_cast<void *>(GetProcAddress(library, "DwmGetCompositionTimingInfo")));
         }
@@ -1073,6 +1084,11 @@ class WinSurface : public view::Host
         {
             return; // let go: no window, and a null one would invalidate every window on the desktop
         }
+        gate_.RequestDraw();
+        if (!gate_.IsVisible())
+        {
+            return; // remembered, and the whole window drawn as it shows (RefreshVisibility)
+        }
         const gfx::RectI pixels = ToPixels(area);
         const RECT       r{pixels.x(), pixels.y(), pixels.right(), pixels.bottom()};
         InvalidateRect(hwnd_, &r, FALSE);
@@ -1222,10 +1238,18 @@ class WinSurface : public view::Host
         case WM_PAINT: {
             PAINTSTRUCT paint{};
             HDC         dc = BeginPaint(hwnd_, &paint);
-            Paint(dc, paint.rcPaint);
+            if (gate_.IsVisible())
+            {
+                gate_.TakeDraw();
+                Paint(dc, paint.rcPaint);
+            } // else validated and not drawn: the window is drawn whole as it shows
             EndPaint(hwnd_, &paint);
             return 0;
         }
+        case WM_SIZE: // a minimize or a restore of a window that is a top-level itself; a child hears it of itself
+        case WM_SHOWWINDOW: // shown or hidden, by itself or as the window it sits in is minimized or restored
+            RefreshVisibility();
+            break; // DefWindowProcW below answers as it always did
         case WM_ERASEBKGND:
             return 1; // the raster covers every pixel
         case WM_SETCURSOR:
@@ -1400,9 +1424,15 @@ class WinSurface : public view::Host
             return 0;
         }
         case WM_TIMER:
-            if (wparam == kFrameTimer && frame_)
+            if (wparam == kFrameTimer)
             {
-                frame_();
+                // Read from the system on each tick: a minimize of the top-level window the child sits in sends the
+                // child no WM_SIZE, and this is also the slow watch a hidden window runs on (ArrangePacing).
+                RefreshVisibility();
+                if (frame_ && gate_.IsFrameCallbackDue(static_cast<std::int64_t>(GetTickCount64())))
+                {
+                    frame_();
+                }
             }
             return 0;
         case kDisplayFrameMessage:
@@ -1672,8 +1702,10 @@ class WinSurface : public view::Host
     sk_sp<SkSurface>              surface_; ///< Skia's surface the tree is drawn into: over the raster, or on the GPU.
     /** The back end the GPU was asked for with, to make it again with when it is lost; null until a product asks. */
     const GpuBackend     *gpu_backend_{nullptr};
-    DrawingState          drawing_{}; ///< what the window draws with, and why where it fell back.
-    std::function<void()> frame_;     ///< the frame callback, run on the frame timer; may be empty.
+    DrawingState          drawing_{};   ///< what the window draws with, and why where it fell back.
+    std::function<void()> frame_;       ///< the frame callback, run on the frame timer; may be empty.
+    VisibilityGate        gate_;        ///< whether the window may draw and be given frames (window/VisibilityGate.h).
+    bool is_visibility_tracked_{false}; ///< the child window's alone: a popup is shown by its opener, never hidden.
     /** What the window does with a message its display clock's thread posted - a frame due, or the clock giving up
         (ChildWindow::SetFramePacing). **Empty until a product asks to be paced on the display's clock**, and nothing
         posts those messages until then: a popup's and an unasked child window's is empty for the window's whole
@@ -1690,6 +1722,59 @@ class WinSurface : public view::Host
     RawKeysHeld raw_keys_held_;
 
   private:
+  public:
+    /** The window's visibility followed from now on, and read at once: a child window made inside a window that is
+        minimized starts hidden. */
+    void TrackVisibility()
+    {
+        is_visibility_tracked_ = true;
+        RefreshVisibility();
+    }
+
+  private:
+    /** Whether a person can see the window now, as Windows says: shown, its top-level window not minimized (IsIconic),
+        and not cloaked by DWM (on another virtual desktop, say).
+        @return  true when the window is on a screen a person can see */
+    bool ReadVisibility() const
+    {
+        if (hwnd_ == nullptr || IsWindowVisible(hwnd_) == FALSE)
+        {
+            return false;
+        }
+        const HWND root = GetAncestor(hwnd_, GA_ROOT);
+        if (IsIconic(root) != FALSE)
+        {
+            return false;
+        }
+        DWORD cloaked = 0;
+        if (const auto call = Dwm().window_attribute;
+            call != nullptr && SUCCEEDED(call(root, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    /** The visibility read again after a signal or at a tick, and the gate told. A window that shows is drawn whole
+        again and given its frame timer back; one that hides has its timer slowed to a watch. Nothing for a popup. */
+    void RefreshVisibility()
+    {
+        if (!is_visibility_tracked_ || !gate_.SetVisible(ReadVisibility()))
+        {
+            return;
+        }
+        if (gate_.IsVisible() && hwnd_ != nullptr)
+        {
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+        VisibilityChanged();
+    }
+
+    /** What a window does with its frame source as it shows or hides; none for a surface with no frame source. */
+    virtual void VisibilityChanged()
+    {
+    }
+
     /** A press to the router, the mouse captured until its release.
         @param lparam  the message's client position
         @param clicks  1 for a press, 2 for a double click
@@ -1997,7 +2082,29 @@ class WinChildWindow final : public ChildWindow, public WinSurface
         @return        true when the window was made */
     bool Create(HWND parent)
     {
-        return CreateSurface(parent, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0);
+        if (!CreateSurface(parent, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0))
+        {
+            return false;
+        }
+        TrackVisibility();
+        return true;
+    }
+
+    /** What the window does with its frame source as it shows or hides: the timer or the clock arranged again, which
+        a hidden window runs as a slow watch alone. */
+    void VisibilityChanged() override
+    {
+        ArrangePacing();
+    }
+
+    bool IsVisibleOnScreen() const override
+    {
+        return gate_.IsVisible();
+    }
+
+    void SetHiddenFrameInterval(int milliseconds) override
+    {
+        gate_.SetHiddenFrameInterval(milliseconds);
     }
 
     void SetScale(float scale) override
@@ -2176,6 +2283,13 @@ class WinChildWindow final : public ChildWindow, public WinSurface
         KillTimer(hwnd_, kFrameTimer);
         clock_.Stop();
         frame_first_asked_seconds_ = 0.0;
+        if (!gate_.ShouldRequestFrames())
+        {
+            // Nobody can see the window: no frames, and no display clock thread waking at the refresh rate. A slow
+            // timer watches for it showing again (the timer's own handler reads the visibility).
+            SetTimer(hwnd_, kFrameTimer, VisibilityGate::kHiddenWatchMilliseconds, nullptr);
+            return;
+        }
         if (!frame_)
         {
             return;
@@ -2216,6 +2330,11 @@ class WinChildWindow final : public ChildWindow, public WinSurface
                 if (!clock_.IsLatestAsk(asking))
                 {
                     return; // asked for again since, or by a clock since stopped: that one answers instead
+                }
+                RefreshVisibility();
+                if (!gate_.ShouldRequestFrames())
+                {
+                    return; // hidden: the clock is stopped, and the timer watches
                 }
                 const double now = QpcSeconds();
                 if (frame_first_asked_seconds_ == 0.0)

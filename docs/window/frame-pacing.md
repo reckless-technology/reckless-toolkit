@@ -773,3 +773,9 @@ rests on. The figures for panels on one thread were taken with real panels and t
 needs a product's panel and so is not the harness's. It needs nothing of Skia or the views and builds
 in seconds, including from one compiler command on a machine with no configured build tree - the command is in its own
 opening comment.
+
+## While the window is not visible
+
+A window nobody can see is given no frames: its timer runs slowly as a watch, its display clock or link is stopped, and
+the frame callback is not called unless the app asked for a slow one. The pacing in force is unchanged and comes back
+as the window shows. See [hidden-windows.md](hidden-windows.md).

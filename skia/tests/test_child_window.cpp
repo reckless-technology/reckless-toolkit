@@ -489,6 +489,90 @@ TEST(ChildWindow, AViewThatTakesTheKeyboardBeforeTheWindowIsUpGetsXsFocusOnceItI
 
 namespace
 {
+/** A panel that counts how often it is painted. */
+class PaintCounter final : public reckless::view::View
+{
+  public:
+    void Paint(reckless::gfx::Canvas &) override
+    {
+        ++painted;
+    }
+
+    int painted{0}; ///< how many times the tree was drawn through this view
+};
+} // namespace
+
+TEST(ChildWindow, ATopLevelThatIsUnmappedIsNotDrawnOrGivenFramesAndDrawsOnceAsItIsMappedAgain)
+{
+    // The window manager unmaps a minimized top-level window and the child inside it is told nothing: it hears the
+    // top-level's UnmapNotify and MapNotify (window/VisibilityGate.h, docs/window/hidden-windows.md).
+    reckless::test::TestHostWindow top(240, 160);
+    if (!top.Valid())
+    {
+        if (reckless::test::WindowRequired())
+        {
+            FAIL() << "the run promises a window and there is no display";
+        }
+        GTEST_SKIP() << "no display";
+    }
+    reckless::view::View root;
+    PaintCounter         counter;
+    root.SetBounds({240, 160});
+    counter.SetBounds({0, 0, 240, 160});
+    root.AddChild(counter);
+    auto        loop  = std::make_unique<TurnedLoop>();
+    TurnedLoop &turns = *loop;
+    auto        child = reckless::window::CreateChildWindow(top.Parent(), root, 240, 160, 1.0f, std::move(loop));
+    ASSERT_NE(child, nullptr);
+    int frames = 0;
+    child->SetFrameCallback([&] {
+        ++frames;
+        counter.Repaint();
+    });
+    EXPECT_FALSE(child->IsVisibleOnScreen()) << "made inside a top-level that is not mapped";
+
+    const auto turn_until = [&](auto done) {
+        for (int i = 0; i < 400 && !done(); ++i)
+        {
+            turns.WaitOnWatches(5);
+            turns.TurnTimer();
+        }
+        return done();
+    };
+    top.Show(true);
+    ASSERT_TRUE(turn_until([&] { return child->IsVisibleOnScreen() && counter.painted > 0; }))
+        << "visible: drawn, as before";
+    EXPECT_GT(frames, 0);
+
+    top.Show(false);
+    ASSERT_TRUE(turn_until([&] { return !child->IsVisibleOnScreen(); })) << "the unmap was heard";
+    turns.Turn();
+    const int painted_before = counter.painted;
+    const int frames_before  = frames;
+    for (int i = 0; i < 30; ++i)
+    {
+        counter.Repaint(); // the app asks for a redraw, again and again
+        turns.Turn();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_EQ(counter.painted, painted_before) << "nothing drawn while unmapped";
+    EXPECT_EQ(frames, frames_before) << "no frame callback while unmapped";
+
+    child->SetFrameCallback(nullptr); // so that what is drawn next is the showing's own, and not a frame's
+    top.Show(true);
+    ASSERT_TRUE(turn_until([&] { return counter.painted > painted_before; })) << "drawn as it is mapped again";
+    for (int i = 0; i < 20; ++i)
+    {
+        turns.Turn(); // anything else queued is read
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_EQ(counter.painted, painted_before + 1) << "the 30 requests made while unmapped were one draw, at once";
+    EXPECT_TRUE(child->IsVisibleOnScreen());
+    child.reset();
+}
+
+namespace
+{
 /** The panel, as far as the keys ask of one: it wants the keyboard, takes every key the views are given, and counts
     them. */
 class KeyCounter final : public reckless::view::View
@@ -1871,6 +1955,7 @@ TEST(ChildWindowFramePacing, TakesItsFramesFromWhicheverItIsPacedOnAndNeverFromB
         }
         GTEST_SKIP() << "no display to make a window on";
     }
+    top.Show(true); // a window nobody can see is given no frames (docs/window/hidden-windows.md)
     reckless::view::View root;
     root.SetBounds({240, 160});
     auto        loop  = std::make_unique<TurnedLoop>();
