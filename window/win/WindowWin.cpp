@@ -1732,12 +1732,13 @@ class WinSurface : public view::Host
     }
 
   private:
-    /** Whether a person can see the window now, as Windows says: shown, its top-level window not minimized (IsIconic),
-        and not cloaked by DWM (on another virtual desktop, say).
+    /** Whether a person can see the window now, as Windows says: its top-level window not minimized (IsIconic) and not
+        cloaked by DWM (on another virtual desktop, say). IsWindowVisible is not asked: a window station that shows
+        nothing (a CI runner's service) reports every window not visible, and a window is not hidden for that.
         @return  true when the window is on a screen a person can see */
     bool ReadVisibility() const
     {
-        if (hwnd_ == nullptr || IsWindowVisible(hwnd_) == FALSE)
+        if (hwnd_ == nullptr)
         {
             return false;
         }
@@ -1755,6 +1756,7 @@ class WinSurface : public view::Host
         return true;
     }
 
+  protected:
     /** The visibility read again after a signal or at a tick, and the gate told. A window that shows is drawn whole
         again and given its frame timer back; one that hides has its timer slowed to a watch. Nothing for a popup. */
     void RefreshVisibility()
@@ -1775,6 +1777,7 @@ class WinSurface : public view::Host
     {
     }
 
+  private:
     /** A press to the router, the mouse captured until its release.
         @param lparam  the message's client position
         @param clicks  1 for a press, 2 for a double click
@@ -2287,7 +2290,7 @@ class WinChildWindow final : public ChildWindow, public WinSurface
         {
             // Nobody can see the window: no frames, and no display clock thread waking at the refresh rate. A slow
             // timer watches for it showing again (the timer's own handler reads the visibility).
-            SetTimer(hwnd_, kFrameTimer, VisibilityGate::kHiddenWatchMilliseconds, nullptr);
+            SetTimer(hwnd_, kFrameTimer, static_cast<UINT>(VisibilityGate::kHiddenWatchMilliseconds), nullptr);
             return;
         }
         if (!frame_)
