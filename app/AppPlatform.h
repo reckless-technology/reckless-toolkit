@@ -527,7 +527,8 @@ class AppPlatform
     /** Called by the app, from inside its quit handler, when it did not end the loop because it asked the person a
         question (an unsaved-changes card) and will answer later: the system's request that caused the quit - macOS's
         terminate request - is held pending, not answered, so a logout waits on the card as it does on any app's. The
-        app then calls `Quit` (the person agreed: the request is answered yes once the app's ending is done) or
+        app then calls `Quit` (the person agreed: once that call's event has returned the app's ending runs -
+        `SetEndHandler` - and the request is answered yes, which ends the process with the loop never returning) or
         `DeclineQuitFromOutside` (the person canceled). Outside such a request it does nothing. */
     virtual void HoldQuitFromOutside()
     {
@@ -551,19 +552,34 @@ class AppPlatform
         static_cast<void>(handler);
     }
 
-    /** Called by RunApp when the app's whole ending is done - after the loop, the app's `on_end` and with it whatever
-       the app closed and saved there - and a quit from outside (SetQuitHandler) asked for it: macOS's terminate request
-        was answered "later", and this is the yes that lets AppKit end the process. Called at most once per quit; a
-        quit the app declined was already answered no. Elsewhere the process ends by returning, and this does nothing.
-     */
+    /** Called by RunApp once its loop has returned and the app's whole ending is done: a terminate request still owed
+        its reply is answered yes. A request the platform answered itself - the ending run from `SetEndHandler`'s
+        handler, as macOS answers every terminate request now - owes none, and a declined one was answered no, so this
+        normally finds nothing to do. Elsewhere the process ends by returning, and this does nothing. */
     virtual void FinishQuitFromOutside()
     {
+    }
+
+    /** What runs the app's whole ending where the system may end the process without the loop returning: macOS's
+        terminate request (the app menu's Quit, the Dock, a logout, a restart), which AppKit answers inside a nested
+        loop of its own and then ends the process from there, and Windows' end of the session for an app that set no
+        session-end handler. The platform runs it, on the main thread, before it lets the process end: before the yes
+        to a request the quit handler agreed to at once, and, for a request held while the app asked, once the app's
+        `Quit` has returned and before the yes. RunApp sets it to its ending - the app's `on_end`, once whichever way
+        the app ends - before the loop runs, and clears it after. **A platform that wraps another must forward it**,
+        or the ending is never run on those paths. Where nothing ends the process without the loop returning, it is
+        never called.
+        @param handler  the app's ending, safe to call more than once; empty for none */
+    virtual void SetEndHandler(std::function<void()> handler)
+    {
+        static_cast<void>(handler);
     }
 
     /** What runs when the system ends the session (Windows' WM_ENDSESSION at a log off or shut down), in place of the
         quit handler: the process may end as soon as the call returns, so the handler finishes everything the app
         keeps - synchronously, with no question asked and no wait for the loop to end - before it returns. Only Windows
-        has such a message; elsewhere the call is ignored, and a platform with none set runs the quit handler there.
+        has such a message; elsewhere the call is ignored, and a platform with none set runs the quit handler there and
+        then the app's ending (`SetEndHandler`), since the process may end before the loop does.
         @param handler  the app's complete ending, called on the main thread; empty for none */
     virtual void SetSessionEndHandler(std::function<void()> handler)
     {

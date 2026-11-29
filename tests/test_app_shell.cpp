@@ -411,30 +411,42 @@ TEST(RunApp, TheRootFollowsTheWindowAsThePersonResizesItAndClosingItEndsTheLoop)
     EXPECT_EQ(root.width(), 900);
 }
 
-TEST(RunApp, AQuitFromOutsideEndsTheLoopSoTheAppsOwnEndingAfterItRuns)
+TEST(RunApp, AQuitFromOutsideAgreedToAtOnceRunsTheAppsEndingInsideTheRequestBeforeTheYesAndOnce)
 {
-    // The macOS app menu's Quit, the Dock's, a termination signal: the platform's quit handler, which must end the
-    // loop and leave the process to return through RunApp, so what the app does after it (closing its project) runs.
+    // The macOS app menu's Quit, the Dock's, a logout: AppKit answers inside -terminate: and ends the process from
+    // there, so the loop never returns - the app's ending must run inside the request, before the yes.
     FakeAppPlatform      platform;
     reckless::view::View root;
     root.SetBounds({640, 480});
-    int                        ended = 0;
+    int                        ended         = 0;
+    bool                       is_requesting = false;
+    bool                       was_in_request{false};
+    bool                       had_process_ended{true};
     std::optional<bool>        reply_while_ending{true};
     reckless::app::AppRunHooks hooks;
     hooks.on_end = [&](std::optional<std::pair<int, int>>) {
         ++ended;
+        was_in_request     = is_requesting;
+        had_process_ended  = platform.HasProcessEnded();
         reply_while_ending = platform.TerminateReply(); // the app closes and saves here
     };
     const auto make_child = [&](void *, reckless::view::View &, int, int, float,
                                 std::unique_ptr<reckless::window::RunLoop>) {
-        platform.CallSoon([&] { EXPECT_TRUE(platform.RequestQuit()); });
+        platform.CallSoon([&] {
+            is_requesting = true;
+            EXPECT_TRUE(platform.RequestQuit());
+            is_requesting = false;
+        });
         return std::make_unique<SuiteChild>();
     };
     EXPECT_EQ(reckless::app::RunApp(platform, root, {320, 240}, {}, "Suite App", "0.0.0", make_child, hooks), 0);
-    EXPECT_EQ(ended, 1) << "the loop ended and the hooks' ending ran";
+    EXPECT_EQ(ended, 1) << "the ending runs once: not again after the loop";
+    EXPECT_TRUE(was_in_request) << "the ending ran inside the request, never waiting for the loop to return";
+    EXPECT_FALSE(had_process_ended) << "the ending ran before the process ended";
     EXPECT_FALSE(reply_while_ending.has_value()) << "no answer is given to the system while the app is still ending";
     ASSERT_TRUE(platform.TerminateReply().has_value());
     EXPECT_TRUE(*platform.TerminateReply()) << "the yes comes once the app's ending has run, so the process ends then";
+    EXPECT_TRUE(platform.HasProcessEnded());
     EXPECT_FALSE(platform.RequestQuit()) << "the handler does not outlive the loop";
 }
 
@@ -468,25 +480,38 @@ TEST(RunApp, AQuitFromOutsideHeldForAQuestionIsAnsweredYesAfterTheEndingOrNoOnCa
 {
     for (const bool is_saved : {true, false})
     {
-        // The app's ending asks the person and holds the system's request pending (a logout waits on the card).
+        // The app's ending asks the person and holds the system's request pending (a logout waits on the card). AppKit
+        // waits in a nested loop of its own, so a yes cannot wait for the app's loop to return: the person's answer
+        // runs the app's ending, once that answer's own call has returned, and then the yes.
         FakeAppPlatform      platform;
         reckless::view::View root;
         root.SetBounds({640, 480});
         reckless::app::AppRunHooks hooks;
         std::optional<bool>        reply_while_asking;
         std::optional<bool>        reply_after_answer;
-        int                        ended = 0;
-        hooks.on_end                     = [&](std::optional<std::pair<int, int>>) { ++ended; };
-        const auto make_child            = [&](void *, reckless::view::View &, int, int, float,
-                                               std::unique_ptr<reckless::window::RunLoop>) {
+        std::optional<bool>        reply_while_ending{true};
+        bool                       is_answering       = false;
+        bool                       was_in_answer      = false;
+        bool                       had_process_ended  = true;
+        int                        ended              = 0;
+        int                        ended_after_answer = -1;
+        hooks.on_end                                  = [&](std::optional<std::pair<int, int>>) {
+            ++ended;
+            was_in_answer      = is_answering;
+            had_process_ended  = platform.HasProcessEnded();
+            reply_while_ending = platform.TerminateReply();
+        };
+        const auto make_child = [&](void *, reckless::view::View &, int, int, float,
+                                    std::unique_ptr<reckless::window::RunLoop>) {
             platform.CallSoon([&] {
                 platform.SetQuitHandler([&platform] { platform.HoldQuitFromOutside(); });
                 EXPECT_TRUE(platform.RequestQuit());
                 reply_while_asking = platform.TerminateReply();
                 platform.CallSoon([&] {
+                    is_answering = true;
                     if (is_saved)
                     {
-                        platform.Quit(); // Save: the app ends itself, and the yes follows its ending
+                        platform.Quit(); // Save: the app's ending and the yes follow, never inside this call
                     }
                     else
                     {
@@ -494,6 +519,8 @@ TEST(RunApp, AQuitFromOutsideHeldForAQuestionIsAnsweredYesAfterTheEndingOrNoOnCa
                         reply_after_answer = platform.TerminateReply();
                         platform.CallSoon([&platform] { platform.Quit(); }); // the test ends the loop later
                     }
+                    is_answering       = false;
+                    ended_after_answer = ended;
                 });
             });
             return std::make_unique<SuiteChild>();
@@ -503,12 +530,20 @@ TEST(RunApp, AQuitFromOutsideHeldForAQuestionIsAnsweredYesAfterTheEndingOrNoOnCa
         ASSERT_TRUE(platform.TerminateReply().has_value());
         EXPECT_EQ(*platform.TerminateReply(), is_saved)
             << (is_saved ? "yes, once, after the ending" : "no, never a yes");
+        EXPECT_EQ(ended, 1) << "the ending runs once, whichever path reaches it";
+        EXPECT_EQ(ended_after_answer, 0) << "the ending waits for the answer's own call to return";
+        EXPECT_FALSE(was_in_answer);
+        EXPECT_FALSE(had_process_ended) << "the ending runs before the process ends";
+        if (is_saved)
+        {
+            EXPECT_FALSE(reply_while_ending.has_value()) << "and before the yes";
+        }
+        EXPECT_EQ(platform.HasProcessEnded(), is_saved) << "Save ends the process from inside the request";
         if (!is_saved)
         {
             ASSERT_TRUE(reply_after_answer.has_value());
             EXPECT_FALSE(*reply_after_answer);
         }
-        EXPECT_EQ(ended, 1);
     }
 }
 
@@ -567,37 +602,53 @@ TEST(RunApp, ASessionQueryHeldForAQuestionShowsItsReasonUntilTheCardIsCanceled)
     EXPECT_TRUE(reason_when_clean.empty()) << "nothing to ask: the session may end";
 }
 
-TEST(RunApp, ASessionEndRunsTheAppsWholeEndingBeforeTheLoopHasEndedAndFallsBackToTheQuit)
+TEST(RunApp, ASessionEndRunsTheAppsWholeEndingBeforeTheLoopHasEndedAndFallsBackToTheQuitAndTheAppsEnding)
 {
     for (const bool has_hook : {true, false})
     {
+        // Windows' WM_ENDSESSION: the process may end as soon as it is answered, before the loop does. With a hook of
+        // its own the app's complete ending runs; without one, the quit and then the app's ending (`on_end`) run there
+        // and then, once, and nothing is drawn after it.
         FakeAppPlatform      platform;
         reckless::view::View root;
         root.SetBounds({640, 480});
         int                        session_ends     = 0;
-        bool                       was_loop_running = false;
         int                        ended            = 0;
+        int                        ended_in_session = -1;
+        int                        frames           = 0;
+        int                        frames_after_end = -1;
+        SuiteChild                *child            = nullptr;
         reckless::app::AppRunHooks hooks;
         if (has_hook)
         {
             hooks.on_session_end = [&] { ++session_ends; };
         }
         hooks.on_end          = [&](std::optional<std::pair<int, int>>) { ++ended; };
+        hooks.on_frame        = [&](double) { ++frames; };
         const auto make_child = [&](void *, reckless::view::View &, int, int, float,
                                     std::unique_ptr<reckless::window::RunLoop>) {
+            auto made = std::make_unique<SuiteChild>();
+            child     = made.get();
             platform.CallSoon([&] {
                 EXPECT_TRUE(platform.EndSession());
-                was_loop_running = ended == 0;
+                ended_in_session = ended;
+                const int before = frames;
+                child->frame(); // a frame the display asks for after the session's end
+                frames_after_end = frames - before;
                 if (has_hook)
                 {
                     platform.Quit(); // the test ends the loop; the process would be gone by now
                 }
             });
-            return std::make_unique<SuiteChild>();
+            return made;
         };
         EXPECT_EQ(reckless::app::RunApp(platform, root, {320, 240}, {}, "Suite App", "0.0.0", make_child, hooks), 0);
         EXPECT_EQ(session_ends, has_hook ? 1 : 0);
-        EXPECT_TRUE(was_loop_running) << "the whole ending ran while the loop was still up";
+        EXPECT_EQ(ended_in_session, has_hook ? 0 : 1)
+            << (has_hook ? "the app's own complete ending is all that runs there"
+                         : "with no hook the app's ending runs before the session end is answered");
+        EXPECT_EQ(frames_after_end, has_hook ? 1 : 0) << "nothing is drawn once the app has ended";
+        EXPECT_EQ(ended, 1) << "once, whichever path reaches it";
         EXPECT_FALSE(platform.EndSession()) << "nothing outlives the loop";
     }
 }

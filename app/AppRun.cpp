@@ -150,7 +150,12 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
 
     int  drawn       = 0;
     bool is_quitting = false;
+    bool has_ended   = false;
     child->SetFrameCallback([&, steps = view::FrameSteps{}]() mutable {
+        if (has_ended)
+        {
+            return; // the app has ended, inside a terminate request that ends the process: it draws nothing more
+        }
         const double seconds = steps.Next();
         if (hooks.on_frame)
         {
@@ -187,11 +192,25 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
         }
     });
 
+    // The app's ending, once whichever way it comes: after the loop has returned, or from the platform where the
+    // system ends the process without the loop returning - macOS's terminate request, answered inside AppKit's own
+    // loop, and Windows' session end for an app with no session-end hook (AppPlatform::SetEndHandler).
+    const auto end = [&] {
+        if (has_ended)
+        {
+            return;
+        }
+        has_ended = true;
+        if (hooks.on_end)
+        {
+            hooks.on_end(window ? std::optional<std::pair<int, int>>(window->Position()) : std::nullopt);
+        }
+    };
+    platform.SetEndHandler(end);
+
     const int code = platform.Run();
-    if (hooks.on_end)
-    {
-        hooks.on_end(window ? std::optional<std::pair<int, int>>(window->Position()) : std::nullopt);
-    }
+    end();
+    platform.SetEndHandler(nullptr);
     child->SetFrameCallback(nullptr);
     platform.SetQuitHandler(nullptr);
     platform.SetSessionEndHandler(nullptr);
@@ -208,7 +227,7 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
         platform.FinishQuitFromOutside();
         return code != 0 ? code : (drawn >= options.smoke_frames ? 0 : 3);
     }
-    // The app's ending ran in `on_end`: a macOS terminate request may now end the process.
+    // The app's ending has run: a terminate request still owed its reply, if any, may now end the process.
     platform.FinishQuitFromOutside();
     return code;
 }

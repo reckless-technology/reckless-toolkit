@@ -1321,10 +1321,21 @@ class WinPlatform final : public AppPlatform
                 const auto f = session_end_handler_;
                 f(); // the whole ending, before the process may end
             }
-            else if (quit_handler_)
+            else
             {
-                const auto f = quit_handler_;
-                f();
+                // No complete ending of the app's own: its quit, and then its ending (RunApp's `on_end`), here and
+                // now - the quit only asks the loop to end, and Windows may end the process as soon as this returns,
+                // before the loop has.
+                if (quit_handler_)
+                {
+                    const auto f = quit_handler_;
+                    f();
+                }
+                if (end_handler_)
+                {
+                    const auto end = end_handler_;
+                    end();
+                }
             }
         };
         // Every window takes the shortcuts, as a Mac's menu bar serves every window of the app; the bar itself rides
@@ -1472,6 +1483,11 @@ class WinPlatform final : public AppPlatform
         session_end_handler_ = std::move(handler);
     }
 
+    void SetEndHandler(std::function<void()> handler) override
+    {
+        end_handler_ = std::move(handler);
+    }
+
     /** The message-only window's messages: a timer's tick, the queued calls; the rest Windows'.
         @param hwnd     the message-only window
         @param message  the message
@@ -1516,6 +1532,7 @@ class WinPlatform final : public AppPlatform
     UINT_PTR                                  next_timer_{1};     ///< the id the next timer takes.
     std::deque<std::function<void()>>         calls_;             ///< the calls CallSoon queued, in order.
     std::function<void()> quit_handler_; ///< the app's ending, run when the session ends; may be empty.
+    std::function<void()> end_handler_;  ///< RunApp's ending, run after the quit at a session's end; may be empty.
     std::function<void()>
         session_end_handler_; ///< the app's complete ending, run first when the session ends; may be empty.
     std::function<std::string()> session_query_handler_; ///< the app's reason to hold the session's end; may be empty.
