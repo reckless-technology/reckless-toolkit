@@ -441,6 +441,8 @@ LRESULT CALLBACK MessageProcedure(HWND hwnd, UINT message, WPARAM wparam, LPARAM
 struct WindowHooks
 {
     std::function<void()> session_ending; ///< the app's ending, run when the session ends (WM_ENDSESSION)
+    /** Asked at WM_QUERYENDSESSION with the window: true lets the session end, false holds it (a reason was given). */
+    std::function<bool(HWND)> session_query;
     /** A key no view took offered to the menu bar's shortcuts: true when it was one. */
     std::function<bool(const Shortcut &)> shortcut;
     std::function<void(int command)>      command;       ///< a menu bar item chosen: its command number
@@ -460,10 +462,10 @@ class WinWindow final : public AppWindow
     WinWindow(const WindowOptions &options, WindowHooks hooks)
         : closing_(options.closing), rescaled_(options.rescaled), constrain_(options.constrain),
           resized_(options.resized), resized_in_units_(options.resized_in_units),
-          session_ending_(std::move(hooks.session_ending)), shortcut_(std::move(hooks.shortcut)),
-          command_(std::move(hooks.command)), gone_(std::move(hooks.gone)), dialog_(options.dialog),
-          design_width_(options.width), design_height_(options.height), style_(StyleOf(options)),
-          ex_style_(ExStyleOf(options)), has_menu_(hooks.menu != nullptr),
+          session_ending_(std::move(hooks.session_ending)), session_query_(std::move(hooks.session_query)),
+          shortcut_(std::move(hooks.shortcut)), command_(std::move(hooks.command)), gone_(std::move(hooks.gone)),
+          dialog_(options.dialog), design_width_(options.width), design_height_(options.height),
+          style_(StyleOf(options)), ex_style_(ExStyleOf(options)), has_menu_(hooks.menu != nullptr),
           full_screen_changed_(options.full_screen_changed),
           may_go_full_screen_(options.may_go_full_screen && !options.dialog)
     {
@@ -950,7 +952,13 @@ class WinWindow final : public AppWindow
             }
             break;
         case WM_QUERYENDSESSION:
-            return TRUE; // the app saves what it keeps when the session does end
+            // The app may hold the end with a reason Windows shows and a card of its own; FALSE is Windows' own way of
+            // letting an app ask. With no query set the session may end, and the app writes what it keeps at the end.
+            if (session_query_ && !session_query_(hwnd_))
+            {
+                return FALSE;
+            }
+            return TRUE;
         case WM_ENDSESSION:
             // A log off, a shut down, an update's restart: sent to the top-level windows alone, and the process may
             // end as soon as it is answered, so the app writes what it keeps before it returns.
@@ -1171,6 +1179,7 @@ class WinWindow final : public AppWindow
     std::function<void(int, int)>           resized_in_units_; ///< told the content's size in pixels after each resize.
     bool is_setting_units_{false}; ///< inside SetContentSizeInUnits or SetUserResizable: its WM_SIZE is the app's own.
     std::function<void()>                 session_ending_; ///< the app's ending, run when the session ends.
+    std::function<bool(HWND)>             session_query_;  ///< whether the session may end; may be empty.
     std::function<bool(const Shortcut &)> shortcut_;       ///< a key offered to the menu bar's shortcuts; may be empty.
     std::function<void(int)>              command_; ///< a menu bar item chosen, by its command number; may be empty.
     std::function<void()>                 gone_;    ///< told as the window is destroyed; may be empty.
@@ -1282,6 +1291,23 @@ class WinPlatform final : public AppPlatform
     std::unique_ptr<AppWindow> OpenWindow(const WindowOptions &options) override
     {
         WindowHooks hooks;
+        hooks.session_query = [this](HWND hwnd) {
+            if (!session_query_handler_)
+            {
+                return true;
+            }
+            const std::string reason = session_query_handler_();
+            if (reason.empty())
+            {
+                return true;
+            }
+            const std::wstring wide = WideOf(reason);
+            if (ShutdownBlockReasonCreate(hwnd, wide.c_str()) != FALSE)
+            {
+                blocking_window_ = hwnd;
+            }
+            return false;
+        };
         hooks.session_ending = [this] {
             if (session_end_handler_)
             {
@@ -1416,6 +1442,20 @@ class WinPlatform final : public AppPlatform
         quit_handler_ = std::move(handler);
     }
 
+    void SetSessionQueryHandler(std::function<std::string()> handler) override
+    {
+        session_query_handler_ = std::move(handler);
+    }
+
+    void DeclineQuitFromOutside() override
+    {
+        if (blocking_window_ != nullptr)
+        {
+            ShutdownBlockReasonDestroy(blocking_window_); // the person canceled: the session may end when it asks again
+            blocking_window_ = nullptr;
+        }
+    }
+
     void SetSessionEndHandler(std::function<void()> handler) override
     {
         session_end_handler_ = std::move(handler);
@@ -1467,6 +1507,8 @@ class WinPlatform final : public AppPlatform
     std::function<void()> quit_handler_; ///< the app's ending, run when the session ends; may be empty.
     std::function<void()>
         session_end_handler_; ///< the app's complete ending, run first when the session ends; may be empty.
+    std::function<std::string()> session_query_handler_; ///< the app's reason to hold the session's end; may be empty.
+    HWND                         blocking_window_{nullptr}; ///< the window whose shutdown block reason is set, if any.
     /** The menu bar and its choosing, shared with every window's shortcuts and commands. */
     std::shared_ptr<MenuBarController> menu_{std::make_shared<MenuBarController>()};
     std::vector<WinWindow *>           menu_windows_; ///< the windows that carry the bar, not owned

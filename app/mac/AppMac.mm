@@ -43,6 +43,7 @@ class MacPlatform;
     std::function<void()> quit_handler; ///< the app's own ending, run when a quit comes from outside; may be empty.
     bool is_stop_requested; ///< true once the platform's Quit was called; the terminate request reads it after the
                             ///< handler.
+    bool is_hold_requested; ///< true once the app held the request pending (HoldQuitFromOutside) inside the handler.
     bool is_reply_owed; ///< true while a terminate request was answered NSTerminateLater and AppKit awaits the reply.
     /** Where the files the system opens go (OpenFileQueue::Receive); may be empty. */
     std::function<void(std::vector<std::string>)> open_files;
@@ -67,13 +68,16 @@ class MacPlatform;
     if (quit_handler && !is_reply_owed)
     {
         is_stop_requested = false;
+        is_hold_requested = false;
         quit_handler();
-        if (is_stop_requested)
+        if (is_stop_requested || is_hold_requested)
         {
+            // Stopped: replied yes by FinishQuitFromOutside. Held (a card is up): replied when the person answers - yes
+            // by the app's Quit and FinishQuitFromOutside, no by DeclineQuitFromOutside. A logout waits meanwhile.
             is_reply_owed = true;
             return NSTerminateLater;
         }
-        return NSTerminateCancel;
+        return NSTerminateCancel; // the app neither stopped nor held: it declined, with nothing to wait for
     }
     if (is_reply_owed)
     {
@@ -1010,6 +1014,7 @@ class MacPlatform final : public AppPlatform
         delegate_->wants_open_files  = false;
         delegate_->is_stop_requested = false;
         delegate_->is_reply_owed     = false;
+        delegate_->is_hold_requested = false;
         delegate_->open_files        = [queue = open_files_](std::vector<std::string> paths) {
             queue->Receive(std::move(paths));
         };
@@ -1206,6 +1211,21 @@ class MacPlatform final : public AppPlatform
     void SetQuitHandler(std::function<void()> handler) override
     {
         delegate_->quit_handler = std::move(handler);
+    }
+
+    void HoldQuitFromOutside() override
+    {
+        delegate_->is_hold_requested = true;
+    }
+
+    void DeclineQuitFromOutside() override
+    {
+        // At most one reply per request: the flag is cleared first, and the app's later Quit cannot owe another.
+        if (delegate_->is_reply_owed)
+        {
+            delegate_->is_reply_owed = false;
+            [NSApp replyToApplicationShouldTerminate:NO];
+        }
     }
 
     void FinishQuitFromOutside() override

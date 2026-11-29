@@ -66,13 +66,20 @@ it keeps**, and returns. Two requests come from outside the windows:
   `RunApp` installs. If the handler stopped the loop, AppKit is answered `NSTerminateLater`, and `RunApp` replies yes
   (`AppPlatform::FinishQuitFromOutside`) once `on_end` has run, exactly once, just before it returns; that reply is
   what lets AppKit end the process, so nothing after `RunApp` returns is certain to run. If the app's ending declined
-  (a card asking about unsaved changes that the person may cancel), the loop is not stopped and AppKit is answered
-  `NSTerminateCancel`, the app's no: a logout is told it was refused, as it should be. The earlier code answered
-  `NSTerminateNow`, which ended the process before the loop returned. The fake platform records the reply
-  (`TerminateReply`): nothing while the app is ending, then yes, or no for a declined request.
-- **Windows' session end** (`WM_ENDSESSION`, a log off or shut down) may end the process the moment it is answered, so
-  `AppRunHooks::on_session_end`, where set, runs the app's whole ending synchronously and asks nothing; without it the
-  quit handler runs, as before.
+  (an app that declines with nothing to wait for) AppKit is answered `NSTerminateCancel`, the app's no. **An app that
+  asks the person a question instead** (an unsaved-changes card) calls `AppPlatform::HoldQuitFromOutside` inside its
+  quit handler: the request stays pending, so a logout, restart or shutdown waits on the card as it does on any app's.
+  The person's answer then settles it, once: Save or Don't Save ends the app through `Quit` and the yes follows the
+  ending as above, and Cancel calls `DeclineQuitFromOutside`, the no, with the program still running. The earlier code
+  answered `NSTerminateNow`, which ended the process before the loop returned. The fake platform records the reply
+  (`TerminateReply`): nothing while the app is ending or asking, then yes, or no.
+- **Windows' session end.** At `WM_QUERYENDSESSION` the platform asks `AppRunHooks::on_session_query`: a reason
+  ("Unsaved changes in Song") means the app began asking the person, and the platform holds the end with Windows' own
+  `ShutdownBlockReasonCreate` and answers FALSE; empty lets it end. The card's answer ends the app (`Quit`) or takes
+  the reason away (`DeclineQuitFromOutside`). If Windows ends the session anyway (`WM_ENDSESSION`, a forced end) the
+  process may end the moment it is answered, so `on_session_end` runs the app's ending synchronously and asks nothing;
+  without it the quit handler runs, as before. An app whose project is modified should write its autosave there and
+  leave the project and its open marker alone.
 
 A process killed (SIGKILL) or crashed runs none of this, which is what an app's "open" marker is for.
 

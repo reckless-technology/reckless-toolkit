@@ -85,6 +85,11 @@ struct AppRunHooks
         write the settings - synchronously, asking nothing. The loop has not ended; the app's own ending after `RunApp`
         returns may run too, so the work is safe to repeat. Empty keeps the old behavior, the ordinary quit. */
     std::function<void()> on_session_end;
+    /** Called when the system asks whether the session may end (Windows, a log off or shut down), on the main thread:
+        returns why the end should wait - the app has begun asking the person, who answers through the platform's `Quit`
+        or `DeclineQuitFromOutside` - or an empty string to let it end. Empty (the hook), as every app was before,
+        lets the session end. If the system ends the session anyway, `on_session_end` runs. */
+    std::function<std::string()> on_session_query;
 };
 
 /** An app on `platform`: its window, titled "<name>  v<version>", opened round `root` at the root's size (held to what
