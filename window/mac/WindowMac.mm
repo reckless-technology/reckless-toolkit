@@ -1058,7 +1058,17 @@ class MacPopup final : public view::Popup, public MacSurface
         monitor_ = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown |
                                                                  NSEventMaskOtherMouseDown
                                                          handler:^NSEvent *(NSEvent *event) {
-                                                           const NSPoint     p = [NSEvent mouseLocation];
+                                                           // Where the press is, from the event itself: the cursor's
+                                                           // place
+                                                           // ([NSEvent mouseLocation]) is the press's only when the
+                                                           // pointer moved to it first, and input that does not move it
+                                                           // (accessibility, synthetic events) would read as a press
+                                                           // outside the popup.
+                                                           NSPoint p = event.locationInWindow;
+                                                           if (event.window != nil)
+                                                           {
+                                                               p = [event.window convertPointToScreen:p];
+                                                           }
                                                            const gfx::PointI at{static_cast<int>(std::lround(p.x)),
                                                                                 static_cast<int>(std::lround(p.y))};
                                                            if (!self->Contains(at) && self->outside_)
