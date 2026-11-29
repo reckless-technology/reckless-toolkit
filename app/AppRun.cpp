@@ -200,8 +200,11 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
     if (options.is_smoke)
     {
         std::printf("%s: the window drew %d of %d frames\n", name.c_str(), drawn, options.smoke_frames);
+        platform.FinishQuitFromOutside();
         return code != 0 ? code : (drawn >= options.smoke_frames ? 0 : 3);
     }
+    // The app's ending ran in `on_end`: a macOS terminate request may now end the process.
+    platform.FinishQuitFromOutside();
     return code;
 }
 } // namespace reckless::app

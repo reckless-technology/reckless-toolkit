@@ -41,6 +41,9 @@ class MacPlatform;
 {
   @public
     std::function<void()> quit_handler; ///< the app's own ending, run when a quit comes from outside; may be empty.
+    bool is_stop_requested; ///< true once the platform's Quit was called; the terminate request reads it after the
+                            ///< handler.
+    bool is_reply_owed; ///< true while a terminate request was answered NSTerminateLater and AppKit awaits the reply.
     /** Where the files the system opens go (OpenFileQueue::Receive); may be empty. */
     std::function<void(std::vector<std::string>)> open_files;
     /** Whether the app asked for opened files (AppPlatform::SetOpenFilesHandler): the delegate answers the open-file
@@ -54,15 +57,27 @@ class MacPlatform;
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
     (void)sender;
-    // The app menu's Quit (Cmd+Q), the Dock's, a logout: the app's ending asks what it asks and stops the loop, and the
-    // process ends by Run returning and the app's own code after it (saving, closing) running - not here. Answering
-    // NSTerminateNow ended the process at once, before any of that, and even while the app was holding a question open.
-    // The ending runs again on a second request, so a question the person put off is asked again. Once the loop has
-    // ended the handler is cleared (RunApp), and a late request ends the process.
-    if (quit_handler)
+    // The app menu's Quit (Cmd+Q), the Dock's, a logout, a restart: the app's ending asks what it asks and stops the
+    // loop, and the process must end only after the app's own code after the loop (saving, closing) has run - so the
+    // answer is NSTerminateLater, and RunApp replies yes when it is done (FinishQuitFromOutside). NSTerminateNow ended
+    // the process at once. If the ending declined - a question the person may cancel is up - the loop was not stopped,
+    // and the answer is NSTerminateCancel, the app's no (a logout is then told so, as it should be). The ending runs
+    // again on a second request. Once the loop has ended the handler is cleared (RunApp) and a late request ends the
+    // process.
+    if (quit_handler && !is_reply_owed)
     {
+        is_stop_requested = false;
         quit_handler();
+        if (is_stop_requested)
+        {
+            is_reply_owed = true;
+            return NSTerminateLater;
+        }
         return NSTerminateCancel;
+    }
+    if (is_reply_owed)
+    {
+        return NSTerminateLater; // already ending: AppKit is told once the app is done
     }
     return NSTerminateNow;
 }
@@ -991,9 +1006,11 @@ class MacPlatform final : public AppPlatform
     {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        delegate_                   = [[RecklessAppDelegate alloc] init];
-        delegate_->wants_open_files = false;
-        delegate_->open_files       = [queue = open_files_](std::vector<std::string> paths) {
+        delegate_                    = [[RecklessAppDelegate alloc] init];
+        delegate_->wants_open_files  = false;
+        delegate_->is_stop_requested = false;
+        delegate_->is_reply_owed     = false;
+        delegate_->open_files        = [queue = open_files_](std::vector<std::string> paths) {
             queue->Receive(std::move(paths));
         };
         NSApp.delegate = delegate_;
@@ -1171,6 +1188,7 @@ class MacPlatform final : public AppPlatform
 
     void Quit() override
     {
+        delegate_->is_stop_requested = true;
         // The loop stops after the event being handled; an event of no meaning wakes it to see that.
         [NSApp stop:nil];
         NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
@@ -1188,6 +1206,16 @@ class MacPlatform final : public AppPlatform
     void SetQuitHandler(std::function<void()> handler) override
     {
         delegate_->quit_handler = std::move(handler);
+    }
+
+    void FinishQuitFromOutside() override
+    {
+        // Exactly once: the flag is cleared before the reply, which makes AppKit end the process.
+        if (delegate_->is_reply_owed)
+        {
+            delegate_->is_reply_owed = false;
+            [NSApp replyToApplicationShouldTerminate:YES];
+        }
     }
 
     void SetOpenFilesHandler(std::function<void(const std::vector<std::string> &paths)> handler) override

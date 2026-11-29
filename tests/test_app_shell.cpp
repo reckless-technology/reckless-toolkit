@@ -419,8 +419,12 @@ TEST(RunApp, AQuitFromOutsideEndsTheLoopSoTheAppsOwnEndingAfterItRuns)
     reckless::view::View root;
     root.SetBounds({640, 480});
     int                        ended = 0;
+    std::optional<bool>        reply_while_ending{true};
     reckless::app::AppRunHooks hooks;
-    hooks.on_end          = [&](std::optional<std::pair<int, int>>) { ++ended; };
+    hooks.on_end = [&](std::optional<std::pair<int, int>>) {
+        ++ended;
+        reply_while_ending = platform.TerminateReply(); // the app closes and saves here
+    };
     const auto make_child = [&](void *, reckless::view::View &, int, int, float,
                                 std::unique_ptr<reckless::window::RunLoop>) {
         platform.CallSoon([&] { EXPECT_TRUE(platform.RequestQuit()); });
@@ -428,7 +432,36 @@ TEST(RunApp, AQuitFromOutsideEndsTheLoopSoTheAppsOwnEndingAfterItRuns)
     };
     EXPECT_EQ(reckless::app::RunApp(platform, root, {320, 240}, {}, "Suite App", "0.0.0", make_child, hooks), 0);
     EXPECT_EQ(ended, 1) << "the loop ended and the hooks' ending ran";
+    EXPECT_FALSE(reply_while_ending.has_value()) << "no answer is given to the system while the app is still ending";
+    ASSERT_TRUE(platform.TerminateReply().has_value());
+    EXPECT_TRUE(*platform.TerminateReply()) << "the yes comes once the app's ending has run, so the process ends then";
     EXPECT_FALSE(platform.RequestQuit()) << "the handler does not outlive the loop";
+}
+
+TEST(RunApp, AQuitFromOutsideThatTheAppsEndingDeclinesIsAnsweredNoAndTheLoopGoesOn)
+{
+    // An unsaved-changes card the person may cancel: the ending asks and does not stop the loop. The system is told no
+    // at once (a logout shows the app refused), and the app ends later by its own choice with no further reply owed.
+    FakeAppPlatform      platform;
+    reckless::view::View root;
+    root.SetBounds({640, 480});
+    reckless::app::AppRunHooks hooks;
+    std::optional<bool>        declined_reply;
+    const auto                 make_child = [&](void *, reckless::view::View &, int, int, float,
+                                                std::unique_ptr<reckless::window::RunLoop>) {
+        platform.CallSoon([&] {
+            platform.SetQuitHandler([] {}); // the app's ending, which asks a question and returns
+            EXPECT_TRUE(platform.RequestQuit());
+            declined_reply = platform.TerminateReply();
+            platform.Quit(); // the person answers the card some other way, later
+        });
+        return std::make_unique<SuiteChild>();
+    };
+    EXPECT_EQ(reckless::app::RunApp(platform, root, {320, 240}, {}, "Suite App", "0.0.0", make_child, hooks), 0);
+    ASSERT_TRUE(declined_reply.has_value());
+    EXPECT_FALSE(*declined_reply) << "declined: the system is told no";
+    ASSERT_TRUE(platform.TerminateReply().has_value());
+    EXPECT_FALSE(*platform.TerminateReply()) << "and no yes follows it";
 }
 
 TEST(RunApp, ASessionEndRunsTheAppsWholeEndingBeforeTheLoopHasEndedAndFallsBackToTheQuit)

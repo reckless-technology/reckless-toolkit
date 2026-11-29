@@ -496,6 +496,25 @@ class FakeAppPlatform final : public app::AppPlatform
         quit_handler_ = std::move(handler);
     }
 
+    /** RunApp's yes to a terminate request that was answered "later": recorded, once.  */
+    void FinishQuitFromOutside() override
+    {
+        if (is_reply_owed_)
+        {
+            is_reply_owed_ = false;
+            reply_         = true;
+        }
+    }
+
+    /** The answer given to the last terminate request (RequestQuit), as macOS's delegate gives it: nothing while
+        the app's ending is running or none was asked, `false` where the ending declined, and `true` once RunApp said
+        it was done after a quit it accepted.
+        @return  the reply */
+    std::optional<bool> TerminateReply() const
+    {
+        return reply_;
+    }
+
     /** The app's complete ending for a session's end, kept for EndSession.
         @param handler  what runs when the system ends the session */
     void SetSessionEndHandler(std::function<void()> handler) override
@@ -625,7 +644,17 @@ class FakeAppPlatform final : public app::AppPlatform
             return false;
         }
         const auto handler = quit_handler_;
+        reply_.reset();
+        const bool was_quitting = quit_.load();
         handler();
+        if (quit_.load() && !was_quitting)
+        {
+            is_reply_owed_ = true; // NSTerminateLater: the yes comes from FinishQuitFromOutside
+        }
+        else
+        {
+            reply_ = false; // NSTerminateCancel: the ending declined
+        }
         return true;
     }
 
@@ -806,14 +835,16 @@ class FakeAppPlatform final : public app::AppPlatform
         std::function<void()> ready;  ///< what FireDescriptor runs
     };
 
-    std::map<int, Watch>         watches_;             ///< the watches by token
-    int                          last_watch_token_{0}; ///< the last token a watch was given
-    std::vector<FakeAppWindow *> windows_;             ///< the windows open, not owned
-    std::vector<view::MenuItem>  menu_;                ///< the menu SetMenu set
-    std::function<void(int)>     chosen_;              ///< SetMenu's chosen
-    std::function<void()>        session_end_handler_; ///< SetSessionEndHandler's handler
-    std::function<void()>        quit_handler_;        ///< SetQuitHandler's handler
-    app::OpenFileQueue           open_files_;          ///< the opened files, held until SetOpenFilesHandler's handler
+    std::map<int, Watch>         watches_;              ///< the watches by token
+    int                          last_watch_token_{0};  ///< the last token a watch was given
+    std::vector<FakeAppWindow *> windows_;              ///< the windows open, not owned
+    std::vector<view::MenuItem>  menu_;                 ///< the menu SetMenu set
+    std::function<void(int)>     chosen_;               ///< SetMenu's chosen
+    bool                         is_reply_owed_{false}; ///< a terminate request awaits RunApp's yes
+    std::optional<bool>          reply_;                ///< TerminateReply's answer
+    std::function<void()>        session_end_handler_;  ///< SetSessionEndHandler's handler
+    std::function<void()>        quit_handler_;         ///< SetQuitHandler's handler
+    app::OpenFileQueue           open_files_;           ///< the opened files, held until SetOpenFilesHandler's handler
     /** SetMenuBar's bar, shared with the drawn bars. */
     std::shared_ptr<app::MenuBarController> bar_{std::make_shared<app::MenuBarController>()};
 };
