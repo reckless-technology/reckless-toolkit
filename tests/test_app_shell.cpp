@@ -411,6 +411,61 @@ TEST(RunApp, TheRootFollowsTheWindowAsThePersonResizesItAndClosingItEndsTheLoop)
     EXPECT_EQ(root.width(), 900);
 }
 
+TEST(RunApp, AQuitFromOutsideEndsTheLoopSoTheAppsOwnEndingAfterItRuns)
+{
+    // The macOS app menu's Quit, the Dock's, a termination signal: the platform's quit handler, which must end the
+    // loop and leave the process to return through RunApp, so what the app does after it (closing its project) runs.
+    FakeAppPlatform      platform;
+    reckless::view::View root;
+    root.SetBounds({640, 480});
+    int                        ended = 0;
+    reckless::app::AppRunHooks hooks;
+    hooks.on_end          = [&](std::optional<std::pair<int, int>>) { ++ended; };
+    const auto make_child = [&](void *, reckless::view::View &, int, int, float,
+                                std::unique_ptr<reckless::window::RunLoop>) {
+        platform.CallSoon([&] { EXPECT_TRUE(platform.RequestQuit()); });
+        return std::make_unique<SuiteChild>();
+    };
+    EXPECT_EQ(reckless::app::RunApp(platform, root, {320, 240}, {}, "Suite App", "0.0.0", make_child, hooks), 0);
+    EXPECT_EQ(ended, 1) << "the loop ended and the hooks' ending ran";
+    EXPECT_FALSE(platform.RequestQuit()) << "the handler does not outlive the loop";
+}
+
+TEST(RunApp, ASessionEndRunsTheAppsWholeEndingBeforeTheLoopHasEndedAndFallsBackToTheQuit)
+{
+    for (const bool has_hook : {true, false})
+    {
+        FakeAppPlatform      platform;
+        reckless::view::View root;
+        root.SetBounds({640, 480});
+        int                        session_ends     = 0;
+        bool                       was_loop_running = false;
+        int                        ended            = 0;
+        reckless::app::AppRunHooks hooks;
+        if (has_hook)
+        {
+            hooks.on_session_end = [&] { ++session_ends; };
+        }
+        hooks.on_end          = [&](std::optional<std::pair<int, int>>) { ++ended; };
+        const auto make_child = [&](void *, reckless::view::View &, int, int, float,
+                                    std::unique_ptr<reckless::window::RunLoop>) {
+            platform.CallSoon([&] {
+                EXPECT_TRUE(platform.EndSession());
+                was_loop_running = ended == 0;
+                if (has_hook)
+                {
+                    platform.Quit(); // the test ends the loop; the process would be gone by now
+                }
+            });
+            return std::make_unique<SuiteChild>();
+        };
+        EXPECT_EQ(reckless::app::RunApp(platform, root, {320, 240}, {}, "Suite App", "0.0.0", make_child, hooks), 0);
+        EXPECT_EQ(session_ends, has_hook ? 1 : 0);
+        EXPECT_TRUE(was_loop_running) << "the whole ending ran while the loop was still up";
+        EXPECT_FALSE(platform.EndSession()) << "nothing outlives the loop";
+    }
+}
+
 TEST(AppRoot, TheContentIsLaidOutAtTheWindowsSizeAndZoomedDownBelowItsLeast)
 {
     reckless::view::View content;

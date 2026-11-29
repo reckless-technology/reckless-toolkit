@@ -78,6 +78,11 @@ struct AppRunHooks
         callback is never called**, and the product reads its own command line (AppOptions::unknown) as it always did.
         Empty, as every app was before, leaves the program's open-file events unanswered exactly as they were. */
     std::function<void(const std::vector<std::string> &paths)> on_open_files;
+    /** Called when the system ends the session (Windows, a log off or shut down), on the main thread, in place of the
+        quit: the process may end as soon as it returns, so it must finish what the app keeps - close the project,
+        write the settings - synchronously, asking nothing. The loop has not ended; the app's own ending after `RunApp`
+        returns may run too, so the work is safe to repeat. Empty keeps the old behavior, the ordinary quit. */
+    std::function<void()> on_session_end;
 };
 
 /** An app on `platform`: its window, titled "<name>  v<version>", opened round `root` at the root's size (held to what

@@ -1283,7 +1283,12 @@ class WinPlatform final : public AppPlatform
     {
         WindowHooks hooks;
         hooks.session_ending = [this] {
-            if (quit_handler_)
+            if (session_end_handler_)
+            {
+                const auto f = session_end_handler_;
+                f(); // the whole ending, before the process may end
+            }
+            else if (quit_handler_)
             {
                 const auto f = quit_handler_;
                 f();
@@ -1411,6 +1416,11 @@ class WinPlatform final : public AppPlatform
         quit_handler_ = std::move(handler);
     }
 
+    void SetSessionEndHandler(std::function<void()> handler) override
+    {
+        session_end_handler_ = std::move(handler);
+    }
+
     /** The message-only window's messages: a timer's tick, the queued calls; the rest Windows'.
         @param hwnd     the message-only window
         @param message  the message
@@ -1455,6 +1465,8 @@ class WinPlatform final : public AppPlatform
     UINT_PTR                                  next_timer_{1};     ///< the id the next timer takes.
     std::deque<std::function<void()>>         calls_;             ///< the calls CallSoon queued, in order.
     std::function<void()> quit_handler_; ///< the app's ending, run when the session ends; may be empty.
+    std::function<void()>
+        session_end_handler_; ///< the app's complete ending, run first when the session ends; may be empty.
     /** The menu bar and its choosing, shared with every window's shortcuts and commands. */
     std::shared_ptr<MenuBarController> menu_{std::make_shared<MenuBarController>()};
     std::vector<WinWindow *>           menu_windows_; ///< the windows that carry the bar, not owned
