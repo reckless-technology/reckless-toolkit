@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <functional>
@@ -36,7 +37,10 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkSurface.h"
 
+#include "DirtyRegion.h"
 #include "LocalFileOpening.h"
+#include "Redraw.h"
+#include "RegionPaint.h"
 #include "SkiaCanvas.h"
 #include "UriList.h"
 #include "Window.h"
@@ -547,7 +551,7 @@ class LinuxSurface : public view::Host
         connection_.Add(window_, this);
         root_.SetHost(this);
         ResizeRaster();
-        dirty_ = {pixel_width_, pixel_height_};
+        DirtyWhole();
     }
 
     /** The surface released (Release): its popups closed, the tree's host dropped, the X window and its drawing gone.
@@ -575,7 +579,19 @@ class LinuxSurface : public view::Host
         @param area  the part, in the root's coordinates */
     void Invalidate(gfx::RectI area) override
     {
-        dirty_ = dirty_.Union(ToPixels(area));
+        const gfx::RectI pixels = ToPixels(area);
+        region_.Add(pixels);
+        if (check_every_ > 0)
+        {
+            asked_.push_back(pixels);
+        }
+    }
+
+    /** Whether a view's request is cut to what shows of it: while the window keeps a list of rectangles.
+        @return  true while the window keeps a list */
+    bool DoesClipInvalidations() const override
+    {
+        return redraw_ == Redraw::kRectangles;
     }
 
     float TextWidth(const gfx::Font &font, std::string_view text) const override
@@ -759,7 +775,7 @@ class LinuxSurface : public view::Host
             UpdateVisibility();
             break;
         case Expose:
-            dirty_ = dirty_.Union({event.xexpose.x, event.xexpose.y, event.xexpose.width, event.xexpose.height});
+            region_.Add({event.xexpose.x, event.xexpose.y, event.xexpose.width, event.xexpose.height});
             if (is_focus_waiting_)
             {
                 TakeXFocusOnceViewable(); // the window has come on screen since a view took the keyboard
@@ -840,12 +856,11 @@ class LinuxSurface : public view::Host
     {
         if (!gate_.MayDraw())
         {
-            return; // nobody can see it: what was invalidated stays in `dirty_` and is drawn as the window shows
+            return; // nobody can see it: what was invalidated stays in `region_` and is drawn as the window shows
         }
-        const gfx::RectI window_area{pixel_width_, pixel_height_};
-        const gfx::RectI dirty = dirty_.Intersection(window_area);
-        dirty_                 = {};
-        if (dirty.IsEmpty() || !surface_ || (!gpu_ && image_ == nullptr))
+        const gfx::RectI              window_area{pixel_width_, pixel_height_};
+        const std::vector<gfx::RectI> dirty = region_.Take(); // cut to the window
+        if (dirty.empty() || !surface_ || (!gpu_ && image_ == nullptr))
         {
             return;
         }
@@ -855,20 +870,23 @@ class LinuxSurface : public view::Host
             return;
         }
         // Only the dirty part is drawn again: the rest of the raster still holds the last frame. The design pixels
-        // that cover it are drawn whole, and all of them put on screen.
-        const gfx::RectI design =
-            gfx::RectF{dirty.x() / scale_, dirty.y() / scale_, dirty.width() / scale_, dirty.height() / scale_}
-                .SmallestIntegerContainer();
-        SkCanvas *sk = surface_->getCanvas();
-        sk->save();
-        sk->resetMatrix();
-        sk->scale(scale_, scale_);
+        // that cover each rectangle are drawn whole, and all of them put on screen.
+        std::vector<gfx::RectI> design;
+        design.reserve(dirty.size());
+        for (const gfx::RectI &rectangle : dirty)
         {
-            gfx::SkiaCanvas canvas(*sk, 1.0f);
-            canvas.ClipToRect(design);
-            view::PaintTree(root_, canvas);
+            design.push_back(gfx::RectF{rectangle.x() / scale_, rectangle.y() / scale_, rectangle.width() / scale_,
+                                        rectangle.height() / scale_}
+                                 .SmallestIntegerContainer());
         }
-        sk->restore();
+        PaintRectangles(*surface_, root_, scale_, design, false);
+        ++counts_.frames;
+        counts_.rectangles += design.size();
+        for (const gfx::RectI &rectangle : design)
+        {
+            const gfx::RectI put = ToPixels(rectangle).Intersection(window_area);
+            counts_.pixels += static_cast<std::uint64_t>(put.width()) * static_cast<std::uint64_t>(put.height());
+        }
         if (gpu_)
         {
             // The whole surface to the window and swapped: the swap leaves the back buffer undefined, so the part
@@ -879,10 +897,125 @@ class LinuxSurface : public view::Host
             }
             return;
         }
-        const gfx::RectI put = ToPixels(design).Intersection(window_area);
-        XPutImage(display_, window_, gc_, image_, put.x(), put.y(), put.x(), put.y(),
-                  static_cast<unsigned>(put.width()), static_cast<unsigned>(put.height()));
+        for (const gfx::RectI &rectangle : design)
+        {
+            const gfx::RectI put = ToPixels(rectangle).Intersection(window_area);
+            XPutImage(display_, window_, gc_, image_, put.x(), put.y(), put.x(), put.y(),
+                      static_cast<unsigned>(put.width()), static_cast<unsigned>(put.height()));
+        }
         XFlush(display_);
+        if (check_every_ > 0)
+        {
+            CheckRequests();
+        }
+    }
+
+    /** The whole window to be painted again, and the check's baseline given up: a paint made for the window's own
+        reasons (a resize, a new scale, a show, a change of drawing) changes pixels no view asked about. */
+    void DirtyWhole()
+    {
+        region_.AddWhole();
+        has_baseline_ = false;
+        asked_.clear();
+        frames_since_check_ = 0;
+    }
+
+    /** How the window keeps what is to be painted again (ChildWindow::SetRedraw): the environment's word applied to
+        the request, the list or the one rectangle kept from here on and the whole window painted once on a change.
+        The child window's alone: a popup is never asked and keeps one rectangle.
+        @param request  what the owner asks for
+        @return         what the window now does */
+    Redraw SetRedraw(const RedrawRequest &request)
+    {
+        const RedrawRequest chosen = ChosenRedraw(request, core::EnvironmentVariable(kRedrawEnvironmentVariable),
+                                                  core::EnvironmentVariable(kRedrawCheckEnvironmentVariable));
+        if (chosen.redraw == redraw_ && chosen.check_every == check_every_)
+        {
+            return redraw_;
+        }
+        redraw_      = chosen.redraw;
+        check_every_ = chosen.check_every;
+        region_.SetMostRectangles(redraw_ == Redraw::kRectangles ? DirtyRegion::kMostRectangles : 1);
+        DirtyWhole();
+        return redraw_;
+    }
+
+    /** What the window has painted: its counts, kept in both modes.
+        @return  the counts */
+    const RedrawCounts &RedrawCountsNow() const noexcept
+    {
+        return counts_;
+    }
+
+    /** The window's own check, run after a paint on the CPU raster every `check_every_` painted frames: the whole tree
+        painted into a second raster and compared with the one made at the last check, every pixel that changed held to
+        the rectangles asked for in between. A pixel nobody asked for is counted, and said on standard error once a
+        second at most. The first check, and the first after a paint made whole for the window's own reasons, only
+        keeps a raster. */
+    void CheckRequests()
+    {
+        if (gpu_ || ++frames_since_check_ < check_every_)
+        {
+            return;
+        }
+        frames_since_check_ = 0;
+        std::vector<std::uint32_t> whole(
+            static_cast<std::size_t>(pixel_width_) * static_cast<std::size_t>(pixel_height_), 0u);
+        {
+            sk_sp<SkSurface> second = SkSurfaces::WrapPixels(
+                SkImageInfo::Make(pixel_width_, pixel_height_, kBGRA_8888_SkColorType, kPremul_SkAlphaType),
+                whole.data(), static_cast<std::size_t>(pixel_width_) * 4u);
+            const gfx::RectI everything[] = {{root_.width(), root_.height()}};
+            PaintRectangles(*second, root_, scale_, everything, false);
+        }
+        ++counts_.checked_frames;
+        if (has_baseline_)
+        {
+            std::vector<char> is_asked(whole.size(), 0);
+            for (const gfx::RectI &rectangle : asked_)
+            {
+                const gfx::RectI cut = rectangle.Intersection({pixel_width_, pixel_height_});
+                for (int y = cut.y(); y < cut.bottom(); ++y)
+                {
+                    std::fill_n(is_asked.begin() + static_cast<std::ptrdiff_t>(y) * pixel_width_ + cut.x(), cut.width(),
+                                1);
+                }
+            }
+            gfx::RectI unasked;
+            for (int y = 0; y < pixel_height_; ++y)
+            {
+                for (int x = 0; x < pixel_width_; ++x)
+                {
+                    const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(pixel_width_) +
+                                           static_cast<std::size_t>(x);
+                    if (whole[at] != baseline_[at] && is_asked[at] == 0)
+                    {
+                        unasked = unasked.Union({x, y, 1, 1});
+                    }
+                }
+            }
+            if (!unasked.IsEmpty())
+            {
+                ++counts_.unasked_frames;
+                counts_.last_unasked = gfx::RectF{unasked.x() / scale_, unasked.y() / scale_, unasked.width() / scale_,
+                                                  unasked.height() / scale_}
+                                           .SmallestIntegerContainer();
+                const auto now       = std::chrono::steady_clock::now();
+                if (!has_reported_ || now - last_report_ >= std::chrono::seconds(1))
+                {
+                    has_reported_ = true;
+                    last_report_  = now;
+                    std::fprintf(stderr,
+                                 "reckless: a view changed pixels it did not ask to paint again: %d,%d %dx%d "
+                                 "(design pixels)\n",
+                                 counts_.last_unasked.x(), counts_.last_unasked.y(), counts_.last_unasked.width(),
+                                 counts_.last_unasked.height());
+                }
+            }
+        }
+        baseline_     = std::move(whole);
+        has_baseline_ = true;
+        asked_.clear();
     }
 
     /** A point in the root's coordinates as a point on the screen (the root window's).
@@ -1037,6 +1170,7 @@ class LinuxSurface : public view::Host
     {
         pixel_width_  = std::max(1, static_cast<int>(std::lround(root_.width() * scale_)));
         pixel_height_ = std::max(1, static_cast<int>(std::lround(root_.height() * scale_)));
+        region_.SetBounds({pixel_width_, pixel_height_});
         DestroyImage();
         if (gpu_)
         {
@@ -1094,7 +1228,7 @@ class LinuxSurface : public view::Host
         drawing_.renderer.clear();
         MakeGpu();
         ResizeRaster();
-        dirty_ = {pixel_width_, pixel_height_};
+        DirtyWhole();
         return drawing_;
     }
 
@@ -1116,12 +1250,22 @@ class LinuxSurface : public view::Host
     float             scale_;           ///< window pixels per design pixel
     int               pixel_width_{1};  ///< the raster's width, in pixels
     int               pixel_height_{1}; ///< the raster's height, in pixels
-    gfx::RectI        dirty_;           ///< the part of the raster to draw and put on screen again, in pixels
-    bool              released_{false}; ///< true once Release ran: nothing of the surface reaches the display
-    VisibilityGate    gate_;            ///< whether the window may draw and be given frames, by what X says of it
-    bool              is_fully_obscured_{false}; ///< the last VisibilityNotify said fully obscured
-    ::Window          iconic_window_{0}; ///< the window whose iconic state hides this one: the host's; 0 for none
-    bool              popup_does_not_watch_{false}; ///< a popup is shown by its opener, and tracks nothing
+    DirtyRegion       region_{1};       ///< the parts of the raster to draw and put on screen again, in pixels: one
+                                        ///< bounding rectangle until the window is asked for a list
+    Redraw                     redraw_{Redraw::kBoundingRectangle}; ///< how it is kept (SetRedraw)
+    int                        check_every_{0}; ///< every how many painted frames the requests are checked; 0 for never
+    RedrawCounts               counts_;         ///< what has been painted
+    std::vector<gfx::RectI>    asked_;          ///< the requests since the last check, in pixels, while it is on
+    std::vector<std::uint32_t> baseline_;       ///< the whole paint of the last check
+    bool                       has_baseline_{false}; ///< whether baseline_ holds one that nothing since has made stale
+    int                        frames_since_check_{0};  ///< painted frames since the last check
+    bool                       has_reported_{false};    ///< whether an unasked pixel has been said on standard error
+    std::chrono::steady_clock::time_point last_report_; ///< when it was last said
+    bool           released_{false};          ///< true once Release ran: nothing of the surface reaches the display
+    VisibilityGate gate_;                     ///< whether the window may draw and be given frames, by what X says of it
+    bool           is_fully_obscured_{false}; ///< the last VisibilityNotify said fully obscured
+    ::Window       iconic_window_{0};         ///< the window whose iconic state hides this one: the host's; 0 for none
+    bool           popup_does_not_watch_{false}; ///< a popup is shown by its opener, and tracks nothing
 
   private:
     /** The atoms XDND names its messages and its selection by, interned once by AcceptDrops. */
@@ -1290,7 +1434,7 @@ class LinuxSurface : public view::Host
         if (gate_.SetVisible(IsWindowViewable(window_) && !is_fully_obscured_ && !IsIconic(iconic_window_)) &&
             gate_.IsVisible())
         {
-            dirty_ = {pixel_width_, pixel_height_};
+            DirtyWhole();
         }
     }
 
@@ -1432,7 +1576,7 @@ class LinuxSurface : public view::Host
             drawing_.drawing = Drawing::kCpuRaster;
             drawing_.why     = why;
             ResizeRaster();
-            dirty_ = {pixel_width_, pixel_height_};
+            DirtyWhole();
         }
     }
 
@@ -1454,7 +1598,7 @@ class LinuxSurface : public view::Host
             drawing_.why = DrawingFallback::kContextNotMadeAgain;
         }
         ResizeRaster();
-        dirty_ = {pixel_width_, pixel_height_};
+        DirtyWhole();
     }
 
     /** The XImage destroyed, leaving the raster's pixels to the vector. */
@@ -2076,6 +2220,18 @@ class LinuxChildWindow final : public ChildWindow
         is 0, so a swap never waits for the display: the pacing is SetFramePacing's either way.
         @param request  what the product asks for; DrawingRequest{} for the CPU raster
         @return         what the window is drawing with, and why where it fell back */
+    Redraw SetRedraw(const RedrawRequest &request) override
+    {
+        return surface_->SetRedraw(request);
+    }
+
+    /** What the window has painted: the surface's counts.
+        @return  the counts */
+    RedrawCounts RedrawCountsNow() const override
+    {
+        return surface_->RedrawCountsNow();
+    }
+
     DrawingState SetDrawing(const DrawingRequest &request) override
     {
         return surface_->SetDrawing(request);
@@ -2156,6 +2312,16 @@ class LinuxChildWindow final : public ChildWindow
             @return         what the window is drawing with, and why where it fell back */
         using LinuxSurface::SetDrawing;
 
+        /** LinuxSurface::SetRedraw, for the child window's ChildWindow::SetRedraw: the child window's surface is the
+            one an app asks for a list, never a popup's.
+            @param request  what the app asks for
+            @return         what the window now does */
+        using LinuxSurface::SetRedraw;
+
+        /** LinuxSurface::RedrawCountsNow, for the child window's ChildWindow::RedrawCountsNow.
+            @return  the counts */
+        using LinuxSurface::RedrawCountsNow;
+
         /** The window drawn at a new scale and resized to its raster.
             @param scale  window pixels per design pixel */
         void SetScale(float scale)
@@ -2163,7 +2329,7 @@ class LinuxChildWindow final : public ChildWindow
             scale_ = scale;
             ResizeRaster();
             XResizeWindow(display_, window_, static_cast<unsigned>(pixel_width_), static_cast<unsigned>(pixel_height_));
-            dirty_ = {pixel_width_, pixel_height_};
+            DirtyWhole();
             XFlush(display_);
         }
 
@@ -2174,7 +2340,7 @@ class LinuxChildWindow final : public ChildWindow
             gate_.SetDrawsWhileHidden(does_draw);
             if (does_draw)
             {
-                dirty_ = {pixel_width_, pixel_height_};
+                DirtyWhole();
             }
         }
 
