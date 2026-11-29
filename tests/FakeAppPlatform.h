@@ -496,6 +496,48 @@ class FakeAppPlatform final : public app::AppPlatform
         quit_handler_ = std::move(handler);
     }
 
+    /** The app held the request pending: a question is up, and the answer comes later. */
+    void HoldQuitFromOutside() override
+    {
+        is_hold_requested_ = true;
+    }
+
+    /** The app's no, after the person canceled: replied once to a request that is pending. */
+    void DeclineQuitFromOutside() override
+    {
+        if (is_reply_owed_)
+        {
+            is_reply_owed_ = false;
+            reply_         = false;
+        }
+        is_block_shown_ = false;
+    }
+
+    /** @param handler  the app's reason to hold a session's end; empty for none */
+    void SetSessionQueryHandler(std::function<std::string()> handler) override
+    {
+        session_query_handler_ = std::move(handler);
+    }
+
+    /** The system asks whether the session may end (WM_QUERYENDSESSION).
+        @return  the app's reason to hold it - and the block is then shown until a decline - or empty to let it end */
+    std::string QueryEndSession()
+    {
+        if (!session_query_handler_)
+        {
+            return {};
+        }
+        std::string reason = session_query_handler_();
+        is_block_shown_    = !reason.empty();
+        return reason;
+    }
+
+    /** @return whether the session's end is being held by a reason that has not been taken away */
+    bool IsEndBlocked() const
+    {
+        return is_block_shown_;
+    }
+
     /** RunApp's yes to a terminate request that was answered "later": recorded, once.  */
     void FinishQuitFromOutside() override
     {
@@ -646,10 +688,11 @@ class FakeAppPlatform final : public app::AppPlatform
         const auto handler = quit_handler_;
         reply_.reset();
         const bool was_quitting = quit_.load();
+        is_hold_requested_      = false;
         handler();
-        if (quit_.load() && !was_quitting)
+        if ((quit_.load() && !was_quitting) || is_hold_requested_)
         {
-            is_reply_owed_ = true; // NSTerminateLater: the yes comes from FinishQuitFromOutside
+            is_reply_owed_ = true; // NSTerminateLater: the yes comes from FinishQuitFromOutside, the no from a decline
         }
         else
         {
@@ -835,16 +878,19 @@ class FakeAppPlatform final : public app::AppPlatform
         std::function<void()> ready;  ///< what FireDescriptor runs
     };
 
-    std::map<int, Watch>         watches_;              ///< the watches by token
-    int                          last_watch_token_{0};  ///< the last token a watch was given
-    std::vector<FakeAppWindow *> windows_;              ///< the windows open, not owned
-    std::vector<view::MenuItem>  menu_;                 ///< the menu SetMenu set
-    std::function<void(int)>     chosen_;               ///< SetMenu's chosen
-    bool                         is_reply_owed_{false}; ///< a terminate request awaits RunApp's yes
-    std::optional<bool>          reply_;                ///< TerminateReply's answer
-    std::function<void()>        session_end_handler_;  ///< SetSessionEndHandler's handler
-    std::function<void()>        quit_handler_;         ///< SetQuitHandler's handler
-    app::OpenFileQueue           open_files_;           ///< the opened files, held until SetOpenFilesHandler's handler
+    std::map<int, Watch>         watches_;                  ///< the watches by token
+    int                          last_watch_token_{0};      ///< the last token a watch was given
+    std::vector<FakeAppWindow *> windows_;                  ///< the windows open, not owned
+    std::vector<view::MenuItem>  menu_;                     ///< the menu SetMenu set
+    std::function<void(int)>     chosen_;                   ///< SetMenu's chosen
+    bool                         is_hold_requested_{false}; ///< the app held the request in its handler
+    bool                         is_block_shown_{false};    ///< a session query was answered with a reason
+    std::function<std::string()> session_query_handler_;    ///< SetSessionQueryHandler's handler
+    bool                         is_reply_owed_{false};     ///< a terminate request awaits RunApp's yes
+    std::optional<bool>          reply_;                    ///< TerminateReply's answer
+    std::function<void()>        session_end_handler_;      ///< SetSessionEndHandler's handler
+    std::function<void()>        quit_handler_;             ///< SetQuitHandler's handler
+    app::OpenFileQueue           open_files_; ///< the opened files, held until SetOpenFilesHandler's handler
     /** SetMenuBar's bar, shared with the drawn bars. */
     std::shared_ptr<app::MenuBarController> bar_{std::make_shared<app::MenuBarController>()};
 };

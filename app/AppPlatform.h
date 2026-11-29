@@ -524,6 +524,33 @@ class AppPlatform
         @param handler  the app's ending, called on the main thread */
     virtual void SetQuitHandler(std::function<void()> handler) = 0;
 
+    /** Called by the app, from inside its quit handler, when it did not end the loop because it asked the person a
+        question (an unsaved-changes card) and will answer later: the system's request that caused the quit - macOS's
+        terminate request - is held pending, not answered, so a logout waits on the card as it does on any app's. The
+        app then calls `Quit` (the person agreed: the request is answered yes once the app's ending is done) or
+        `DeclineQuitFromOutside` (the person canceled). Outside such a request it does nothing. */
+    virtual void HoldQuitFromOutside()
+    {
+    }
+
+    /** The app's answer no to a request that `HoldQuitFromOutside` held: the person canceled the question. macOS
+        replies no to the terminate request and the program keeps running; Windows takes away the reason that blocked
+        the session's end (`SetSessionQueryHandler`). Nothing is held, nothing happens. */
+    virtual void DeclineQuitFromOutside()
+    {
+    }
+
+    /** What runs when the system asks whether the session may end (Windows' WM_QUERYENDSESSION), on the main thread.
+        It returns why the app wants the end held - "Unsaved changes in Song" - after it started asking the person
+        (a card, answered later through `Quit` or `DeclineQuitFromOutside`), or an empty string to let the session end.
+        A reason blocks the end, as Windows' own ShutdownBlockReasonCreate does, and the system shows it. Only Windows
+        asks; elsewhere the call is ignored.
+        @param handler  the app's answer; empty for none (the session may always end) */
+    virtual void SetSessionQueryHandler(std::function<std::string()> handler)
+    {
+        static_cast<void>(handler);
+    }
+
     /** Called by RunApp when the app's whole ending is done - after the loop, the app's `on_end` and with it whatever
        the app closed and saved there - and a quit from outside (SetQuitHandler) asked for it: macOS's terminate request
         was answered "later", and this is the yes that lets AppKit end the process. Called at most once per quit; a

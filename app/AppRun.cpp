@@ -167,6 +167,10 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
     {
         platform.SetSessionEndHandler(hooks.on_session_end);
     }
+    if (hooks.on_session_query)
+    {
+        platform.SetSessionQueryHandler(hooks.on_session_query);
+    }
     // Files the system opens: handed over from here, once the window exists and just before the loop runs, so a
     // document that started the program reaches a product that has its window, never one that has none. An empty
     // callback sets nothing, and a platform with no such event ignores it.
@@ -191,6 +195,7 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
     child->SetFrameCallback(nullptr);
     platform.SetQuitHandler(nullptr);
     platform.SetSessionEndHandler(nullptr);
+    platform.SetSessionQueryHandler(nullptr);
     if (hooks.on_open_files)
     {
         platform.SetOpenFilesHandler(nullptr); // the product's callback does not outlive the loop
