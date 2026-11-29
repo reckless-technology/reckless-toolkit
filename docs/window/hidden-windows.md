@@ -50,6 +50,9 @@ or whose session is not lit, every window is "not visible" and a launch check th
 
 There is no Wayland backend in the toolkit.
 
+A window kept on a list of rectangles ([redraw.md](redraw.md)) keeps what was asked while hidden in its list, as it kept
+the one rectangle, and is set whole as it shows: it is still drawn whole, once, as it becomes visible.
+
 ## What is held where
 
 `tests/test_visibility_gate.cpp` holds the rule against a fake platform on every platform: hidden then invalidated
