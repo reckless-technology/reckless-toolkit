@@ -505,7 +505,11 @@ class FakeAppPlatform final : public app::AppPlatform
     /** The app's no, after the person canceled: replied once to a request that is pending. */
     void DeclineQuitFromOutside() override
     {
-        if (is_reply_owed_)
+        if (is_in_handler_)
+        {
+            is_declined_ = true; // answered inside the handler: the reply is no as it returns
+        }
+        else if (is_reply_owed_)
         {
             is_reply_owed_ = false;
             reply_         = false;
@@ -689,8 +693,15 @@ class FakeAppPlatform final : public app::AppPlatform
         reply_.reset();
         const bool was_quitting = quit_.load();
         is_hold_requested_      = false;
+        is_declined_            = false;
+        is_in_handler_          = true;
         handler();
-        if ((quit_.load() && !was_quitting) || is_hold_requested_)
+        is_in_handler_ = false;
+        if (is_declined_)
+        {
+            reply_ = false;
+        }
+        else if ((quit_.load() && !was_quitting) || is_hold_requested_)
         {
             is_reply_owed_ = true; // NSTerminateLater: the yes comes from FinishQuitFromOutside, the no from a decline
         }
@@ -883,6 +894,8 @@ class FakeAppPlatform final : public app::AppPlatform
     std::vector<FakeAppWindow *> windows_;                  ///< the windows open, not owned
     std::vector<view::MenuItem>  menu_;                     ///< the menu SetMenu set
     std::function<void(int)>     chosen_;                   ///< SetMenu's chosen
+    bool                         is_in_handler_{false};     ///< RequestQuit's handler is running
+    bool                         is_declined_{false};       ///< the app declined inside that handler
     bool                         is_hold_requested_{false}; ///< the app held the request in its handler
     bool                         is_block_shown_{false};    ///< a session query was answered with a reason
     std::function<std::string()> session_query_handler_;    ///< SetSessionQueryHandler's handler
