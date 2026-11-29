@@ -512,6 +512,31 @@ TEST(RunApp, AQuitFromOutsideHeldForAQuestionIsAnsweredYesAfterTheEndingOrNoOnCa
     }
 }
 
+TEST(RunApp, ACardCanceledInsideTheQuitHandlerIsAnsweredNoAtOnce)
+{
+    // A question answered before the handler returns (a scripted or instant one): the request must not be left pending.
+    FakeAppPlatform      platform;
+    reckless::view::View root;
+    root.SetBounds({640, 480});
+    std::optional<bool> reply;
+    const auto          make_child = [&](void *, reckless::view::View &, int, int, float,
+                                         std::unique_ptr<reckless::window::RunLoop>) {
+        platform.CallSoon([&] {
+            platform.SetQuitHandler([&platform] {
+                platform.HoldQuitFromOutside();
+                platform.DeclineQuitFromOutside();
+            });
+            EXPECT_TRUE(platform.RequestQuit());
+            reply = platform.TerminateReply();
+            platform.Quit();
+        });
+        return std::make_unique<SuiteChild>();
+    };
+    EXPECT_EQ(reckless::app::RunApp(platform, root, {320, 240}, {}, "Suite App", "0.0.0", make_child), 0);
+    ASSERT_TRUE(reply.has_value());
+    EXPECT_FALSE(*reply);
+}
+
 TEST(RunApp, ASessionQueryHeldForAQuestionShowsItsReasonUntilTheCardIsCanceled)
 {
     FakeAppPlatform      platform;

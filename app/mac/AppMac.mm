@@ -44,6 +44,8 @@ class MacPlatform;
     bool is_stop_requested; ///< true once the platform's Quit was called; the terminate request reads it after the
                             ///< handler.
     bool is_hold_requested; ///< true once the app held the request pending (HoldQuitFromOutside) inside the handler.
+    bool is_in_handler;     ///< true while the terminate request runs the quit handler.
+    bool is_declined;       ///< true once the app answered no (DeclineQuitFromOutside) inside the handler.
     bool is_reply_owed; ///< true while a terminate request was answered NSTerminateLater and AppKit awaits the reply.
     /** Where the files the system opens go (OpenFileQueue::Receive); may be empty. */
     std::function<void(std::vector<std::string>)> open_files;
@@ -69,7 +71,14 @@ class MacPlatform;
     {
         is_stop_requested = false;
         is_hold_requested = false;
+        is_declined       = false;
+        is_in_handler     = true;
         quit_handler();
+        is_in_handler = false;
+        if (is_declined)
+        {
+            return NSTerminateCancel; // the person canceled before the handler even returned
+        }
         if (is_stop_requested || is_hold_requested)
         {
             // Stopped: replied yes by FinishQuitFromOutside. Held (a card is up): replied when the person answers - yes
@@ -1015,6 +1024,8 @@ class MacPlatform final : public AppPlatform
         delegate_->is_stop_requested = false;
         delegate_->is_reply_owed     = false;
         delegate_->is_hold_requested = false;
+        delegate_->is_in_handler     = false;
+        delegate_->is_declined       = false;
         delegate_->open_files        = [queue = open_files_](std::vector<std::string> paths) {
             queue->Receive(std::move(paths));
         };
@@ -1221,7 +1232,11 @@ class MacPlatform final : public AppPlatform
     void DeclineQuitFromOutside() override
     {
         // At most one reply per request: the flag is cleared first, and the app's later Quit cannot owe another.
-        if (delegate_->is_reply_owed)
+        if (delegate_->is_in_handler)
+        {
+            delegate_->is_declined = true; // answered as the handler returns: NSTerminateCancel
+        }
+        else if (delegate_->is_reply_owed)
         {
             delegate_->is_reply_owed = false;
             [NSApp replyToApplicationShouldTerminate:NO];
