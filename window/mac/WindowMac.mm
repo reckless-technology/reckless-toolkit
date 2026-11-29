@@ -450,6 +450,11 @@ class MacSurface : public view::Host
             GpuInvalidate(area); // painted on the frame's tick, never through drawRect:
             return;
         }
+        gate_.RequestDraw();
+        if (!gate_.IsVisible())
+        {
+            return; // remembered: AppKit is not asked to draw a window nobody sees, and the whole is drawn as it shows
+        }
         [view_ setNeedsDisplayInRect:NSMakeRect(area.x() * scale_, area.y() * scale_, area.width() * scale_,
                                                 area.height() * scale_)];
     }
@@ -730,6 +735,11 @@ class MacSurface : public view::Host
         {
             return; // the Metal layer over the view shows the frame, and the view's own layer is not drawn
         }
+        if (!gate_.IsVisible())
+        {
+            return; // nobody can see it: AppKit's draw is answered with nothing, and the view drawn whole as it shows
+        }
+        gate_.TakeDraw();
         const CGFloat backing = [[view_ window] backingScaleFactor] > 0 ? [[view_ window] backingScaleFactor] : 2.0;
         const NSRect  bounds  = [view_ bounds];
         const int     pw      = static_cast<int>(std::ceil(bounds.size.width * backing));
@@ -894,7 +904,16 @@ class MacSurface : public view::Host
         return false;
     }
 
+    /** The rule for a window nobody can see (window/VisibilityGate.h): whether the tree is drawn and frames asked for.
+        @return  the gate */
+    VisibilityGate &gate() noexcept
+    {
+        return gate_;
+    }
+
   protected:
+    VisibilityGate gate_; ///< whether the window may draw and be given frames, by what AppKit says of it.
+
     /** The part of the root to paint again on the GPU, while IsDrawnOnTheGpu says the tree is drawn there.
         @param area  the part, in the root's coordinates */
     virtual void GpuInvalidate(gfx::RectI area)
@@ -1143,6 +1162,8 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         : MacSurface(root, scale, NSMakeRect(0, 0, width * scale, height * scale))
     {
         [parent addSubview:view_];
+        WatchTheVisibility();
+        RefreshVisibility(); // a window made in one that is not on screen starts hidden
     }
 
     /** The frame timer invalidated and the display clock stopped, before the view they tick can go; and the GPU let
@@ -1155,6 +1176,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         link_watch_ = nil;
         [timer_ invalidate];
         timer_ = nil;
+        StopWatchingTheVisibility();
         StopWatchingTheOcclusion();
         gpu_surface_.reset();
         gpu_.reset();
@@ -1271,6 +1293,18 @@ class MacChildWindow final : public ChildWindow, public MacSurface
 
     /** In a window that is on screen and not in the Dock, and not hidden in it by the host.
         @return true when the window shows */
+    /** Tracked from AppKit's occlusion and miniaturize notifications, with a slow watch while hidden.
+        @return  true when a person can see the window */
+    bool IsVisibleOnScreen() const override
+    {
+        return gate_.IsVisible();
+    }
+
+    void SetHiddenFrameInterval(int milliseconds) override
+    {
+        gate_.SetHiddenFrameInterval(milliseconds);
+    }
+
     bool Showing() const override
     {
         NSWindow *window = [view_ window];
@@ -1312,6 +1346,11 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         is_link_silent_ = false;
         [timer_ invalidate];
         timer_ = nil;
+        if (!gate_.ShouldRequestFrames())
+        {
+            StartHiddenWatch(); // no frames and no display link for a window nobody can see
+            return;
+        }
         if (!frame_)
         {
             return;
@@ -1337,19 +1376,116 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         StartPlatformTimer();
     }
 
+    /** A steady clock's reading in milliseconds, for the hidden frame interval.
+        @return  milliseconds on the media clock */
+    static std::int64_t NowMilliseconds()
+    {
+        return static_cast<std::int64_t>(CACurrentMediaTime() * 1000.0);
+    }
+
+    /** Whether a person can see the window now, as AppKit says: in a window that is ordered in, not miniaturized, not
+        hidden, and whose occlusion state has the visible bit - which a minimized, ordered out, fully covered or
+        other-space window has not.
+        @return  true when the window is on a screen a person can see */
+    bool ReadVisibility() const
+    {
+        NSWindow *window = [view_ window];
+        return Showing() && ([window occlusionState] & NSWindowOcclusionStateVisible) != 0;
+    }
+
+    /** The visibility read again, after a notification or at the watch's tick, and the gate told. A window that shows
+        is drawn whole at once and takes its frame source back; one that hides lets it go.
+        */
+    void RefreshVisibility()
+    {
+        if (view_ == nil || !gate_.SetVisible(ReadVisibility()))
+        {
+            return;
+        }
+        if (gate_.IsVisible())
+        {
+            if (gpu_)
+            {
+                GpuInvalidate(WholeRoot());
+            }
+            else
+            {
+                [view_ setNeedsDisplay:YES];
+            }
+        }
+        ArrangePacing();
+        ScheduleGpuPaint();
+    }
+
+    /** The notifications that change what a person can see - occlusion, miniaturizing and deminiaturizing -
+        watched, each read again through RefreshVisibility. The watch timer catches what no notification announces: a
+        view put into a window, or a hidden ancestor. */
+    void WatchTheVisibility()
+    {
+        MacChildWindow *self  = this;
+        NSArray        *names = @[
+            NSWindowDidChangeOcclusionStateNotification, NSWindowDidMiniaturizeNotification,
+            NSWindowDidDeminiaturizeNotification
+        ];
+        visibility_watches_ = [NSMutableArray array];
+        for (NSNotificationName name in names)
+        {
+            id watch = [[NSNotificationCenter defaultCenter] addObserverForName:name
+                                                                         object:nil
+                                                                          queue:nil
+                                                                     usingBlock:^(NSNotification *note) {
+                                                                       if (note.object == [self->view_ window])
+                                                                       {
+                                                                           self->RefreshVisibility();
+                                                                       }
+                                                                     }];
+            [visibility_watches_ addObject:watch];
+        }
+    }
+
+    /** The visibility notifications dropped. */
+    void StopWatchingTheVisibility()
+    {
+        for (id watch in visibility_watches_)
+        {
+            [[NSNotificationCenter defaultCenter] removeObserver:watch];
+        }
+        visibility_watches_ = nil;
+    }
+
+    /** The slow watch a hidden window runs instead of a frame source: kHiddenWatchMilliseconds apart it reads the
+        visibility again and runs the frame callback only where the product asked for one while hidden. */
+    void StartHiddenWatch()
+    {
+        MacChildWindow *self = this;
+        timer_ =
+            [NSTimer scheduledTimerWithTimeInterval:VisibilityGate::kHiddenWatchMilliseconds / 1000.0
+                                            repeats:YES
+                                              block:^(NSTimer *) {
+                                                self->RefreshVisibility();
+                                                if (self->frame_ && self->gate_.IsFrameCallbackDue(NowMilliseconds()))
+                                                {
+                                                    self->frame_();
+                                                }
+                                              }];
+        [[NSRunLoop currentRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
+    }
+
     /** The timer the window has always used, running the frame callback at a sixtieth. */
     void StartPlatformTimer()
     {
         MacChildWindow *self = this;
-        timer_               = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
-                                                               repeats:YES
-                                                                 block:^(NSTimer *) {
-                                                     if (self->frame_)
-                                                     {
-                                                         self->frame_();
-                                                     }
-                                                     self->PaintOnTheGpu();
-                                                                 }];
+        timer_ =
+            [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
+                                            repeats:YES
+                                              block:^(NSTimer *) {
+                                                self->RefreshVisibility();
+                                                if (self->frame_ && self->gate_.IsFrameCallbackDue(NowMilliseconds()))
+                                                {
+                                                    self->frame_();
+                                                }
+                                                self->PaintOnTheGpu();
+                                              }];
         [[NSRunLoop currentRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
     }
 
@@ -1395,6 +1531,10 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         @param period_seconds  the display's refresh period, in seconds; 0 where the link did not say */
     void PacedTick(double tick_seconds, double period_seconds)
     {
+        if (!gate_.ShouldRequestFrames())
+        {
+            return; // a tick on its way as the window hid: the link is stopped by the next arrangement
+        }
         last_tick_seconds_ = CACurrentMediaTime();
         if (is_link_silent_)
         {
@@ -1534,6 +1674,11 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         {
             return;
         }
+        if (!gate_.IsVisible())
+        {
+            return; // nothing is drawn for a window nobody can see: `gpu_dirty_` is kept, and painted as it shows
+        }
+        gate_.TakeDraw();
         const CGFloat backing = [[view_ window] backingScaleFactor] > 0 ? [[view_ window] backingScaleFactor] : 2.0;
         const NSRect  bounds  = [view_ bounds];
         const int     pw      = static_cast<int>(std::ceil(bounds.size.width * backing));
@@ -1760,6 +1905,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
     /** The view's redraw policy before the GPU, put back with the CPU raster. */
     NSViewLayerContentsRedrawPolicy redraw_policy_{NSViewLayerContentsRedrawDuringViewResize};
     id occlusion_watch_{nil}; ///< The watch on the window's occlusion, while on the GPU; nil while there is none.
+    NSMutableArray *visibility_watches_{nil}; ///< The notifications that follow the window's visibility.
 };
 
 float DisplayScaleOf(void *)

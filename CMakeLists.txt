@@ -674,7 +674,8 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     add_executable(reckless_view_test tests/test_view.cpp tests/test_panel.cpp tests/test_cached_picture.cpp
                                       tests/test_shell_view.cpp tests/test_list_view.cpp
                                       tests/test_text_view.cpp tests/test_raw_keys.cpp
-                                      tests/test_frame_pacing.cpp tests/test_gpu_drawing.cpp)
+                                      tests/test_frame_pacing.cpp tests/test_gpu_drawing.cpp
+                                      tests/test_visibility_gate.cpp)
     target_compile_definitions(reckless_view_test PRIVATE
         RECKLESS_LICENCE_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/licence/tests/vectors.json")
     target_link_libraries(reckless_view_test PRIVATE reckless_window_headers reckless_core_preset_files

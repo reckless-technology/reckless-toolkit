@@ -1,0 +1,49 @@
+# A window nobody can see draws nothing
+
+A window that is minimized, unmapped, ordered out or fully covered used to go on requesting frames and rasterizing
+them: on macOS one consumer's main thread spent about 90 % of a core drawing a minimized window. A window nobody can
+see needs no frames. The rule is in `window/VisibilityGate.h`, apart from every platform, and each window keeps one.
+
+## The rule
+
+While a window is **not visible**:
+
+- **no frames are requested**: the platform's frame timer is slowed to a watch (250 ms,
+  `VisibilityGate::kHiddenWatchMilliseconds`) and the display clock or link is stopped, where there is one;
+- **nothing is drawn**: a redraw request (`Invalidate`, `Repaint`) is **remembered, as one draw owed** however many
+  arrive, and not drawn;
+- **as it becomes visible again it draws once, at once, the whole window**, whether or not anything was invalidated
+  meanwhile (what the screen holds of a hidden window is not known to be current).
+
+Only drawing is gated. Input, audio, the app's own timers (`AppPlatform::StartTimer`) and posted calls
+(`CallSoon`) go on exactly as before. What is drawn, and how, is unchanged: there are no dirty rectangles or caches
+here; a visible window draws as it always did.
+
+## The frame callback while hidden
+
+`ChildWindow::SetFrameCallback`'s callback is for what moves on its own (a lamp, a meter): while hidden there is
+nothing to move for, so **by default it is not called at all**, and it is called again from the first tick after the
+window shows. An app whose callback also carries work it cannot move asks for a slow one,
+`ChildWindow::SetHiddenFrameInterval(milliseconds)` - held to at least 250 ms - and whatever the callback invalidates
+meanwhile is remembered, not drawn. `0` is the default and means never.
+
+An app can ask `ChildWindow::IsVisibleOnScreen()` to skip its own work, such as meter ballistics, while nobody looks.
+It is tracked from the platform's signals and costs no call to the system.
+
+## Each platform's signal
+
+| Platform | Signal | Notes |
+|---|---|---|
+| macOS | `NSWindowDidChangeOcclusionStateNotification` (`occlusionState & NSWindowOcclusionStateVisible`), `NSWindowDidMiniaturizeNotification`, `NSWindowDidDeminiaturizeNotification` | Read as `Showing()` (ordered in, not miniaturized, no hidden ancestor) and the occlusion bit. A window that is only partly covered is visible. |
+| Windows | `WM_SIZE` and `WM_SHOWWINDOW`, `IsIconic` of the top-level, `IsWindowVisible`, DWM cloaking (`DWMWA_CLOAKED`, looked up, never linked) | A child window is not sent `SIZE_MINIMIZED` when its top-level is minimized, so the visibility is also read at each frame tick, and at the hidden watch's. |
+| X11 | `UnmapNotify`/`MapNotify` on the window and on the window it sits in, `VisibilityNotify` (`VisibilityFullyObscured`) | Each signal re-reads the window's viewability; a slow poll (about 240 ms) catches a window above the parent being unmapped. Under a compositor a covered window may never be reported fully obscured; unmapped always is. |
+
+There is no Wayland backend in the toolkit.
+
+## What is held where
+
+`tests/test_visibility_gate.cpp` holds the rule against a fake platform on every platform: hidden then invalidated
+many times then shown draws exactly once; visible draws as before; no frames requested and no callback while hidden;
+the hidden interval. `skia/tests/test_child_window.cpp` unmaps a real X11 top-level under Xvfb and checks no paint
+and no frame callback happen, and that mapping it again draws once. The macOS and Windows backends are written from
+the platforms' documentation and built, not run by hand, by CI.
