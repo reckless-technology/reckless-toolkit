@@ -514,6 +514,10 @@ class FakeAppPlatform final : public app::AppPlatform
             is_reply_owed_ = false;
             reply_         = false;
         }
+        if (is_in_query_)
+        {
+            is_query_declined_ = true;
+        }
         is_block_shown_ = false;
     }
 
@@ -531,8 +535,11 @@ class FakeAppPlatform final : public app::AppPlatform
         {
             return {};
         }
+        is_in_query_       = true;
+        is_query_declined_ = false;
         std::string reason = session_query_handler_();
-        is_block_shown_    = !reason.empty();
+        is_in_query_       = false;
+        is_block_shown_    = !reason.empty() && !is_query_declined_;
         return reason;
     }
 
@@ -894,6 +901,8 @@ class FakeAppPlatform final : public app::AppPlatform
     std::vector<FakeAppWindow *> windows_;                  ///< the windows open, not owned
     std::vector<view::MenuItem>  menu_;                     ///< the menu SetMenu set
     std::function<void(int)>     chosen_;                   ///< SetMenu's chosen
+    bool                         is_in_query_{false};       ///< QueryEndSession's handler is running
+    bool                         is_query_declined_{false}; ///< the app canceled inside that handler
     bool                         is_in_handler_{false};     ///< RequestQuit's handler is running
     bool                         is_declined_{false};       ///< the app declined inside that handler
     bool                         is_hold_requested_{false}; ///< the app held the request in its handler
