@@ -15,6 +15,8 @@
 #define jack_activate reckless_jack_activate
 /// libjack's `jack_client_real_time_priority`, under the loader's name.
 #define jack_client_real_time_priority reckless_jack_client_real_time_priority
+/// libjack's `jack_client_max_real_time_priority`, under the loader's name.
+#define jack_client_max_real_time_priority reckless_jack_client_max_real_time_priority
 /// libjack's `jack_client_close`, under the loader's name.
 #define jack_client_close reckless_jack_client_close
 /// libjack's `jack_client_open`, under the loader's name.

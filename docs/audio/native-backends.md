@@ -328,6 +328,43 @@ joins its workers after `Open()` and lets them leave before `Close()`.
 | ASIO | the driver's own thread, the driver's business | MMCSS `"Pro Audio"` as WASAPI's, on our threads |
 | CoreAudio | the HAL's IOProc thread, in the device's audio workgroup | the device's workgroup joined (`kAudioDevicePropertyIOThreadOSWorkgroup`, macOS 11, then `os_workgroup_join`; left with `os_workgroup_leave`), after a time-constraint policy whose period is the stream's block, as Apple's "Understanding Audio Workgroups" says for parallel realtime threads. Without the workgroup Apple silicon schedules a helper on an efficiency core |
 
+### Two levels
+
+A thread asks for one of two levels (`RealtimeThreadLevel`, `audio/RealtimeThread.h`), through
+`AudioSystem::JoinAudioThreadAt(level, membership)` or `RealtimeThreadScope(system, level)`: the stream thread's own
+(`kStreamThread`, what `JoinAudioThread` has always given), or one step above it (`kAboveStreamThread`) for a thread
+that must not wait on the callback, on the workers beside it, or on any other thread at the stream's priority - a
+thread that runs those workers. The default `JoinAudioThreadAt` answers the stream's level through `JoinAudioThread`,
+so a system that overrides only that one is unchanged, and refuses the level above.
+
+| API | The stream's level | The level above |
+|---|---|---|
+| ALSA | `SCHED_RR` 70 (`kStreamThreadPriority`) | `SCHED_RR` 71 (`kAboveStreamThreadStep`, one): the least that is ahead of the stream thread and its workers, so nothing between 72 and 99 - a sound server's own thread (PipeWire's data loop is 88 by default), the kernel's at 99 - is passed. Refused with `RLIMIT_RTPRIO` named where the limit is 70 |
+| JACK | the server's client priority | the client priority + 1, where `jack_client_max_real_time_priority` allows a client that high (it keeps clients below the server's thread); refused, saying both numbers, where it does not |
+| Windows Audio, ASIO | MMCSS `"Pro Audio"` at its normal priority, or time-critical where MMCSS refuses | MMCSS `"Pro Audio"` at `AVRT_PRIORITY_HIGH` (`AvSetMmThreadPriority`); refused where MMCSS refuses, since nothing outside the realtime priority class is above time-critical. On ASIO "above" is above the threads joined at the stream's level - the driver's own thread is the driver's - and the result says so |
+| CoreAudio | the workgroup and a time-constraint policy of one block | refused: the time-constraint threads are scheduled by their deadlines, and the toolkit asks for no priority among them |
+
+### A thread with no device
+
+An app that paces a simulated or offline device in real time - for a measurement or a test - gives that thread the
+standing a real stream's callback thread has with `RealtimeThreadScope(PacedStream{rate, block}, level)`
+(`JoinPacedAudioThread`, in the `reckless_audio_realtime` library, which `reckless_audio_devices` links): Linux's
+round-robin at 70 (or 71), Windows' Pro Audio class (or its high priority), macOS's time-constraint policy of one block
+of the stream (no workgroup: only a device has one; the level above refused as on CoreAudio). It is made from the same
+headers the back ends' joins use (`audio/linux/RealtimeScheduling.h`, `audio/win/MmcssThread.h`,
+`audio/mac/TimeConstraintThread.h`), so a paced thread is given what a worker on a real stream is, and refused in the
+same words.
+
+### The stream thread's hook
+
+`AudioCallback::StreamThreadStarted()` runs once per `Start`, on the thread that is about to run the blocks, before the
+first `Process` of that Start - for a callback to set that thread up outside any block (a pin to a reserved core with
+`core/CpuTopology.h`, say), so the first `Process` allocates and asks the kernel for nothing a later one does not. Its
+default does nothing. Where the toolkit owns the thread - ALSA, Windows Audio, the offline device - it runs after the
+thread has its standing and before the device starts, so in no block's deadline, and `Start` returns after it. Where
+the server, the driver or the HAL owns the thread - JACK, ASIO, CoreAudio - the toolkit first sees it in its first
+cycle, so the hook runs there, just ahead of the first `Process`, and shares that cycle's deadline.
+
 What it does **not** do, deliberately: start a workgroup interval (the HAL's thread owns the cycle), lock memory, or
 touch a thread it was not called on. The time-constraint policy's computation is half the period, within the whole
 period, preemptible; what the HAL's own thread has is not published, so that is a choice to be measured against a real

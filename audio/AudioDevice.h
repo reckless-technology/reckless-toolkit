@@ -207,6 +207,27 @@ class AudioCallback
     /** Any thread: the stream stopped of its own accord - its device went away, or the API failed under it. The
         callback will not be called again; the stream is closed from the message thread. */
     virtual void StreamFailed() noexcept = 0;
+
+    /** Audio thread, once per Start: the thread that is about to run the stream's blocks, before the first Process of
+        the Start - for the callback to set up that thread's own state outside any block, a pin to a core
+        (core/CpuTopology.h) or a thread-local, so the first Process does nothing a later one does not. Called again
+        after every Stop and Start, which may be on a thread of its own; never between two blocks of one Start, an
+        xrun's recovery included, and never while the stream is stopped. A Start that fails on a device that will not
+        start may have called it with no Process after it.
+
+        Where it runs and what it costs depends on who owns the thread. ALSA, Windows Audio and the offline device own
+        theirs: the hook runs on it after it has its realtime standing and before the device is started, so it is in
+        no block's deadline, and on ALSA and Windows Audio Start returns only once it has returned. JACK, ASIO and
+        CoreAudio call back on a thread of the server's, the driver's or the HAL's, which the toolkit never sees before
+        that thread's first cycle: there the hook runs at the start of that cycle, just before its Process, and shares
+        that cycle's deadline - so it should be short there (a pin is). This default does nothing, so a callback that
+        has no use for it is called exactly as it was before it existed.
+
+        It may allocate and ask the kernel; it must not wait on a thread that waits on the stream (the message thread
+        in Start, on ALSA and Windows Audio). */
+    virtual void StreamThreadStarted() noexcept
+    {
+    }
 };
 
 /** One audio API - CoreAudio, Windows Audio (WASAPI), ASIO, ALSA, JACK - its devices and its one stream. Message
@@ -272,6 +293,29 @@ class AudioSystem
         static_cast<void>(membership);
         RealtimeThreadResult result;
         result.refused = IsOpen() ? "this audio API gives a consumer's own threads no realtime standing"
+                                  : "no stream is open, so there is no callback thread whose standing to give";
+        return result;
+    }
+
+    /** The calling thread given the open stream's callback thread's standing at `level` (RealtimeThreadLevel): at
+        kStreamThread exactly what JoinAudioThread gives, and at kAboveStreamThread one step above it, where the
+        platform and the API have a step to give - refused, with the reason, where they do not. The same rules as
+        JoinAudioThread: by the thread itself, once at its start, undone by `membership` at its end, after Open() and
+        before Close(); not realtime-safe. This default answers kStreamThread through JoinAudioThread, so a system that
+        overrides only that one is unchanged, and refuses kAboveStreamThread; a back end that has a step overrides it.
+        @param level       the level asked for
+        @param membership  receives what undoes the join, when one was made
+        @return            what was achieved and what was refused, and why */
+    virtual RealtimeThreadResult JoinAudioThreadAt(RealtimeThreadLevel       level,
+                                                   RealtimeThreadMembership &membership) const
+    {
+        if (level == RealtimeThreadLevel::kStreamThread)
+        {
+            return JoinAudioThread(membership);
+        }
+        RealtimeThreadResult result;
+        result.refused = IsOpen() ? "this audio API gives a consumer's own threads no realtime level above its "
+                                    "stream thread's"
                                   : "no stream is open, so there is no callback thread whose standing to give";
         return result;
     }

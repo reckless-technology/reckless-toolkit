@@ -3,6 +3,7 @@
 #include "CoreAudioDevice.h"
 
 #include "ChannelNames.h"
+#include "TimeConstraintThread.h"
 
 #include <algorithm>
 #include <atomic>
@@ -449,46 +450,11 @@ std::vector<Place> PlacesOf(const std::vector<int> &streams, int first, int coun
 RealtimeThreadResult JoinCallbackStanding(AudioObjectID device, const StreamFormat &format,
                                           RealtimeThreadMembership &membership)
 {
-    RealtimeThreadResult result;
-    const thread_act_t   thread = pthread_mach_thread_np(pthread_self());
-
-    // The thread's policy as it is, to put back: a thread with no time-constraint policy reports the default.
-    thread_time_constraint_policy_data_t before{};
-    mach_msg_type_number_t               count      = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
-    boolean_t                            is_default = FALSE;
-    const bool                           had_policy =
-        thread_policy_get(thread, THREAD_TIME_CONSTRAINT_POLICY, reinterpret_cast<thread_policy_t>(&before), &count,
-                          &is_default) == KERN_SUCCESS &&
-        is_default == FALSE;
-
-    std::string               refused;
-    bool                      did_set_policy = false;
-    mach_timebase_info_data_t base{};
-    if (format.sample_rate > 0 && format.block_size > 0 && mach_timebase_info(&base) == KERN_SUCCESS && base.numer != 0)
-    {
-        // The block's duration in the clock's own units; the thread asks for up to half of it, within all of it.
-        const double nanoseconds =
-            1.0e9 * static_cast<double>(format.block_size) / static_cast<double>(format.sample_rate);
-        const auto period =
-            static_cast<std::uint32_t>(nanoseconds * static_cast<double>(base.denom) / static_cast<double>(base.numer));
-        thread_time_constraint_policy_data_t policy{};
-        policy.period      = period;
-        policy.computation = period / 2;
-        policy.constraint  = period;
-        policy.preemptible = TRUE;
-        const kern_return_t status =
-            thread_policy_set(thread, THREAD_TIME_CONSTRAINT_POLICY, reinterpret_cast<thread_policy_t>(&policy),
-                              THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-        did_set_policy = status == KERN_SUCCESS;
-        if (!did_set_policy)
-        {
-            refused = "time-constraint policy refused (kern_return " + std::to_string(status) + ")";
-        }
-    }
-    else
-    {
-        refused = "time-constraint policy not set: the stream's block is not known";
-    }
+    RealtimeThreadResult               result;
+    std::string                        refused;
+    mac_realtime::TimeConstraintBefore before;
+    const bool                         did_set_policy =
+        mac_realtime::SetTimeConstraintOfOneBlock(format.sample_rate, format.block_size, before, refused);
 
     os_workgroup_t                   workgroup = nullptr;
     UInt32                           size      = sizeof(workgroup);
@@ -522,7 +488,7 @@ RealtimeThreadResult JoinCallbackStanding(AudioObjectID device, const StreamForm
         result.refused = refused;
         return result;
     }
-    membership.SetUndo([workgroup, token, did_set_policy, had_policy, before] {
+    membership.SetUndo([workgroup, token, did_set_policy, before] {
         if (workgroup != nullptr)
         {
             os_workgroup_leave(workgroup, token.get());
@@ -530,19 +496,7 @@ RealtimeThreadResult JoinCallbackStanding(AudioObjectID device, const StreamForm
         }
         if (did_set_policy)
         {
-            const thread_act_t self = pthread_mach_thread_np(pthread_self());
-            if (had_policy)
-            {
-                thread_time_constraint_policy_data_t restored = before;
-                thread_policy_set(self, THREAD_TIME_CONSTRAINT_POLICY, reinterpret_cast<thread_policy_t>(&restored),
-                                  THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-            }
-            else
-            {
-                thread_standard_policy_data_t standard{};
-                thread_policy_set(self, THREAD_STANDARD_POLICY, reinterpret_cast<thread_policy_t>(&standard),
-                                  THREAD_STANDARD_POLICY_COUNT);
-            }
+            mac_realtime::RestoreTimeConstraint(before);
         }
     });
     result.is_joined = true;
@@ -686,6 +640,7 @@ class CoreAudioSystem final : public AudioSystem
             return true;
         }
         has_called_.store(false, std::memory_order_release);
+        is_hook_due_.store(true, std::memory_order_relaxed); // published by running_'s release below
         running_.store(true, std::memory_order_release);
         if (AudioDeviceStart(device_, proc_) != noErr)
         {
@@ -750,6 +705,23 @@ class CoreAudioSystem final : public AudioSystem
             return result;
         }
         return JoinCallbackStanding(device_, format_, membership);
+    }
+
+    /** A consumer's thread at the HAL's callback thread's standing (JoinAudioThread); the level above it refused, with
+        the reason (RealtimeThreadLevel): no priority is asked for among the time-constraint threads.
+        @param level       the level asked for
+        @param membership  receives what leaves the workgroup and puts the thread's policy back
+        @return            what was achieved, or why not */
+    RealtimeThreadResult JoinAudioThreadAt(RealtimeThreadLevel       level,
+                                           RealtimeThreadMembership &membership) const override
+    {
+        if (level == RealtimeThreadLevel::kStreamThread || !open_)
+        {
+            return JoinAudioThread(membership);
+        }
+        RealtimeThreadResult result;
+        result.refused = mac_realtime::kNoLevelAboveTheCallback;
+        return result;
     }
 
     std::string LastError() const override
@@ -1120,6 +1092,11 @@ class CoreAudioSystem final : public AudioSystem
                                  : nullptr;
         if (run != nullptr && frames > 0 && frames <= system.capacity_)
         {
+            // The HAL's thread is first seen here, so the hook shares this first cycle's deadline.
+            if (system.is_hook_due_.exchange(false, std::memory_order_acq_rel))
+            {
+                run->StreamThreadStarted();
+            }
             const auto n = static_cast<std::size_t>(frames);
             for (std::size_t c = 0; c < system.input_places_.size(); ++c)
             {
@@ -1273,6 +1250,7 @@ class CoreAudioSystem final : public AudioSystem
     bool                         open_{false};         ///< true from a successful Open until Close
     std::atomic<AudioCallback *> callback_{nullptr};   ///< what runs the stream; null while closed
     std::atomic<bool>            running_{false};      ///< true from Start until Stop; false plays silence
+    std::atomic<bool>            is_hook_due_{false};  ///< from a Start until its first cycle runs the thread hook
     std::atomic<int>             in_flight_{0};        ///< IOProcs under way
     std::atomic<bool>            pending_xrun_{false}; ///< an xrun to tell the next callback of
     std::atomic<bool>            has_called_{false};   ///< true once an IOProc has run since the Start

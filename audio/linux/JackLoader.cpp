@@ -25,6 +25,8 @@ struct Jack
     decltype(&reckless_jack_client_open)               client_open  = nullptr; ///< `jack_client_open`
     decltype(&reckless_jack_client_real_time_priority) client_real_time_priority =
         nullptr; ///< `jack_client_real_time_priority`
+    decltype(&reckless_jack_client_max_real_time_priority) client_max_real_time_priority =
+        nullptr; ///< `jack_client_max_real_time_priority`
     decltype(&reckless_jack_connect)                connect                = nullptr; ///< `jack_connect`
     decltype(&reckless_jack_deactivate)             deactivate             = nullptr; ///< `jack_deactivate`
     decltype(&reckless_jack_free)                   free                   = nullptr; ///< `jack_free`
@@ -74,6 +76,7 @@ Jack Load()
     Find(library, "jack_client_close", jack.client_close);
     Find(library, "jack_client_open", jack.client_open);
     Find(library, "jack_client_real_time_priority", jack.client_real_time_priority);
+    Find(library, "jack_client_max_real_time_priority", jack.client_max_real_time_priority);
     Find(library, "jack_connect", jack.connect);
     Find(library, "jack_deactivate", jack.deactivate);
     Find(library, "jack_free", jack.free);
@@ -125,6 +128,16 @@ extern "C"
     int reckless_jack_client_real_time_priority(jack_client_t *client)
     {
         const auto function = Library().client_real_time_priority;
+        return function != nullptr ? function(client) : -1;
+    }
+
+    /** libjack's `jack_client_max_real_time_priority`: the highest priority the server lets a client's thread take,
+        below its own thread's.
+        @param client  the client
+        @return        the priority; -1 with no library or no such call, or when the server does not run in real time */
+    int reckless_jack_client_max_real_time_priority(jack_client_t *client)
+    {
+        const auto function = Library().client_max_real_time_priority;
         return function != nullptr ? function(client) : -1;
     }
 

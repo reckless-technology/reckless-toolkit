@@ -670,6 +670,24 @@ class AlsaSystem final : public AudioSystem
         return linux_realtime::JoinRoundRobin(membership);
     }
 
+    /** A consumer's thread at the stream thread's standing, or one round-robin priority above it
+        (linux_realtime::PriorityFor: 71 against the stream thread's 70), refused with the system's reason where it
+        allows neither.
+        @param level       the level asked for
+        @param membership  receives what puts the thread's own policy back
+        @return            what was achieved, or why not */
+    RealtimeThreadResult JoinAudioThreadAt(RealtimeThreadLevel       level,
+                                           RealtimeThreadMembership &membership) const override
+    {
+        if (!open_)
+        {
+            RealtimeThreadResult result;
+            result.refused = "no stream is open, so there is no callback thread whose standing to give";
+            return result;
+        }
+        return linux_realtime::JoinRoundRobin(membership, level);
+    }
+
     std::string LastError() const override
     {
         const std::lock_guard lock(error_mutex_);
@@ -827,14 +845,19 @@ class AlsaSystem final : public AudioSystem
 
     // ---- The stream's thread ----------------------------------------------------------------------------------------
 
-    /** The stream's thread: its priority raised where the system allows it, the devices started - the answer handed
-        back to Start - then the wait until Stop or a failure.
+    /** The stream's thread: its priority raised where the system allows it, the callback told the thread has started
+        (AudioCallback::StreamThreadStarted, before the devices start, so in no block's deadline), the devices started
+        - the answer handed back to Start - then the wait until Stop or a failure.
         @param started  where Start waits for the start's answer: empty, or why the stream did not start */
     void Run(std::promise<std::string> &started)
     {
         sched_param param{};
         param.sched_priority = linux_realtime::StreamThreadPriority();
         static_cast<void>(pthread_setschedparam(pthread_self(), SCHED_RR, &param)); // a user allowed none runs as is
+        if (AudioCallback *callback = callback_.load(std::memory_order_acquire); callback != nullptr)
+        {
+            callback->StreamThreadStarted();
+        }
         pending_xrun_    = false;
         has_called_      = false;
         const int result = Begin();

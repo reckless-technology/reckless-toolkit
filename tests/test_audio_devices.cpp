@@ -393,6 +393,183 @@ TEST_P(AudioDevices, GivesAConsumersThreadTheCallbacksStandingOrSaysWhyNot)
     EXPECT_EQ(was_still_joined_at_the_end, result.is_joined);
 }
 
+TEST_P(AudioDevices, GivesAConsumersThreadTheLevelAboveTheCallbacksOrSaysWhyNot)
+{
+    using reckless::audio::RealtimeThreadLevel;
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    Recorder           recorder(0, device.channels, Recorder::Play::kSilence);
+    const StreamCloser closer(*system_);
+    ASSERT_TRUE(system_->Open(RequestFor(device, false), recorder)) << system_->LastError();
+    ASSERT_TRUE(system_->Start()) << system_->LastError();
+    RealtimeThreadResult at_stream;
+    RealtimeThreadResult above;
+    std::thread([&] {
+        const RealtimeThreadScope scope(*system_, RealtimeThreadLevel::kStreamThread);
+        at_stream = scope.Result();
+    }).join();
+    std::thread([&] {
+        const RealtimeThreadScope scope(*system_, RealtimeThreadLevel::kAboveStreamThread);
+        above = scope.Result();
+    }).join();
+    system_->Stop();
+    system_->Close();
+    Table(api_ + ": a consumer's thread at each level")
+        .Row("the stream's level", at_stream.Describe())
+        .Row("the level above", above.Describe())
+        .Print();
+
+    // Always an answer, and the stream's level is what JoinAudioThread gives (the test above).
+    EXPECT_FALSE(above.achieved.empty() && above.refused.empty());
+    EXPECT_EQ(above.is_joined, !above.achieved.empty());
+    // Windows' scheduler has a step above the stream's to give; macOS's time-constraint threads have none, and say so.
+    // (where the scheduler takes the thread at all: refused, the stream's level falls back to a time-critical
+    // priority that nothing is above, and the level above says so).
+    if (api_ == "Windows Audio" || api_ == "Windows Audio (Exclusive Mode)" || api_ == "ASIO")
+    {
+        EXPECT_TRUE(at_stream.is_joined) << at_stream.Describe();
+        if (at_stream.achieved == "MMCSS Pro Audio class")
+        {
+            EXPECT_TRUE(above.is_joined) << above.Describe();
+        }
+        else
+        {
+            EXPECT_NE(above.refused.find("MMCSS"), std::string::npos) << above.refused;
+        }
+    }
+    if (api_ == "CoreAudio")
+    {
+        EXPECT_TRUE(at_stream.is_joined) << at_stream.Describe();
+        EXPECT_FALSE(above.is_joined);
+        EXPECT_NE(above.refused.find("deadlines"), std::string::npos) << above.refused;
+    }
+}
+
+// ---- Each API: the stream thread's hook ----------------------------------------------------------------------------
+
+namespace
+{
+/**
+    A stream's callback that keeps what AudioCallback::StreamThreadStarted promises to be seen: the hooks counted, and
+    for each of the first two the thread it ran on beside the thread of the first block after it, with the blocks that
+    ran with no hook ahead of them in their Start. Nothing allocated on the audio thread; read once the stream has
+    stopped, as Stop promises no callback after it.
+*/
+class ThreadHookRecorder final : public AudioCallback
+{
+  public:
+    /** The message thread, while the stream is stopped: the next Start is the `start`th, counted from 1.
+        @param start  the Start about to be made */
+    void Starting(int start) noexcept
+    {
+        start_                  = start;
+        is_first_block_pending_ = true;
+    }
+
+    void Process(const float *const *, int, float *const *outputs, int output_channels, int frames, std::int64_t,
+                 bool) noexcept override
+    {
+        for (int c = 0; c < output_channels; ++c)
+        {
+            std::fill(outputs[c], outputs[c] + frames, 0.0f);
+        }
+        if (hooks_.load(std::memory_order_acquire) < start_)
+        {
+            ++blocks_without_a_hook_; // a block of this Start with no hook before it
+        }
+        else if (is_first_block_pending_)
+        {
+            is_first_block_pending_ = false;
+            if (start_ >= 1 && start_ <= 2)
+            {
+                first_block_threads_[static_cast<std::size_t>(start_ - 1)] = std::this_thread::get_id();
+            }
+        }
+        blocks_.fetch_add(1, std::memory_order_release);
+    }
+
+    void StreamFailed() noexcept override
+    {
+    }
+
+    void StreamThreadStarted() noexcept override
+    {
+        const int hooks = hooks_.load(std::memory_order_relaxed) + 1;
+        if (hooks <= 2)
+        {
+            hook_threads_[static_cast<std::size_t>(hooks - 1)] = std::this_thread::get_id();
+        }
+        hooks_.store(hooks, std::memory_order_release);
+    }
+
+    /** @return the hooks so far */
+    int hooks() const noexcept
+    {
+        return hooks_.load(std::memory_order_acquire);
+    }
+
+    /** @return the blocks so far */
+    std::int64_t blocks() const noexcept
+    {
+        return blocks_.load(std::memory_order_acquire);
+    }
+
+    /** @return the blocks that ran in a Start before that Start's hook */
+    int blocks_without_a_hook() const noexcept
+    {
+        return blocks_without_a_hook_;
+    }
+
+    /** @param start  0 or 1, the Start
+        @return       whether that Start's hook ran on the thread its first block ran on */
+    bool hook_ran_on_the_first_blocks_thread(std::size_t start) const noexcept
+    {
+        return hook_threads_[start] != std::thread::id() && hook_threads_[start] == first_block_threads_[start];
+    }
+
+  private:
+    std::atomic<int>               hooks_{0};                      ///< the hooks so far
+    std::atomic<std::int64_t>      blocks_{0};                     ///< the blocks so far
+    int                            start_{0};                      ///< the Start running, counted from 1
+    bool                           is_first_block_pending_{false}; ///< true until this Start's first hooked block
+    int                            blocks_without_a_hook_{0};      ///< blocks of a Start that ran before its hook
+    std::array<std::thread::id, 2> hook_threads_{};                ///< the first two hooks' threads
+    std::array<std::thread::id, 2> first_block_threads_{};         ///< the threads of each Start's first block after it
+};
+} // namespace
+
+TEST_P(AudioDevices, TellsTheCallbackItsThreadHasStartedBeforeTheFirstBlockOncePerStart)
+{
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    ThreadHookRecorder recorder;
+    const StreamCloser closer(*system_); // before the recorder goes, whatever fails
+    ASSERT_TRUE(system_->Open(RequestFor(device, false), recorder)) << system_->LastError();
+    std::int64_t blocks_before = 0;
+    for (int start = 1; start <= 2; ++start)
+    {
+        recorder.Starting(start);
+        ASSERT_TRUE(system_->Start()) << system_->LastError();
+        RunFor(device.settle_seconds + 0.4);
+        system_->Stop();
+        EXPECT_GT(recorder.blocks(), blocks_before) << "start " << start << " ran no block";
+        blocks_before = recorder.blocks();
+        EXPECT_EQ(recorder.hooks(), start) << "one hook a Start, never one between two blocks of it";
+    }
+    system_->Close();
+    Table(api_ + ": the stream thread's hook")
+        .Row("hooks over two starts", Str(recorder.hooks()))
+        .Row("blocks", Str(static_cast<int>(recorder.blocks())))
+        .Row("blocks with no hook ahead of them", Str(recorder.blocks_without_a_hook()))
+        .Row("each hook on its first block's thread",
+             recorder.hook_ran_on_the_first_blocks_thread(0) && recorder.hook_ran_on_the_first_blocks_thread(1) ? "yes"
+                                                                                                                : "no")
+        .Print();
+    EXPECT_EQ(recorder.blocks_without_a_hook(), 0);
+    EXPECT_TRUE(recorder.hook_ran_on_the_first_blocks_thread(0));
+    EXPECT_TRUE(recorder.hook_ran_on_the_first_blocks_thread(1));
+}
+
 // ---- Each API: the samples a loop carries back ---------------------------------------------------------------------
 
 TEST_P(AudioDevices, CarriesTheSamplesALoopBringsBack)

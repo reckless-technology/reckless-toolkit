@@ -111,7 +111,8 @@ class OfflineAudioSystem final : public AudioSystem
             error_ = "the offline device would not start";
             return false;
         }
-        running_ = true;
+        running_                 = true;
+        is_thread_start_pending_ = true;
         return true;
     }
 
@@ -145,7 +146,9 @@ class OfflineAudioSystem final : public AudioSystem
     // ---- The owner's side ------------------------------------------------------------------------------------------
 
     /** One callback of `frames`: the stream's input channels from `inputs` (as many as it opened; null for silence),
-        its output channels into `outputs`, the clock at `now`. Nothing while the stream is not running.
+        its output channels into `outputs`, the clock at `now`. Nothing while the stream is not running. The first Run
+        after each Start tells the callback its thread has started (AudioCallback::StreamThreadStarted) on the calling
+        thread, before that block, as a back end that owns its thread does before its first.
         @param frames   the samples a channel carries
         @param inputs   one pointer an opened input channel; null for silence
         @param outputs  one pointer an opened output channel, written by the callback
@@ -155,6 +158,11 @@ class OfflineAudioSystem final : public AudioSystem
     {
         if (running_ && callback_ != nullptr)
         {
+            if (is_thread_start_pending_)
+            {
+                is_thread_start_pending_ = false;
+                callback_->StreamThreadStarted();
+            }
             callback_->Process(inputs, format_.input_channels, outputs, format_.output_channels, frames, now, xrun);
         }
     }
@@ -243,6 +251,7 @@ class OfflineAudioSystem final : public AudioSystem
     bool                    failed_{false};       ///< true after Fail() until the next open
     bool                    refuse_open_{false};  ///< whether Open() refuses
     bool                    refuse_start_{false}; ///< whether Start() refuses
+    bool is_thread_start_pending_{false};         ///< true from a Start until the next Run has told the callback
 };
 
 /** One message an OfflineMidiSystem was sent: the port it was sent to, the time it was to leave and its bytes. */
