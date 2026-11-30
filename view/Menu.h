@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Canvas.h"
+#include "Tooltip.h"
 #include "View.h"
 
 namespace reckless::view
@@ -23,26 +24,33 @@ struct MenuItem
     bool                  separator{false}; ///< a rule between groups, with no text
     std::vector<MenuItem> submenu;          ///< not empty: the item opens these beside itself
     std::string           shortcut;         ///< the key that chooses it from anywhere ("Ctrl+N"), drawn at the right
+    /** An optional tip for the item: shown, as the toolkit's tooltips are (view/Tooltip.h), once the pointer has
+        rested on the item for MenuStyle::tooltip_delay_ms - beside the menu, never over it - and gone when it leaves
+        the item. Empty for none, which is as an item always was. */
+    std::string tooltip;
 };
 
 /** How a menu looks: its colours, its font and its rows' sizes, in design pixels. */
 struct MenuStyle
 {
-    gfx::Color background{gfx::Color::FromRgb(40, 40, 40)};          ///< the menu's fill
-    gfx::Color border{gfx::Color::FromRgb(90, 90, 90)};              ///< the border and the separators' rule
-    gfx::Color text{gfx::Color::FromRgb(230, 230, 230)};             ///< an enabled item's text and tick
-    gfx::Color highlight{gfx::Color::FromRgb(90, 90, 90)};           ///< the row under the pointer
-    gfx::Color highlighted_text{gfx::Color::FromRgb(255, 255, 255)}; ///< the text of the row under the pointer
-    gfx::Color disabled_text{gfx::Color::FromRgb(120, 120, 120)};    ///< a disabled item's text
-    gfx::Font  font{15.0f};                                          ///< the items' font
-    int        row_height{22};                                       ///< an item's row, in design pixels
-    int        separator_height{9};                                  ///< a separator's row, in design pixels
-    int        tick_column{22};                                      ///< the left column a tick sits in
-    int        arrow_column{18};                                     ///< the right column a submenu's arrow sits in
-    int        padding{8};                                           ///< the text's margin on the right
-    int        border_width{1};                                      ///< the border's width, in design pixels
-    int        min_width{120};                                       ///< the menu's width at least, in design pixels
-    int        shortcut_gap{24}; ///< the room between an item's text and its shortcut, where a menu shows any
+    gfx::Color   background{gfx::Color::FromRgb(40, 40, 40)};          ///< the menu's fill
+    gfx::Color   border{gfx::Color::FromRgb(90, 90, 90)};              ///< the border and the separators' rule
+    gfx::Color   text{gfx::Color::FromRgb(230, 230, 230)};             ///< an enabled item's text and tick
+    gfx::Color   highlight{gfx::Color::FromRgb(90, 90, 90)};           ///< the row under the pointer
+    gfx::Color   highlighted_text{gfx::Color::FromRgb(255, 255, 255)}; ///< the text of the row under the pointer
+    gfx::Color   disabled_text{gfx::Color::FromRgb(120, 120, 120)};    ///< a disabled item's text
+    gfx::Font    font{15.0f};                                          ///< the items' font
+    int          row_height{22};                                       ///< an item's row, in design pixels
+    int          separator_height{9};                                  ///< a separator's row, in design pixels
+    int          tick_column{22};                                      ///< the left column a tick sits in
+    int          arrow_column{18};                                     ///< the right column a submenu's arrow sits in
+    int          padding{8};                                           ///< the text's margin on the right
+    int          border_width{1};                                      ///< the border's width, in design pixels
+    int          min_width{120};                                       ///< the menu's width at least, in design pixels
+    int          shortcut_gap{24};      ///< the room between an item's text and its shortcut, where a menu shows any
+    TooltipStyle tooltip{};             ///< how an item's tip (MenuItem::tooltip) looks
+    int          tooltip_delay_ms{500}; ///< how long the pointer rests on an item before its tip shows, in milliseconds
+    int          tooltip_gap{4};        ///< the room between the menu's edge and its tip, in design pixels
 };
 
 class MenuSession;
@@ -172,9 +180,10 @@ class Menu final : public View
         SetHover(RowAt(e.position));
     }
 
-    /** Puts the lit row out, unless its submenu is open. */
+    /** Puts the lit row out, unless its submenu is open; the item's tip goes either way. */
     void MouseExit(const MouseEvent &) override
     {
+        ForgetTip();
         if (child_ == nullptr)
         {
             SetHover(-1); // a row with its submenu open stays lit while the pointer is over the submenu
@@ -189,6 +198,18 @@ class Menu final : public View
     int hovered_row() const noexcept
     {
         return hover_;
+    }
+
+    /** @return  true while an item's tip (MenuItem::tooltip) shows beside the menu */
+    bool is_tip_showing() const noexcept
+    {
+        return tip_popup_ != nullptr;
+    }
+
+    /** @return  the tip view the menu shows an item's tip in; hidden while none shows */
+    const TooltipView &tip() const noexcept
+    {
+        return tip_view_;
     }
 
     /** Whether `screen` lies in the submenu open beside this menu, or one of its own.
@@ -235,12 +256,33 @@ class Menu final : public View
         @param row  the row's index; -1 for none */
     void SetHover(int row);
 
+    /** The tip of the row the pointer is on, if it has one, asked to show once the pointer has rested. */
+    void AskForTip();
+
+    /** The row's tip shown in a popup of its own beside the menu: to the right of the menu's edge, level with the row
+        - or, for a row that opens a submenu there, below the menu - so it never covers the menu. A host that keeps a
+        popup whole on the screen may move it in; the menu's rows are not what it moves over where the screen has room
+        on that side. */
+    void ShowTip();
+
+    /** The tip goes, and one asked for and not yet shown is never shown. */
+    void ForgetTip()
+    {
+        ++tip_serial_;
+        tip_popup_.reset();
+        tip_view_.Hide();
+    }
+
     std::vector<MenuItem> items_;     ///< the rows
     MenuStyle             style_;     ///< the look
     MenuSession          &session_;   ///< the session that owns the menu
     int                   hover_{-1}; ///< the lit row's index; -1 for none
     int shortcut_column_{0};          ///< the shortcuts' column with the gap before it, in design pixels; 0 with none
-    std::unique_ptr<MenuSession> child_; ///< the submenu open beside the hovered row
+    std::unique_ptr<MenuSession> child_;                         ///< the submenu open beside the hovered row
+    std::shared_ptr<bool>  alive_{std::make_shared<bool>(true)}; ///< expires with the menu: a tip's timer reads it
+    unsigned               tip_serial_{0}; ///< moves on every tip asked for or forgotten: a late timer is stale
+    TooltipView            tip_view_;      ///< the tip, a root of its own in its popup
+    std::unique_ptr<Popup> tip_popup_;     ///< the popup that shows it; null while no tip shows
 };
 
 /**
@@ -398,7 +440,7 @@ class MenuSession
 };
 
 inline Menu::Menu(std::vector<MenuItem> items, MenuStyle style, MenuSession &session)
-    : items_(std::move(items)), style_(std::move(style)), session_(session)
+    : items_(std::move(items)), style_(std::move(style)), session_(session), tip_view_(style_.tooltip)
 {
 }
 
@@ -423,6 +465,55 @@ inline void Menu::MouseUp(const MouseEvent &e)
     }
 }
 
+inline void Menu::AskForTip()
+{
+    Host *host_view = host();
+    if (hover_ < 0 || host_view == nullptr || items_[static_cast<std::size_t>(hover_)].tooltip.empty())
+    {
+        return;
+    }
+    const std::weak_ptr<bool> alive  = alive_;
+    const unsigned            serial = tip_serial_;
+    host_view->CallAfter(style_.tooltip_delay_ms, [this, alive, serial] {
+        if (!alive.expired() && serial == tip_serial_)
+        {
+            ShowTip();
+        }
+    });
+}
+
+inline void Menu::ShowTip()
+{
+    Host *host_view = host();
+    if (hover_ < 0 || host_view == nullptr || tip_popup_ != nullptr)
+    {
+        return;
+    }
+    const MenuItem &item = items_[static_cast<std::size_t>(hover_)];
+    if (item.tooltip.empty())
+    {
+        return;
+    }
+    const TooltipStyle &style  = style_.tooltip;
+    const TooltipLayout layout = LayOutTooltip(item.tooltip, style, [host_view, &style](std::string_view line) {
+        return host_view->TextWidth(style.font, line);
+    });
+    const gfx::RectI    row    = RowBounds(static_cast<std::size_t>(hover_));
+    const int           tip_w  = static_cast<int>(layout.width + 14.0f);
+    const int           tip_h  = static_cast<int>(layout.height + 6.0f);
+    gfx::PointI         at{width() + style_.tooltip_gap, row.y()};
+    if (!item.submenu.empty())
+    {
+        at = {0, height() + style_.tooltip_gap}; // the submenu opens beside the row, so the tip waits below the menu
+    }
+    tip_view_.Show(item.tooltip, layout, {0, 0, tip_w, tip_h});
+    tip_popup_ = OpenPopup(tip_view_, at, [](gfx::PointI) {}, false);
+    if (tip_popup_ == nullptr)
+    {
+        tip_view_.Hide();
+    }
+}
+
 inline void Menu::SetHover(int row)
 {
     if (row == hover_)
@@ -431,6 +522,8 @@ inline void Menu::SetHover(int row)
     }
     hover_ = row;
     Repaint();
+    ForgetTip(); // the tip of the row the pointer left
+    AskForTip();
     child_.reset(); // the submenu of the row the pointer left
     if (row >= 0)
     {

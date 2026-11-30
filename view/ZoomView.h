@@ -381,6 +381,17 @@ class ZoomView final : public View, private Host
         }
     }
 
+    /** The window's call after a wait; dropped in no window.
+        @param milliseconds  the least time to wait, in milliseconds
+        @param call          what to run, once */
+    void CallAfter(int milliseconds, std::function<void()> call) override
+    {
+        if (Host *h = host())
+        {
+            h->CallAfter(milliseconds, std::move(call));
+        }
+    }
+
     /** The window's file dialog, asked through the host this view lives in.
         @param request  what the dialog asks for
         @param picked   run once with the path chosen, or an empty string when cancelled */

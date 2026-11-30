@@ -246,6 +246,17 @@ class Host
         call(); // a host with no loop of its own (a test) runs it at once
     }
 
+    /** `call` on the window's thread, no sooner than `milliseconds` from now and after the event being handled, as
+        CallSoon's is: a menu's tip shown once the pointer has rested on an item. Not run once the window has gone. A
+        host with no timer of its own (the default, and a test's) never runs it: what waits on one waits for ever.
+        @param milliseconds  the least time to wait, in milliseconds
+        @param call          what to run, once */
+    virtual void CallAfter(int milliseconds, std::function<void()> call)
+    {
+        (void)milliseconds;
+        (void)call;
+    }
+
     /** The platform's own file dialog for `request`; `picked` runs once on the window's thread with the path chosen,
         or an empty one when the person cancels or the host has no dialog.
         @param request  what the dialog asks for
@@ -536,6 +547,21 @@ class View
             enabled_ = enabled;
             Repaint();
         }
+    }
+
+    /** Make the view a focus scope, or not: a card or sheet whose controls Tab and Shift+Tab move the keyboard
+        between (MouseRouter::Key), in the order of TabOrder, wrapping at either end. Tab does nothing in a window with
+        no focus scope, which is how it was before there were any. A scope within a scope is the inner one's own.
+        @param is_scope  true for a focus scope */
+    void SetFocusScope(bool is_scope) noexcept
+    {
+        is_focus_scope_ = is_scope;
+    }
+
+    /** @return  true when the view is a focus scope (SetFocusScope) */
+    bool is_focus_scope() const noexcept
+    {
+        return is_focus_scope_;
     }
 
     /** Whether the view and every parent above it is enabled.
@@ -859,6 +885,34 @@ class View
         return false;
     }
 
+    /** Whether Tab and Shift+Tab can bring the keyboard to the view, within the focus scope it is in
+        (SetFocusScope): a text field or a button that is shown and enabled. Pressing it with the pointer is a
+        separate matter (WantsKeyboardFocus), which a view that is a tab stop need not take.
+        @return  true when the view takes part in the Tab order; false by default */
+    virtual bool IsTabStop() const
+    {
+        return false;
+    }
+
+    /** The views of a focus scope (SetFocusScope) in the order Tab visits them, where the scope states an order of
+        its own; those that are not tab stops, shown and enabled are skipped as in any order. Empty (the default) is
+        the order of the views in the scope, depth first, each in the order it was added.
+        @return  the views, in the order Tab visits them; empty for the order of the tree */
+    virtual std::vector<View *> TabOrder()
+    {
+        return {};
+    }
+
+    /** A key that the view with the keyboard did not use, offered to the focus scope (SetFocusScope) it is in, other
+        than Tab: a card answers Return and Escape for the control that has the keyboard.
+        @param key  the key and its modifiers
+        @return     true when the scope used the key */
+    virtual bool ScopeKeyPressed(const KeyEvent &key)
+    {
+        (void)key;
+        return false;
+    }
+
     /** Whether files dragged over the view, by their paths, are ones it would take.
         @param paths  the paths of the files dragged, as the platform names them
         @return       true when the view would take them */
@@ -910,6 +964,7 @@ class View
     Host               *host_{nullptr};             ///< a root's host; not owned
     bool                visible_{true};             ///< false after SetVisible(false)
     bool                enabled_{true};             ///< false after SetEnabled(false)
+    bool                is_focus_scope_{false};     ///< SetFocusScope's flag
     bool                opaque_{false};             ///< SetOpaque's flag
     std::uint8_t        transparency_{0};           ///< 255 less the opacity in 256 steps
     bool                intercepts_self_{true};     ///< whether the view itself takes the mouse
@@ -1062,6 +1117,81 @@ inline View *KeyboardTaker(View *view)
         }
     }
     return nullptr;
+}
+
+/** The focus scope (View::SetFocusScope) `view` is in, itself included: the nearest of it and its parents that is one.
+    @param view  the view with the keyboard; may be null
+    @return      the scope; null when none of them is one */
+inline View *FocusScopeOf(View *view)
+{
+    for (View *v = view; v != nullptr; v = v->parent())
+    {
+        if (v->is_focus_scope())
+        {
+            return v;
+        }
+    }
+    return nullptr;
+}
+
+/** The focus scope in front of the rest, for Tab with no view holding the keyboard: the last visible one in the tree's
+    depth-first order, which is the one painted over the others.
+    @param view  the root of the tree searched
+    @return      the scope; null when no visible view is one */
+inline View *TopFocusScope(View &view)
+{
+    if (!view.visible())
+    {
+        return nullptr;
+    }
+    const auto &children = view.children();
+    for (auto it = children.rbegin(); it != children.rend(); ++it)
+    {
+        if (View *found = TopFocusScope(**it))
+        {
+            return found;
+        }
+    }
+    return view.is_focus_scope() ? &view : nullptr;
+}
+
+/** Whether Tab may stop at `view`: it is a tab stop, shown with every parent shown, and enabled.
+    @param view  the view
+    @return      true when Tab may bring the keyboard to it */
+inline bool IsLiveTabStop(const View &view)
+{
+    if (!view.IsTabStop() || !view.IsEnabled())
+    {
+        return false;
+    }
+    for (const View *v = &view; v != nullptr; v = v->parent())
+    {
+        if (!v->visible())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** The tab stops under `view` in the tree's order, depth first, a hidden view and what is under it left out, and a
+    focus scope of its own under it (a card in a card) left out too, as it has its Tab of its own.
+    @param view   the root of the part of the tree searched; its own place is not asked about
+    @param stops  appended to, in the order Tab visits them */
+inline void CollectTabStops(View &view, std::vector<View *> &stops)
+{
+    for (View *child : view.children())
+    {
+        if (!child->visible() || child->is_focus_scope())
+        {
+            continue;
+        }
+        if (IsLiveTabStop(*child))
+        {
+            stops.push_back(child);
+        }
+        CollectTabStops(*child, stops);
+    }
 }
 
 /** The view under `point` (the root's coordinates) that would take `paths`: the deepest one interested, or null.
@@ -1296,7 +1426,63 @@ class MouseRouter
         @return     true when the view with the keyboard used it */
     bool Key(const KeyEvent &key)
     {
-        return focused_ != nullptr && focused_->KeyPressed(key);
+        if (focused_ != nullptr && focused_->KeyPressed(key))
+        {
+            return true;
+        }
+        View *scope = FocusScopeOf(focused_);
+        if (key.key != Key::kTab)
+        {
+            return scope != nullptr && scope->ScopeKeyPressed(key);
+        }
+        if (key.modifiers.command || key.modifiers.alt || key.modifiers.control)
+        {
+            return false; // Ctrl+Tab and Alt+Tab are the window's and the system's
+        }
+        return MoveFocus(scope != nullptr ? scope : TopFocusScope(root_), !key.modifiers.shift);
+    }
+
+    /** The keyboard moved to the next tab stop of `scope` (View::IsTabStop), or the previous: the one after the view
+        with the keyboard in the order of View::TabOrder, wrapping at the end; with none of the scope's tab stops
+        holding it, the first, or going back the last. Tab stops that are hidden or disabled are skipped.
+        @param scope    the focus scope; null for none, which moves nothing
+        @param forward  true for Tab, false for Shift+Tab
+        @return         true when the scope has a tab stop, so the key is Tab's and the window's host does not have it
+     */
+    bool MoveFocus(View *scope, bool forward)
+    {
+        if (scope == nullptr)
+        {
+            return false;
+        }
+        std::vector<View *> stops;
+        if (std::vector<View *> stated = scope->TabOrder(); !stated.empty())
+        {
+            for (View *view : stated)
+            {
+                if (IsLiveTabStop(*view))
+                {
+                    stops.push_back(view);
+                }
+            }
+        }
+        else
+        {
+            CollectTabStops(*scope, stops);
+        }
+        if (stops.empty())
+        {
+            return false;
+        }
+        const auto  here = std::find(stops.begin(), stops.end(), focused_);
+        std::size_t next = forward ? 0 : stops.size() - 1;
+        if (here != stops.end())
+        {
+            const std::size_t index = static_cast<std::size_t>(here - stops.begin());
+            next                    = forward ? (index + 1) % stops.size() : (index + stops.size() - 1) % stops.size();
+        }
+        Focus(stops[next]);
+        return true;
     }
 
     /** `view` takes the keyboard, or no view does (null): the one that had it is told it lost it, the new one that it

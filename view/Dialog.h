@@ -75,6 +75,7 @@ class Dialog final : public View
             field_.on_cancel               = [this] { Reply(false); };
             AddChild(field_);
         }
+        SetFocusScope(true); // Tab and Shift+Tab go round the field and the buttons, and no further
         no_.SetVisible(!no_.text().empty());
         AddChild(no_);
         AddChild(yes_);
@@ -152,11 +153,16 @@ class Dialog final : public View
         return !asks_text_; // a question with no text keeps the keyboard itself, for Return and Escape
     }
 
-    /** Return answers with the text, Escape with nothing; no other key passes the dialog.
+    /** Return answers with the text, Escape with nothing; Tab is the focus scope's, which moves the keyboard between
+        the field and the buttons; no other key passes the dialog.
         @param key  the key pressed
-        @return     always true: the dialog is modal */
+        @return     true for every key but Tab: the dialog is modal */
     bool KeyPressed(const KeyEvent &key) override
     {
+        if (key.key == Key::kTab)
+        {
+            return false;
+        }
         if (key.key == Key::kReturn)
         {
             Reply(true);
@@ -168,6 +174,25 @@ class Dialog final : public View
             return true;
         }
         return true; // modal: no key passes it
+    }
+
+    /** Return and Escape with the keyboard on a control of the card that did not use them - the field or a button
+        that Tab brought it to - answer as they do with it on the card.
+        @param key  the key pressed
+        @return     true for Return and Escape */
+    bool ScopeKeyPressed(const KeyEvent &key) override
+    {
+        if (key.key == Key::kReturn)
+        {
+            Reply(true);
+            return true;
+        }
+        if (key.key == Key::kEscape)
+        {
+            Reply(false);
+            return true;
+        }
+        return false;
     }
 
     /** @return  the line of text as typed, or an empty string for a question with no text */

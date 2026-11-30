@@ -249,6 +249,12 @@ class TextField final : public View
         return keeps_keyboard_focus;
     }
 
+    /** @return  true: Tab stops at a text field, which marks the keyboard's place with its outline and caret */
+    bool IsTabStop() const override
+    {
+        return true;
+    }
+
     void FocusGained() override
     {
         focused_   = true;

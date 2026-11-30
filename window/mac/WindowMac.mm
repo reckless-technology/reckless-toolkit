@@ -483,6 +483,19 @@ class MacSurface : public view::Host
         });
     }
 
+    void CallAfter(int milliseconds, std::function<void()> call) override
+    {
+        auto                      shared = std::make_shared<std::function<void()>>(std::move(call));
+        const std::weak_ptr<char> alive  = lifetime_;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(milliseconds) * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+                         if (!alive.expired())
+                         {
+                             (*shared)();
+                         }
+                       });
+    }
+
     /** The cursor over the surface, set now and kept for the NSView's cursor rects.
         @param cursor  the cursor the view under the pointer asked for */
     void SetCursor(view::Cursor cursor) override

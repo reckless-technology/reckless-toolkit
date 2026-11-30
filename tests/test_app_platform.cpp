@@ -39,6 +39,7 @@
 #endif
 
 #if defined(__linux__)
+#include "linux/KeySymShortcut.h"
 #include <dlfcn.h>
 #include <unistd.h>
 // Xlib last: its macros (None, Bool, Status, True) would reach into the headers above.
@@ -823,5 +824,26 @@ TEST(AppPlatform, TheScreensAreRandrsMonitorsThePrimaryFirstEachHeldToWhatTheWin
 #else
     XCloseDisplay(display);
 #endif
+}
+#endif
+
+#if defined(__linux__)
+// The numeric keypad's plus and minus type '+' and '-' as the main keys' do, so a shortcut on either is matched from
+// both; the keypad's Enter is Return. A key symbol that is no key of the table, and no printable character, names none.
+TEST(AppLinuxKeys, KeypadPlusAndMinusAreTheirCharacters)
+{
+    const reckless::app::Shortcut plus = reckless::app::ShortcutOfKeySym(XK_KP_Add, 0);
+    EXPECT_EQ(plus.key, reckless::app::ShortcutKey::kCharacter);
+    EXPECT_EQ(plus.character, U'+');
+    const reckless::app::Shortcut minus = reckless::app::ShortcutOfKeySym(XK_KP_Subtract, ControlMask);
+    EXPECT_EQ(minus.key, reckless::app::ShortcutKey::kCharacter);
+    EXPECT_EQ(minus.character, U'-');
+    EXPECT_TRUE(minus.primary);
+    EXPECT_TRUE(reckless::app::Shortcut::Primary('-').Matches(minus));
+    const reckless::app::Shortcut main_plus = reckless::app::ShortcutOfKeySym(XK_plus, 0);
+    EXPECT_EQ(main_plus.key, plus.key) << "the keypad's plus and the main key's are the same shortcut";
+    EXPECT_EQ(main_plus.character, plus.character);
+    EXPECT_EQ(reckless::app::ShortcutOfKeySym(XK_KP_Enter, 0).key, reckless::app::ShortcutKey::kReturn);
+    EXPECT_EQ(reckless::app::ShortcutOfKeySym(XK_Shift_L, 0).key, reckless::app::ShortcutKey::kNone);
 }
 #endif
