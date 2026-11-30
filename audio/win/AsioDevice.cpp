@@ -493,6 +493,7 @@ class AsioSystem final : public AudioSystem
         {
             return true;
         }
+        is_hook_due_.store(true, std::memory_order_relaxed); // published by running_'s release below
         running_.store(true, std::memory_order_release);
         if (ASIOStart() != ASE_OK)
         {
@@ -550,6 +551,30 @@ class AsioSystem final : public AudioSystem
         return windows_realtime::JoinProAudio(membership);
     }
 
+    /** A consumer's thread at the stream thread's standing, or above it: the Pro Audio class at its high priority
+        (audio/win/MmcssThread.h), refused with the scheduler's reason where it will not give it. The driver's own
+       thread is the driver's business, so on ASIO "above" is above the threads joined at the stream's level, which is
+       what the result says.
+        @param level       the level asked for
+        @param membership  receives what reverts the thread
+        @return            what was achieved, or why not */
+    RealtimeThreadResult JoinAudioThreadAt(RealtimeThreadLevel       level,
+                                           RealtimeThreadMembership &membership) const override
+    {
+        if (!open_)
+        {
+            RealtimeThreadResult result;
+            result.refused = "no stream is open, so there is no callback thread whose standing to give";
+            return result;
+        }
+        RealtimeThreadResult result = windows_realtime::JoinProAudio(membership, level);
+        if (result.is_joined && level == RealtimeThreadLevel::kAboveStreamThread)
+        {
+            result.achieved += " (the threads joined at the stream's level; the driver's own thread is the driver's)";
+        }
+        return result;
+    }
+
     std::string LastError() const override
     {
         const std::lock_guard lock(error_mutex_);
@@ -570,6 +595,11 @@ class AsioSystem final : public AudioSystem
             running_.load(std::memory_order_acquire) ? callback_.load(std::memory_order_acquire) : nullptr;
         if (run != nullptr)
         {
+            // The driver's thread is first seen here, so the hook shares this first cycle's deadline.
+            if (is_hook_due_.exchange(false, std::memory_order_acq_rel))
+            {
+                run->StreamThreadStarted();
+            }
             for (std::size_t c = 0; c < in_types_.size(); ++c)
             {
                 FromDriver(buffers_[c].buffers[half], inputs_[c], block_, in_types_[c]);
@@ -876,6 +906,7 @@ class AsioSystem final : public AudioSystem
     bool                         open_{false};         ///< true from a successful Open until Close
     std::atomic<AudioCallback *> callback_{nullptr};   ///< what runs the stream; null while closed
     std::atomic<bool>            running_{false};      ///< true from Start until Stop; false plays silence
+    std::atomic<bool>            is_hook_due_{false};  ///< from a Start until its first cycle runs the thread hook
     std::atomic<int>             in_flight_{0};        ///< buffer switches under way
     std::atomic<bool>            pending_xrun_{false}; ///< an xrun to tell the next callback of
     std::atomic<bool>            failed_{false};       ///< true once the stream's failure has been told

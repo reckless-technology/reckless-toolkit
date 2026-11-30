@@ -382,6 +382,7 @@ class JackSystem final : public AudioSystem
         {
             return true;
         }
+        is_hook_due_.store(true, std::memory_order_relaxed); // published by running_'s release below
         running_.store(true, std::memory_order_release);
         if (jack_activate(client_) != 0)
         {
@@ -472,25 +473,77 @@ class JackSystem final : public AudioSystem
         @return            what was achieved, or why not */
     RealtimeThreadResult JoinAudioThread(RealtimeThreadMembership &membership) const override
     {
+        return Join(RealtimeThreadLevel::kStreamThread, membership);
+    }
+
+    /** A consumer's thread at the server's client priority, or one priority above it where the server allows a client
+        that high (`jack_client_max_real_time_priority`, which keeps a client below the server's own thread) - refused
+        with the reason where it does not, or where libjack cannot say.
+        @param level       the level asked for
+        @param membership  receives what puts the thread's own policy back
+        @return            what was achieved, or why not */
+    RealtimeThreadResult JoinAudioThreadAt(RealtimeThreadLevel       level,
+                                           RealtimeThreadMembership &membership) const override
+    {
+        return Join(level, membership);
+    }
+
+    std::string LastError() const override
+    {
+        const std::lock_guard lock(error_mutex_);
+        return last_error_;
+    }
+
+  private:
+    /** The join at either level (JoinAudioThread, JoinAudioThreadAt): libjack's real-time scheduling at the client
+        priority, or at one above it within the server's highest client priority, else the round-robin route at the
+        same priority, with the fallback said.
+        @param level       the level asked for
+        @param membership  receives what puts the thread's own policy back
+        @return            what was achieved, or why not */
+    RealtimeThreadResult Join(RealtimeThreadLevel level, RealtimeThreadMembership &membership) const
+    {
         RealtimeThreadResult result;
         if (!open_ || client_ == nullptr)
         {
             result.refused = "no stream is open, so there is no callback thread whose standing to give";
             return result;
         }
+        const bool  is_above = level == RealtimeThreadLevel::kAboveStreamThread;
         std::string fallback_reason;
         if (reckless_jack_has_real_time_calls() == 0)
         {
+            if (is_above)
+            {
+                result.refused = "libjack lacks jack_acquire_real_time_scheduling or jack_client_real_time_priority, "
+                                 "so the JACK client's priority, which a level above would be counted from, is unknown";
+                return result;
+            }
             fallback_reason = "libjack lacks jack_acquire_real_time_scheduling or jack_client_real_time_priority";
+            result          = linux_realtime::JoinRoundRobin(membership);
         }
         else
         {
-            const int priority = jack_client_real_time_priority(client_);
-            if (priority <= 0)
+            const int client_priority = jack_client_real_time_priority(client_);
+            if (client_priority <= 0)
             {
                 result.refused = "the JACK server is not running with realtime scheduling, so its callback has none "
                                  "either";
                 return result;
+            }
+            int priority = client_priority;
+            if (is_above)
+            {
+                priority                 = client_priority + linux_realtime::kAboveStreamThreadStep;
+                const int highest_client = jack_client_max_real_time_priority(client_);
+                if (highest_client < priority)
+                {
+                    result.refused = "the JACK server's highest client priority is " +
+                                     (highest_client < 0 ? std::string("unknown") : std::to_string(highest_client)) +
+                                     ", and its clients run at " + std::to_string(client_priority) +
+                                     ", so there is no level above them below the server's own thread";
+                    return result;
+                }
             }
             int         policy = SCHED_OTHER;
             sched_param before{};
@@ -502,12 +555,27 @@ class JackSystem final : public AudioSystem
                     pthread_setschedparam(pthread_self(), policy, &restored);
                 });
                 result.is_joined = true;
-                result.achieved  = "JACK realtime scheduling at priority " + std::to_string(priority);
+                result.achieved  = "JACK realtime scheduling at priority " + std::to_string(priority) +
+                                   (is_above ? ", above the JACK clients' " + std::to_string(client_priority) : "");
                 return result;
             }
             fallback_reason = "jack_acquire_real_time_scheduling refused priority " + std::to_string(priority);
+            if (!is_above)
+            {
+                result = linux_realtime::JoinRoundRobin(membership); // the stream thread's own route, as it always was
+            }
+            else if (std::string error; linux_realtime::RaiseToRoundRobin(priority, membership, error))
+            {
+                // Above the clients wherever they are, which the ALSA route's fixed 71 need not be.
+                result.is_joined = true;
+                result.achieved  = "round-robin realtime priority " + std::to_string(priority) + ", above the JACK " +
+                                   "clients' " + std::to_string(client_priority);
+            }
+            else
+            {
+                result.refused = "realtime priority refused: " + error;
+            }
         }
-        result = linux_realtime::JoinRoundRobin(membership);
         if (result.is_joined)
         {
             result.achieved += " (the ALSA route: " + fallback_reason + ")";
@@ -519,13 +587,6 @@ class JackSystem final : public AudioSystem
         return result;
     }
 
-    std::string LastError() const override
-    {
-        const std::lock_guard lock(error_mutex_);
-        return last_error_;
-    }
-
-  private:
     /** JACK's process callback, on the server's real-time thread: each input port's buffer copied into the channels
         laid end to end, the callback run, each output channel copied to its port - silence while the stream is
         stopped, or for a cycle past kMaxFrames. Counted in and out, so Stop can wait for none to be under way. Never
@@ -545,6 +606,11 @@ class JackSystem final : public AudioSystem
         const bool         fits = frames <= static_cast<jack_nframes_t>(kMaxFrames);
         if (run != nullptr && fits)
         {
+            // The server's thread is first seen here, so the hook shares this first cycle's deadline.
+            if (system.is_hook_due_.exchange(false, std::memory_order_acq_rel))
+            {
+                run->StreamThreadStarted();
+            }
             for (std::size_t c = 0; c < system.in_ports_.size(); ++c)
             {
                 float *channel     = system.input_storage_.data() + c * n;
@@ -698,6 +764,7 @@ class JackSystem final : public AudioSystem
     bool                         active_{false};       ///< true from Start until Stop: the client active
     std::atomic<AudioCallback *> callback_{nullptr};   ///< what runs the stream; null while closed
     std::atomic<bool>            running_{false};      ///< true from Start until Stop; false plays silence
+    std::atomic<bool>            is_hook_due_{false};  ///< from a Start until its first cycle runs the thread hook
     std::atomic<int>             in_flight_{0};        ///< process callbacks under way
     std::atomic<bool>            pending_xrun_{false}; ///< an xrun to tell the next callback of
     std::atomic<bool>            failed_{false};       ///< true once the stream's failure has been told

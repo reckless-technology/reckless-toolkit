@@ -484,6 +484,23 @@ class WasapiSystem final : public AudioSystem
         return windows_realtime::JoinProAudio(membership);
     }
 
+    /** A consumer's thread at the stream thread's standing, or above it: the Pro Audio class at its high priority
+        (audio/win/MmcssThread.h), refused with the scheduler's reason where it will not give it.
+        @param level       the level asked for
+        @param membership  receives what reverts the thread
+        @return            what was achieved, or why not */
+    RealtimeThreadResult JoinAudioThreadAt(RealtimeThreadLevel       level,
+                                           RealtimeThreadMembership &membership) const override
+    {
+        if (!open_)
+        {
+            RealtimeThreadResult result;
+            result.refused = "no stream is open, so there is no callback thread whose standing to give";
+            return result;
+        }
+        return windows_realtime::JoinProAudio(membership, level);
+    }
+
     std::string LastError() const override
     {
         const std::lock_guard lock(error_mutex_);
@@ -1109,8 +1126,9 @@ class WasapiSystem final : public AudioSystem
     // ---- The stream's thread
     // -----------------------------------------------------------------------------------------
 
-    /** The stream's thread: COM and the scheduler's Pro Audio class, the render buffer primed with silence, both sides
-        started - the answer handed back to Start - then the wait on the endpoints' events until Stop or a failure.
+    /** The stream's thread: COM and the scheduler's Pro Audio class, the callback told the thread has started
+        (AudioCallback::StreamThreadStarted), the render buffer primed with silence, both sides started - the answer
+       handed back to Start - then the wait on the endpoints' events until Stop or a failure.
         @param started  where Start waits for the start's answer: empty, or why the stream did not start */
     void Run(std::promise<std::string> &started)
     {
@@ -1120,6 +1138,11 @@ class WasapiSystem final : public AudioSystem
         if (scheduler == nullptr)
         {
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        }
+        // Before the endpoints start, so in no block's deadline (AudioCallback::StreamThreadStarted).
+        if (AudioCallback *callback = callback_.load(std::memory_order_acquire); callback != nullptr)
+        {
+            callback->StreamThreadStarted();
         }
         ring_.Clear();
         last_play_    = 0;

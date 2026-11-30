@@ -21,11 +21,28 @@ namespace reckless::audio::linux_realtime
 /// The round-robin real-time priority the ALSA stream's thread asks for, RtAudio's, held to what the system allows.
 inline constexpr int kStreamThreadPriority = 70;
 
+/** The step RealtimeThreadLevel::kAboveStreamThread is above the stream's level: one priority, the least that puts a
+    thread ahead of the stream thread and its workers, so that as little as can be is put ahead of what the system
+    runs above them - a sound server's own thread (PipeWire's at 88 by default; a JACK server's above its clients),
+    the kernel's at 99. */
+inline constexpr int kAboveStreamThreadStep = 1;
+
 /** The priority a stream thread asks for: kStreamThreadPriority, or the system's highest where that is lower.
     @return  the priority */
 inline int StreamThreadPriority()
 {
     return std::min(kStreamThreadPriority, sched_get_priority_max(SCHED_RR));
+}
+
+/** The priority a level asks for: StreamThreadPriority() at the stream's level, kAboveStreamThreadStep above it at the
+    level above - 70 and 71 on Linux, whose round-robin priorities run to 99.
+    @param level  the level
+    @return       the priority, which may be past the system's highest (JoinRoundRobin refuses that) */
+inline int PriorityFor(reckless::audio::RealtimeThreadLevel level)
+{
+    return level == reckless::audio::RealtimeThreadLevel::kAboveStreamThread
+               ? StreamThreadPriority() + kAboveStreamThreadStep
+               : StreamThreadPriority();
 }
 
 /** The calling thread's round-robin real-time priority raised to `priority`, with what undoes it. Nothing happens when
@@ -63,18 +80,33 @@ inline bool RaiseToRoundRobin(int priority, reckless::audio::RealtimeThreadMembe
 }
 
 /** The calling thread given the policy and priority the ALSA back end gives its own stream thread, SCHED_RR at
-    StreamThreadPriority(), as a result: refusal is "realtime priority refused: <why>".
+    StreamThreadPriority(), or at the level above it (PriorityFor), as a result: refusal is "realtime priority refused:
+    <why>".
     @param membership  receives the undo when the thread was raised
+    @param level       the level asked for; the stream thread's own by default
     @return            what was achieved or refused */
-inline reckless::audio::RealtimeThreadResult JoinRoundRobin(reckless::audio::RealtimeThreadMembership &membership)
+inline reckless::audio::RealtimeThreadResult JoinRoundRobin(
+    reckless::audio::RealtimeThreadMembership &membership,
+    reckless::audio::RealtimeThreadLevel       level = reckless::audio::RealtimeThreadLevel::kStreamThread)
 {
     reckless::audio::RealtimeThreadResult result;
-    const int                             priority = StreamThreadPriority();
-    std::string                           error;
+    const int                             priority = PriorityFor(level);
+    if (priority > sched_get_priority_max(SCHED_RR))
+    {
+        result.refused = "realtime priority refused: the system's highest round-robin priority is " +
+                         std::to_string(sched_get_priority_max(SCHED_RR)) + ", the stream thread's own, so there " +
+                         "is none above it";
+        return result;
+    }
+    std::string error;
     if (RaiseToRoundRobin(priority, membership, error))
     {
         result.is_joined = true;
         result.achieved  = "round-robin realtime priority " + std::to_string(priority);
+        if (level == reckless::audio::RealtimeThreadLevel::kAboveStreamThread)
+        {
+            result.achieved += ", above the stream thread's " + std::to_string(StreamThreadPriority());
+        }
     }
     else
     {

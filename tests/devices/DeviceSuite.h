@@ -898,6 +898,13 @@ class CountingAudioSystem final : public AudioSystem, private AudioCallback
         callback_->StreamFailed();
     }
 
+    /** The engine's thread hook relayed, outside the count: what it allocates is the thread's setting up, before any
+        block, which is what the hook is for. */
+    void StreamThreadStarted() noexcept override
+    {
+        callback_->StreamThreadStarted();
+    }
+
     std::unique_ptr<AudioSystem> inner_;             ///< the real system
     AudioCallback               *callback_{nullptr}; ///< the engine's callback, which the relay runs
     std::atomic<std::int64_t>    callbacks_{0};      ///< the engine's callbacks so far

@@ -517,12 +517,24 @@ add_library(reckless_common_audio INTERFACE)
 target_include_directories(reckless_common_audio INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/audio")
 target_link_libraries(reckless_common_audio INTERFACE reckless_common_core)
 
+# The standing a real stream's callback thread has on this platform, for a thread an app paces with no device behind
+# it - a simulated or offline device run against the clock (RealtimeThread.h, JoinPacedAudioThread; the PacedStream
+# constructor of RealtimeThreadScope.h): Linux's round-robin scheduling, Windows' multimedia scheduler, macOS's
+# time-constraint policy, from the headers the back ends' own joins use. Needs nothing of the device layer, so it is
+# built whether or not that is.
+add_library(reckless_audio_realtime STATIC audio/RealtimeStanding.cpp)
+target_link_libraries(reckless_audio_realtime PUBLIC reckless_common_audio PRIVATE Threads::Threads reckless_warnings)
+if(WIN32)
+    target_link_libraries(reckless_audio_realtime PRIVATE avrt) # the multimedia scheduler
+endif()
+
 if(RECKLESS_BUILD_AUDIO)
     # DeviceBackends.cpp is the only place that knows which back ends this build carries, and the one a product calls
     # through: it assembles them by hand, since a self-registering back end in a translation unit nothing references
     # is stripped from this static library by the linker (audio/DeviceBackends.h says so at length).
     add_library(reckless_audio_devices STATIC audio/DeviceBackends.cpp)
-    target_link_libraries(reckless_audio_devices PUBLIC reckless_common_audio PRIVATE Threads::Threads reckless_warnings)
+    target_link_libraries(reckless_audio_devices PUBLIC reckless_common_audio reckless_audio_realtime
+                                                 PRIVATE Threads::Threads reckless_warnings)
     if(APPLE)
         # CoreAudio, the toolkit's own back end on the HAL (audio/mac/CoreAudioDevice.cpp), and MIDI on CoreMIDI
         # (audio/mac/CoreMidi.cpp).
@@ -744,8 +756,9 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
                                        tests/test_core_midi_formats.cpp tests/test_realtime_threads.cpp
                                        tests/test_stream_format.cpp tests/test_channel_names.cpp
                                        tests/test_midi_output.cpp)
-    target_link_libraries(reckless_audio_test PRIVATE reckless_common_audio reckless_toolkit_test_support
-                                                      reckless_warnings GTest::gtest_main)
+    target_link_libraries(reckless_audio_test PRIVATE reckless_common_audio reckless_audio_realtime
+                                                      reckless_toolkit_test_support reckless_warnings
+                                                      GTest::gtest_main)
     if(WIN32)
         target_link_libraries(reckless_audio_test PRIVATE avrt) # the multimedia scheduler, which the join test calls
     endif()
