@@ -9,6 +9,9 @@
 #   no_cache              the cache unset: nothing is written anywhere but the build tree
 #   retry_succeeds        the host answers 429 twice, then the file: fetched, the waits said
 #   retry_gives_up        the host answers 429 for ever: stopped after five waits, six tries
+# Script mode starts with the old policies, as a CMake older than the module expects reads them: the project's own.
+cmake_minimum_required(VERSION 3.22)
+
 include("${CMAKE_DIR}/RecklessDownload.cmake")
 
 set(good_text "the pinned archive")
