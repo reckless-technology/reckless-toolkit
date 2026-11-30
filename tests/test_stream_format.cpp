@@ -55,3 +55,13 @@ TEST(StreamFormat, AnOffLineStreamHasNoLatencyOnEitherSideAndTheTwoAddUpToTheSum
     EXPECT_EQ(format.reported_latency, format.input_latency_frames + format.output_latency_frames);
     system.Close();
 }
+
+TEST(DeviceTransport, OnlyTheUsbAudioClassDriverIsUsb)
+{
+    EXPECT_TRUE(reckless::audio::IsUsbAudioDriver("USB-Audio"));
+    EXPECT_FALSE(reckless::audio::IsUsbAudioDriver("snd_hda_intel"));
+    EXPECT_FALSE(reckless::audio::IsUsbAudioDriver("Loopback"));
+    EXPECT_FALSE(reckless::audio::IsUsbAudioDriver("")) << "a card with no driver name is not known to be USB";
+    EXPECT_FALSE(reckless::audio::IsUsbAudioDriver("usb-audio")) << "the kernel's spelling is exact";
+    EXPECT_FALSE(reckless::audio::DeviceInfo{}.is_usb) << "a device that does not say is not claimed to be USB";
+}
