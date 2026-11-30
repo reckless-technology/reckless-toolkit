@@ -272,18 +272,19 @@ std::vector<Listed> Enumerate()
         std::string name;
         int         card{-1};
         int         device{-1};
+        bool        is_usb{false}; ///< the card's driver is the USB audio class one
     };
 
     std::vector<Candidate> pcms;
     std::string            default_name;
     if (ControlOpens("default"))
     {
-        pcms.push_back({"default", kDefaultName, -1, -1});
+        pcms.push_back({"default", kDefaultName, -1, -1, false});
         default_name = kDefaultName;
     }
     if (Defines("ctl.pulse") && ControlOpens("pulse"))
     {
-        pcms.push_back({"pulse", "PulseAudio Sound Server", -1, -1});
+        pcms.push_back({"pulse", "PulseAudio Sound Server", -1, -1, false});
     }
     snd_ctl_card_info_t *card_info = nullptr;
     snd_pcm_info_t      *pcm_info  = nullptr;
@@ -324,7 +325,8 @@ std::vector<Listed> Enumerate()
                     default_name = name;
                 }
                 pcms.push_back({"hw:" + std::string(snd_ctl_card_info_get_id(card_info)) + "," + std::to_string(device),
-                                std::move(name), card, device});
+                                std::move(name), card, device,
+                                IsUsbAudioDriver(snd_ctl_card_info_get_driver(card_info))});
             }
         }
         snd_ctl_close(control);
@@ -375,6 +377,7 @@ std::vector<Listed> Enumerate()
         device.info.preferred_sample_rate = probed.preferred;
         device.info.input_channel_names   = probed.input_names;
         device.info.output_channel_names  = probed.output_names;
+        device.info.is_usb                = pcm.is_usb;
         listed.push_back(std::move(device));
     }
 

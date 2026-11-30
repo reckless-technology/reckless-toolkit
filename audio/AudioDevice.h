@@ -58,6 +58,11 @@ struct DeviceInfo
     std::vector<std::string> input_channel_names;
     std::vector<std::string> output_channel_names; ///< the same for the output channels (`input_channel_names`)
 
+    /** True when the device sits on the USB bus and the back end can tell: ALSA reads its card's driver. False for any
+        other device and for every back end that does not say (so false means "not known to be USB"). Appended after
+        the older fields so a positional initializer of those still means what it did. */
+    bool is_usb{false};
+
     /** The name of one input channel.
         @param channel  the channel, counted from 0
         @return         its name, empty where the back end has none or the channel is not there; a view into this */
@@ -137,6 +142,15 @@ struct DeviceInfo
                    : std::string_view();
     }
 };
+
+/** Whether an ALSA card's driver name says the card is on the USB bus: the kernel's USB audio class driver reports
+    "USB-Audio" (`snd_ctl_card_info_get_driver`). Held here, apart from ALSA, so every platform's suite checks it.
+    @param driver  the card's driver name
+    @return        true for the USB audio class driver */
+inline bool IsUsbAudioDriver(std::string_view driver) noexcept
+{
+    return driver == "USB-Audio";
+}
 
 /** The stream to open: the input device (empty for none) and the output device, the run of each one's channels to
     open - from `first_*`, `*_count` of them, a callback seeing them as its channels 0 on - the rate, the block (the
