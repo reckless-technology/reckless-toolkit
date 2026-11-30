@@ -129,6 +129,7 @@ view::Key NamedKeyOfKeySym(KeySym symbol) noexcept
     case XK_KP_Enter:
         return view::Key::kReturn;
     case XK_Tab:
+    case XK_ISO_Left_Tab: // Shift+Tab, which the server names as a key of its own
         return view::Key::kTab;
     case XK_BackSpace:
         return view::Key::kBackspace;
@@ -427,6 +428,16 @@ class LinuxConnection
         calls_.push_back(std::move(call));
     }
 
+    /** A call deferred to the first tick at least `milliseconds` from now, on the loop's thread; dropped if the
+        connection goes first.
+        @param milliseconds  the least time to wait
+        @param call          what to run */
+    void CallAfter(int milliseconds, std::function<void()> call)
+    {
+        timed_calls_.push_back(
+            {std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds), std::move(call)});
+    }
+
     /** The X cursor for a view's cursor, made the first time it is asked for and freed with the connection.
         @param cursor  the view's cursor
         @return        the cursor, owned by the connection */
@@ -514,11 +525,20 @@ class LinuxConnection
     std::vector<LinuxPopup *>          popups_;       ///< the open popups, oldest first
     ::Window                           grab_window_{0}; ///< the window holding the pointer grab; 0 for none
     std::deque<std::function<void()>>  calls_;          ///< the calls deferred to the next tick
-    std::map<unsigned, ::Cursor>       cursors_;        ///< the cursors made, by shape
-    std::map<VisualID, Colormap>       colormaps_;      ///< the popups' (ColormapFor)
-    pid_t                              dialog_pid_{-1}; ///< the file dialog's process; -1 for none open
-    int                                dialog_fd_{-1};  ///< the read end of the dialog's output; -1 for none
-    std::string                        dialog_output_;  ///< what the dialog has written so far
+
+    /** A call that waits for a time (CallAfter). */
+    struct TimedCall
+    {
+        std::chrono::steady_clock::time_point due;  ///< the time it may run
+        std::function<void()>                 call; ///< what to run
+    };
+
+    std::vector<TimedCall>       timed_calls_;    ///< the calls CallAfter deferred, in the order asked
+    std::map<unsigned, ::Cursor> cursors_;        ///< the cursors made, by shape
+    std::map<VisualID, Colormap> colormaps_;      ///< the popups' (ColormapFor)
+    pid_t                        dialog_pid_{-1}; ///< the file dialog's process; -1 for none open
+    int                          dialog_fd_{-1};  ///< the read end of the dialog's output; -1 for none
+    std::string                  dialog_output_;  ///< what the dialog has written so far
     std::function<void(const std::vector<std::string> &)> dialog_picked_; ///< given the paths when the dialog closes
     bool dialog_is_list_{false}; ///< the dialog was asked for several files: its output is a path to a line
     /** The CLIPBOARD selection's owner on this connection, made by the first copy the loop does not keep; null until
@@ -614,6 +634,14 @@ class LinuxSurface : public view::Host
         if (!released_)
         {
             connection_.CallSoon(std::move(call));
+        }
+    }
+
+    void CallAfter(int milliseconds, std::function<void()> call) override
+    {
+        if (!released_)
+        {
+            connection_.CallAfter(milliseconds, std::move(call));
         }
     }
 
@@ -1901,6 +1929,28 @@ void LinuxConnection::Tick()
     for (auto &call : due)
     {
         call();
+    }
+    // The calls whose time has come, in the order they were asked.
+    if (!timed_calls_.empty())
+    {
+        const auto                         now = std::chrono::steady_clock::now();
+        std::vector<std::function<void()>> ready;
+        for (auto it = timed_calls_.begin(); it != timed_calls_.end();)
+        {
+            if (it->due <= now)
+            {
+                ready.push_back(std::move(it->call));
+                it = timed_calls_.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+        for (auto &call : ready)
+        {
+            call();
+        }
     }
     PollDialog();
     Pump();

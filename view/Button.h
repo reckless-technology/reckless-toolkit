@@ -132,11 +132,68 @@ class Button final : public View
         return look_.held;
     }
 
-    /** Draws the plate through the painter with the current look.
+    /** Draws the plate through the painter with the current look, and over it the focus mark while the button has the
+        keyboard (Tab brought it): a ring just inside the plate's edge, in a light colour that shows on a dark plate
+        and on a light one, as every control Tab stops at is marked.
         @param c  the canvas, in the button's local coordinates */
     void Paint(gfx::Canvas &c) override
     {
         painter_(c, LocalBounds(), text_, look_);
+        if (is_focused_)
+        {
+            c.SetColor(gfx::Color::FromRgb(255, 255, 255));
+            c.DrawRoundedRect(LocalBounds().ToFloat().Reduced(1.5f), 3.0f, 2.0f);
+            c.SetColor(gfx::Color::FromRgb(0, 0, 0));
+            c.DrawRoundedRect(LocalBounds().ToFloat().Reduced(3.5f), 2.0f, 1.0f);
+        }
+    }
+
+    /** @return  true while the button is shown, enabled and not dimmed: Tab stops at it */
+    bool IsTabStop() const override
+    {
+        return !look_.dimmed;
+    }
+
+    /** @return  true while Tab has brought the keyboard to the button */
+    bool is_focused() const noexcept
+    {
+        return is_focused_;
+    }
+
+    /** The keyboard came to the button: the focus mark shows. */
+    void FocusGained() override
+    {
+        is_focused_ = true;
+        Repaint();
+    }
+
+    /** The keyboard went elsewhere: the focus mark goes. */
+    void FocusLost() override
+    {
+        is_focused_ = false;
+        Repaint();
+    }
+
+    /** Space or Return, with the keyboard on the button, is a click: a toggle flips and the action runs.
+        @param key  the key pressed
+        @return     true for Space or Return, which the button used, unless it is dimmed */
+    bool KeyPressed(const KeyEvent &key) override
+    {
+        const bool is_space = key.key == Key::kCharacter && key.character == U' ';
+        if ((key.key != Key::kReturn && !is_space) || look_.dimmed)
+        {
+            return false;
+        }
+        if (toggle_)
+        {
+            SetOn(!look_.on);
+        }
+        if (clicked_)
+        {
+            const auto action = clicked_; // a copy: the action may destroy the button it belongs to
+            action();
+        }
+        return true;
     }
 
     /** The pointer is over the plate: lit a shade. */
@@ -237,6 +294,7 @@ class Button final : public View
     std::function<void()> clicked_;                  ///< the action, run on a release over the button
     bool                  toggle_;                   ///< a toggle: each click flips `look_.on`
     bool                  pressed_{false};           ///< a left press began here and has not been released
+    bool                  is_focused_{false};        ///< Tab brought the keyboard here
     bool                  secondary_pending_{false}; ///< a right press began here: its release is the second action
     Look                  look_;                     ///< what the painter is told
 

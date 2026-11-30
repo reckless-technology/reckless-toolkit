@@ -110,6 +110,21 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     if(PROJECT_IS_TOP_LEVEL)
         enable_testing()
     endif()
+    # reckless_fetch_content's shared download cache and its retries, in CMake's script mode with a local file:// URL
+    # for the host (tests/check_download_cache.cmake). The refusal of a file that is not the pin is a configure error, so
+    # that test passes on the error's own words.
+    foreach(download_case fetch_writes_cache cache_hit_no_fetch cache_wrong_hash cache_from_environment no_cache
+                          retry_succeeds retry_gives_up no_cache_left_after_wrong_hash)
+        add_test(NAME download_${download_case}
+                 COMMAND ${CMAKE_COMMAND} -DCASE=${download_case} -DCMAKE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake
+                         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/download-test/${download_case}
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_download_cache.cmake)
+    endforeach()
+    add_test(NAME download_upstream_wrong_hash
+             COMMAND ${CMAKE_COMMAND} -DCASE=upstream_wrong_hash -DCMAKE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/download-test/upstream_wrong_hash
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_download_cache.cmake)
+    set_tests_properties(download_upstream_wrong_hash PROPERTIES PASS_REGULAR_EXPRESSION "is not the pinned file")
     # GoogleTest for the gtest suites: gtest alone, nothing here mocks, and gmock is four more libraries to compile.
     if(NOT TARGET GTest::gtest)
         set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)

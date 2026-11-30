@@ -106,6 +106,7 @@ is the check `main` requires.
 | `RECKLESS_BUILD_INPUT` | ON on its own, OFF in a product | The controller layer's back ends - evdev, XInput and HID, IOKit's HID manager - and their suite; its headers and their suite are built either way ([docs/input/gamepads.md](docs/input/gamepads.md)). |
 | `RECKLESS_ASIO`, `RECKLESS_ASIO_SDK_DIR` | ON, empty | Windows: ASIO devices on Steinberg's ASIO SDK, fetched by version and hash, or the unzipped SDK the directory names. |
 | `RECKLESS_TOOLKIT_FETCH_ASIO_SDK` | OFF | Fetch the ASIO SDK on every platform, for a product's notices, compiling none of it. |
+| `RECKLESS_DOWNLOAD_CACHE` | empty | A folder, as a CMake variable or an environment variable, that build trees share their fetched archives through (`cmake/RecklessDownload.cmake`): an archive there at its pinned hash is used before any download, and one downloaded is copied there. Unset, every tree fetches for itself. A download that gets HTTP 429 or 5xx is tried again after a wait, as a failed connection is. |
 | `RECKLESS_DEMO_MODE` | OFF | The build's demo switch (`licence/DemoMode.h`), a compile definition on `reckless_demo_mode`. |
 
 ### Targets

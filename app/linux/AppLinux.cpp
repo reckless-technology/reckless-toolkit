@@ -60,6 +60,7 @@
 #endif
 
 #include "../../window/linux/X11Clipboard.h" // the child window's too: not on an include path
+#include "KeySymShortcut.h"
 
 namespace reckless::app
 {
@@ -134,79 +135,12 @@ int SayXError(Display *display, XErrorEvent *error)
     return 0;
 }
 
-/** The key a key press names, as the shortcuts match it: its key symbol unshifted (the press's first, with no
-    modifier applied) - letters, digits and the other Latin-1 characters by the character, the function keys and the
-    editing and moving keys by name - and Control as the primary modifier, Shift, and Mod1 as Alt.
+/** The key a key press names, as the shortcuts match it (ShortcutOfKeySym).
     @param key  the key press
     @return     the key pressed; empty for a key that names none (a modifier alone, a key of another script) */
 Shortcut StrokeOf(XKeyEvent &key)
 {
-    Shortcut stroke;
-    stroke.primary      = (key.state & ControlMask) != 0;
-    stroke.shift        = (key.state & ShiftMask) != 0;
-    stroke.alt          = (key.state & Mod1Mask) != 0;
-    const KeySym symbol = XLookupKeysym(&key, 0);
-    if (symbol >= XK_F1 && symbol <= XK_F12)
-    {
-        stroke.key = static_cast<ShortcutKey>(static_cast<int>(ShortcutKey::kF1) + static_cast<int>(symbol - XK_F1));
-        return stroke;
-    }
-    switch (symbol)
-    {
-    case XK_Escape:
-        stroke.key = ShortcutKey::kEscape;
-        return stroke;
-    case XK_Return:
-    case XK_KP_Enter:
-        stroke.key = ShortcutKey::kReturn;
-        return stroke;
-    case XK_Tab:
-    case XK_ISO_Left_Tab:
-        stroke.key = ShortcutKey::kTab;
-        return stroke;
-    case XK_space:
-        stroke.key = ShortcutKey::kSpace;
-        return stroke;
-    case XK_BackSpace:
-        stroke.key = ShortcutKey::kBackspace;
-        return stroke;
-    case XK_Delete:
-        stroke.key = ShortcutKey::kDelete;
-        return stroke;
-    case XK_Left:
-        stroke.key = ShortcutKey::kLeft;
-        return stroke;
-    case XK_Right:
-        stroke.key = ShortcutKey::kRight;
-        return stroke;
-    case XK_Up:
-        stroke.key = ShortcutKey::kUp;
-        return stroke;
-    case XK_Down:
-        stroke.key = ShortcutKey::kDown;
-        return stroke;
-    case XK_Home:
-        stroke.key = ShortcutKey::kHome;
-        return stroke;
-    case XK_End:
-        stroke.key = ShortcutKey::kEnd;
-        return stroke;
-    case XK_Page_Up:
-        stroke.key = ShortcutKey::kPageUp;
-        return stroke;
-    case XK_Page_Down:
-        stroke.key = ShortcutKey::kPageDown;
-        return stroke;
-    default:
-        break;
-    }
-    // Latin-1's printable key symbols are their characters.
-    if ((symbol > XK_space && symbol <= XK_asciitilde) || (symbol >= XK_nobreakspace && symbol <= XK_ydiaeresis))
-    {
-        stroke.key       = ShortcutKey::kCharacter;
-        stroke.character = Shortcut::Lowered(static_cast<char32_t>(symbol));
-    }
-    return stroke;
+    return ShortcutOfKeySym(XLookupKeysym(&key, 0), key.state);
 }
 
 /** Whether `info` lays its pixels out as the child window's raster does: TrueColor, 24 bits, B G R in memory.

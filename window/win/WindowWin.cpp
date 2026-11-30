@@ -16,6 +16,7 @@
 #include <cwchar>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -65,6 +66,9 @@ namespace
 {
 /** The id of the window timer that drives the frame callback. */
 constexpr UINT_PTR kFrameTimer = 1;
+
+/** The first id of the timers CallAfter starts, one for each call, beside the frame's. */
+constexpr UINT_PTR kAfterTimerFirst = 100;
 
 /** The frame callback's tick, in milliseconds: about 60 Hz. */
 constexpr UINT kFrameMilliseconds = 16;
@@ -1116,6 +1120,20 @@ class WinSurface : public view::Host
         PostMessageW(hwnd_, kCallSoonMessage, 0, 0);
     }
 
+    void CallAfter(int milliseconds, std::function<void()> call) override
+    {
+        if (hwnd_ == nullptr)
+        {
+            return; // let go: nothing it defers runs
+        }
+        const UINT_PTR id = next_after_timer_++;
+        if (SetTimer(hwnd_, id, static_cast<UINT>(std::max(milliseconds, static_cast<int>(USER_TIMER_MINIMUM))),
+                     nullptr) != 0)
+        {
+            after_calls_[id] = std::move(call);
+        }
+    }
+
     void SetCursor(view::Cursor cursor) override
     {
         cursor_ = cursor;
@@ -1424,6 +1442,15 @@ class WinSurface : public view::Host
             return 0;
         }
         case WM_TIMER:
+            if (const auto after = after_calls_.find(wparam); after != after_calls_.end())
+            {
+                // A CallAfter's time has come: once only.
+                KillTimer(hwnd_, wparam);
+                auto call = std::move(after->second);
+                after_calls_.erase(after);
+                call();
+                return 0;
+            }
             if (wparam == kFrameTimer)
             {
                 // Read from the system on each tick: a minimize of the top-level window the child sits in sends the
@@ -1576,6 +1603,11 @@ class WinSurface : public view::Host
                 SetFocus(previous_focus_);
             }
             KillTimer(hwnd_, kFrameTimer);
+            for (const auto &after : after_calls_)
+            {
+                KillTimer(hwnd_, after.first);
+            }
+            after_calls_.clear();
             // The views' surface before the GPU it is on, and both while the window and its device context are there.
             surface_.reset();
             gpu_.reset();
@@ -1858,17 +1890,19 @@ class WinSurface : public view::Host
         std::function<void(const std::vector<std::string> &)> picked;  ///< told the paths chosen.
     };
 
-    std::deque<std::function<void()>> calls_;   ///< the calls CallSoon queued, one run per kCallSoonMessage.
-    std::deque<PendingDialog>         dialogs_; ///< the file dialogs asked for, one opened per kChooseFileMessage.
-    std::shared_ptr<SurfaceLife>      life_{std::make_shared<SurfaceLife>()}; ///< what a file dialog's caller reads.
-    std::vector<WinPopup *>           popups_;                  ///< the popups opened over it, which go with it
-    bool                              released_{false};         ///< true once the surface has let go.
-    bool                              registered_{false};       ///< true while this window counts in window_count.
-    bool                              pressed_{false};          ///< a press is down, the mouse captured.
-    bool                              tracking_{false};         ///< a WM_MOUSELEAVE is asked for.
-    bool                              focus_taken_{false};      ///< the keyboard focus was taken for a view.
-    HWND                              previous_focus_{nullptr}; ///< the window that had the focus before it was taken.
-    view::Cursor                      cursor_{view::Cursor::kArrow}; ///< the cursor the views last asked for.
+    std::deque<std::function<void()>>         calls_; ///< the calls CallSoon queued, one run per kCallSoonMessage.
+    std::map<UINT_PTR, std::function<void()>> after_calls_; ///< the calls CallAfter waits to run, by their timers' ids.
+    UINT_PTR                     next_after_timer_{kAfterTimerFirst}; ///< the next timer id CallAfter uses.
+    std::deque<PendingDialog>    dialogs_; ///< the file dialogs asked for, one opened per kChooseFileMessage.
+    std::shared_ptr<SurfaceLife> life_{std::make_shared<SurfaceLife>()}; ///< what a file dialog's caller reads.
+    std::vector<WinPopup *>      popups_;                       ///< the popups opened over it, which go with it
+    bool                         released_{false};              ///< true once the surface has let go.
+    bool                         registered_{false};            ///< true while this window counts in window_count.
+    bool                         pressed_{false};               ///< a press is down, the mouse captured.
+    bool                         tracking_{false};              ///< a WM_MOUSELEAVE is asked for.
+    bool                         focus_taken_{false};           ///< the keyboard focus was taken for a view.
+    HWND                         previous_focus_{nullptr};      ///< the window that had the focus before it was taken.
+    view::Cursor                 cursor_{view::Cursor::kArrow}; ///< the cursor the views last asked for.
 };
 
 namespace
