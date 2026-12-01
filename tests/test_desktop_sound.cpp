@@ -17,7 +17,9 @@ class FakeSound final : public SoundServer
   public:
     bool                     has_server{true}; ///< whether Connect succeeds
     std::vector<Node>        nodes;            ///< the card's nodes now
-    std::vector<std::string> log;              ///< every set, in order
+    std::vector<std::string> log;
+    std::string              configured_default{"out"}; ///< the saved choice, which a restore must leave as it is
+    std::string              live_default{"other"};     ///< where streams go now              ///< every set, in order
 
     bool Connect() override
     {
@@ -44,9 +46,12 @@ class FakeSound final : public SoundServer
         log.push_back(std::string("mute ") + node.name + (is_muted ? " on" : " off"));
     }
 
-    void SetDefault(const Node &node) override
+    /** The only default the interface can set; the configured one is the person's saved choice, which the interface has
+        no call to write, so it stays what it was made. */
+    void SetLiveDefault(const Node &node) override
     {
         log.push_back("default " + node.name);
+        live_default = node.name;
     }
 };
 
@@ -95,7 +100,19 @@ TEST(DesktopSound, SetsTheVolumesTheMuteAndTheDefaultOnANodeThatReturnedRenamedM
     EXPECT_EQ(sound.log[0], "volumes out.2 12x58982");
     EXPECT_EQ(sound.log[1], "mute out.2 on");
     EXPECT_EQ(sound.log[2], "default out.2");
+    EXPECT_EQ(sound.live_default, "out.2");
+    EXPECT_EQ(sound.configured_default, "out") << "the restore never writes the configured default";
     EXPECT_NE(result.log.find("out is now out.2"), std::string::npos) << result.log;
+}
+
+TEST(DesktopSound, WritesOnlyTheLiveDefaultKeysAndEscapesTheName)
+{
+    EXPECT_STREQ(LiveDefaultKey(true), "default.audio.sink");
+    EXPECT_STREQ(LiveDefaultKey(false), "default.audio.source");
+    EXPECT_EQ(std::string(LiveDefaultKey(true)).find("configured"), std::string::npos);
+    EXPECT_EQ(std::string(LiveDefaultKey(false)).find("configured"), std::string::npos);
+    EXPECT_EQ(DefaultValueJson("alsa_output.x.4"), "{ \"name\": \"alsa_output.x.4\" }");
+    EXPECT_EQ(DefaultValueJson("a\"b\\c"), "{ \"name\": \"a\\\"b\\\\c\" }");
 }
 
 TEST(DesktopSound, MakesNothingTheDefaultThatWasNotAndTouchesNoVolumeThatIsAsItWas)
