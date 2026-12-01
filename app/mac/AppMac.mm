@@ -33,11 +33,11 @@
 
 #include "../../window/mac/ClipboardMac.h" // the child window's too: not on an include path
 #include "AppPlatform.h"
-#include "KeyCodeShortcut.h"
 #include "OpenFileQueue.h"
 #include "SkiaCanvas.h"
 #include "TerminateRequest.h"
 #include "WindowPlace.h"
+#include "mac/KeyCodeShortcut.h"
 
 namespace reckless::app
 {
@@ -461,80 +461,15 @@ std::vector<gfx::RectI> VisibleAreas()
     @return       the key pressed; empty for a key that names none */
 Shortcut StrokeOf(NSEvent *event)
 {
-    Shortcut                   stroke;
+    Shortcut                   modifiers;
     const NSEventModifierFlags flags = [event modifierFlags];
-    stroke.control                   = (flags & NSEventModifierFlagControl) != 0;
-    stroke.primary                   = (flags & NSEventModifierFlagCommand) != 0;
-    stroke.shift                     = (flags & NSEventModifierFlagShift) != 0;
-    stroke.alt                       = (flags & NSEventModifierFlagOption) != 0;
-    if (NameKeypadOrInsert([event keyCode], stroke)) // the keypad's keys, its Enter, and Insert's place
-    {
-        return stroke;
-    }
-    switch ([event keyCode])
-    {
-    case 53:
-        stroke.key = ShortcutKey::kEscape;
-        return stroke;
-    case 36:
-        stroke.key = ShortcutKey::kReturn;
-        return stroke;
-    case 48:
-        stroke.key = ShortcutKey::kTab;
-        return stroke;
-    case 49:
-        stroke.key = ShortcutKey::kSpace;
-        return stroke;
-    case 51:
-        stroke.key = ShortcutKey::kBackspace;
-        return stroke;
-    case 117:
-        stroke.key = ShortcutKey::kDelete;
-        return stroke;
-    case 123:
-        stroke.key = ShortcutKey::kLeft;
-        return stroke;
-    case 124:
-        stroke.key = ShortcutKey::kRight;
-        return stroke;
-    case 125:
-        stroke.key = ShortcutKey::kDown;
-        return stroke;
-    case 126:
-        stroke.key = ShortcutKey::kUp;
-        return stroke;
-    case 115:
-        stroke.key = ShortcutKey::kHome;
-        return stroke;
-    case 119:
-        stroke.key = ShortcutKey::kEnd;
-        return stroke;
-    case 116:
-        stroke.key = ShortcutKey::kPageUp;
-        return stroke;
-    case 121:
-        stroke.key = ShortcutKey::kPageDown;
-        return stroke;
-    default:
-        break;
-    }
-    // The function keys' codes, F1 to F12, as the keyboard sends them.
-    static constexpr unsigned short kFunctionCodes[] = {122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111};
-    for (int i = 0; i < 12; ++i)
-    {
-        if ([event keyCode] == kFunctionCodes[i])
-        {
-            stroke.key = static_cast<ShortcutKey>(static_cast<int>(ShortcutKey::kF1) + i);
-            return stroke;
-        }
-    }
-    NSString *typed = [event charactersByApplyingModifiers:0];
-    if (typed.length == 1 && [typed characterAtIndex:0] >= 32 && [typed characterAtIndex:0] < 0xF700)
-    {
-        stroke.key       = ShortcutKey::kCharacter;
-        stroke.character = Shortcut::Lowered(static_cast<char32_t>([typed characterAtIndex:0]));
-    }
-    return stroke;
+    modifiers.control                = (flags & NSEventModifierFlagControl) != 0;
+    modifiers.primary                = (flags & NSEventModifierFlagCommand) != 0;
+    modifiers.shift                  = (flags & NSEventModifierFlagShift) != 0;
+    modifiers.alt                    = (flags & NSEventModifierFlagOption) != 0;
+    NSString      *typed             = [event charactersByApplyingModifiers:0];
+    const char32_t character = typed.length == 1 ? static_cast<char32_t>([typed characterAtIndex:0]) : char32_t{0};
+    return KeyCodeStroke([event keyCode], character, modifiers);
 }
 
 /** A shortcut as an NSMenuItem's key equivalent, which the item shows beside its title.

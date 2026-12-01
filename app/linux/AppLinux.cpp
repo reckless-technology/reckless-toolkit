@@ -60,7 +60,7 @@
 #endif
 
 #include "../../window/linux/X11Clipboard.h" // the child window's too: not on an include path
-#include "KeySymShortcut.h"
+#include "linux/KeySymShortcut.h"
 
 namespace reckless::app
 {

@@ -13,6 +13,7 @@
 
 #include "Canvas.h"
 #include "Geometry.h"
+#include "Shortcut.h"
 #include "Text.h"
 
 namespace reckless::view
@@ -91,6 +92,13 @@ struct KeyEvent
     Key       key{Key::kNone}; ///< which key; kCharacter for anything that types
     char32_t  character{0};    ///< the Unicode scalar typed, for Key::kCharacter
     Modifiers modifiers{};     ///< the modifier keys held
+    /** The physical stroke, as the platform names it for a menu shortcut: the key by name, or the character it types
+        with no modifier applied (a letter in lower case, `1` for Shift+1), and the modifiers held, by the same
+        words (`primary` is Command on a Mac and Control elsewhere). Set by a window for every key down that names a
+        key - Space and letters too, which `key` gives as kCharacter and which a modifier may turn into a control
+        character - and left empty (Shortcut::empty) for a key that names none, a modifier pressed alone and a key
+        a test made up. Plain fields, so that a view reads it without the app layer. */
+    Shortcut stroke{};
 };
 
 /** The pointer's shape over a view. */
@@ -200,6 +208,20 @@ class Host
     virtual void RequestKeyboardFocus(View *view)
     {
         (void)view;
+    }
+
+    /** Offers every key down that names a key (KeyEvent::stroke not empty) to `taker` before any view of this host's
+        tree and before the window's host (its menu shortcuts) have it, until it is cleared: a settings card that
+        records "press the shortcut you want" takes Space or a letter that a text field would type, and the strokes
+        the menu bar would choose. `taker` answers true to use the key; false lets it go on as if there were no
+        capture. It may clear the capture (SetKeyCapture({})) as it runs, which is how a card ends it on the first
+        stroke. A host that cannot capture ignores the call and the keys go as they always did; the system's own keys
+        (a Mac's Command+Q, Alt+Tab) are never the app's to take. The window delivers keys only while a view of the
+        tree has the keyboard, so the capturing view asks for it (View::RequestKeyboardFocus) first.
+        @param taker  told each such key down, in the tree's own thread; empty to end the capture */
+    virtual void SetKeyCapture(std::function<bool(const KeyEvent &key)> taker)
+    {
+        (void)taker;
     }
 
     /** The router's word that a view has the keyboard now, or none has: the window takes the platform's keyboard
@@ -1421,11 +1443,36 @@ class MouseRouter
         return false;
     }
 
-    /** A key: to the view with the keyboard; false when none took it, for the window to hand on.
+    /** Every key with a stroke (KeyEvent::stroke) goes to `taker` first from now on, until it is cleared (Host::
+        SetKeyCapture is how a view asks).
+        @param taker  answers true to use the key; empty to end the capture */
+    void SetKeyCapture(std::function<bool(const KeyEvent &key)> taker)
+    {
+        key_capture_ = std::move(taker);
+    }
+
+    /** Whether a capture of keys is set (SetKeyCapture), for a window that must offer a key to it before it is a key
+        any view would be given: Space and a letter, which Windows delivers as a character message after the key.
+        @return  true while one is set */
+    bool IsCapturingKeys() const noexcept
+    {
+        return static_cast<bool>(key_capture_);
+    }
+
+    /** A key: to the capture where one is set and the key has a stroke, else to the view with the keyboard; false when
+        none took it, for the window to hand on.
         @param key  the key event
         @return     true when the view with the keyboard used it */
     bool Key(const KeyEvent &key)
     {
+        if (key_capture_ && !key.stroke.empty())
+        {
+            const auto taker = key_capture_; // a copy: the taker may end the capture as it runs
+            if (taker(key))
+            {
+                return true;
+            }
+        }
         if (focused_ != nullptr && focused_->KeyPressed(key))
         {
             return true;
@@ -1746,6 +1793,7 @@ class MouseRouter
 
     View                                 &root_;             ///< the root of the tree the input goes to
     Host                                 *host_;             ///< told the pointer's shape and the keyboard; may be null
+    std::function<bool(const KeyEvent &)> key_capture_;      ///< takes each key with a stroke first; empty for none
     View                                 *pressed_{nullptr}; ///< the view a press began on, until it ends
     View                                 *hovered_{nullptr}; ///< the view under the pointer
     View                                 *focused_{nullptr}; ///< the view with the keyboard

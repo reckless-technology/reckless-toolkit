@@ -326,6 +326,13 @@ class ZoomView final : public View, private Host
         router_.Focus(view);
     }
 
+    /** The content's capture of keys: held by its router, which this view's keys reach.
+        @param taker  takes each key with a stroke first; empty to end */
+    void SetKeyCapture(std::function<bool(const KeyEvent &key)> taker) override
+    {
+        router_.SetKeyCapture(std::move(taker));
+    }
+
     /** The router's word that a view of the content has the keyboard or none does: this view takes the window's
        keyboard or lets it go.
         @param a_view_has_it  true when a view of the content has the keyboard now */

@@ -28,8 +28,8 @@
 
 #include "AppPlatform.h"
 #include "SkiaCanvas.h"
-#include "VirtualKeyShortcut.h"
 #include "WindowPlace.h"
+#include "win/VirtualKeyShortcut.h"
 
 // windows.h last: it defines macros (min, max, CreateWindow) that would reach into the headers above.
 #ifndef NOMINMAX
@@ -98,85 +98,12 @@ constexpr UINT kFirstCommand = 1000;
     @return             the key pressed, as the shortcuts match it; empty for a key that names none */
 Shortcut StrokeOf(WPARAM vk, bool is_extended)
 {
-    Shortcut stroke;
-    stroke.primary = GetKeyState(VK_CONTROL) < 0;
-    stroke.shift   = GetKeyState(VK_SHIFT) < 0;
-    stroke.alt     = GetKeyState(VK_MENU) < 0;
-    if (vk >= 'A' && vk <= 'Z')
-    {
-        stroke.key       = ShortcutKey::kCharacter;
-        stroke.character = static_cast<char32_t>(U'a' + (vk - 'A'));
-        return stroke;
-    }
-    if (vk >= '0' && vk <= '9')
-    {
-        stroke.key       = ShortcutKey::kCharacter;
-        stroke.character = static_cast<char32_t>(U'0' + (vk - '0'));
-        return stroke;
-    }
-    if (NameKeypadOrInsert(static_cast<unsigned>(vk), is_extended, stroke))
-    {
-        return stroke;
-    }
-    if (vk >= VK_F1 && vk <= VK_F12)
-    {
-        stroke.key = static_cast<ShortcutKey>(static_cast<int>(ShortcutKey::kF1) + static_cast<int>(vk - VK_F1));
-        return stroke;
-    }
-    switch (vk)
-    {
-    case VK_ESCAPE:
-        stroke.key = ShortcutKey::kEscape;
-        return stroke;
-    case VK_RETURN:
-        stroke.key = ShortcutKey::kReturn;
-        return stroke;
-    case VK_TAB:
-        stroke.key = ShortcutKey::kTab;
-        return stroke;
-    case VK_SPACE:
-        stroke.key = ShortcutKey::kSpace;
-        return stroke;
-    case VK_BACK:
-        stroke.key = ShortcutKey::kBackspace;
-        return stroke;
-    case VK_DELETE:
-        stroke.key = ShortcutKey::kDelete;
-        return stroke;
-    case VK_LEFT:
-        stroke.key = ShortcutKey::kLeft;
-        return stroke;
-    case VK_RIGHT:
-        stroke.key = ShortcutKey::kRight;
-        return stroke;
-    case VK_UP:
-        stroke.key = ShortcutKey::kUp;
-        return stroke;
-    case VK_DOWN:
-        stroke.key = ShortcutKey::kDown;
-        return stroke;
-    case VK_HOME:
-        stroke.key = ShortcutKey::kHome;
-        return stroke;
-    case VK_END:
-        stroke.key = ShortcutKey::kEnd;
-        return stroke;
-    case VK_PRIOR:
-        stroke.key = ShortcutKey::kPageUp;
-        return stroke;
-    case VK_NEXT:
-        stroke.key = ShortcutKey::kPageDown;
-        return stroke;
-    default:
-        break;
-    }
-    const UINT typed = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_CHAR);
-    if ((typed & 0x80000000u) == 0 && typed >= 32) // the top bit marks a dead key
-    {
-        stroke.key       = ShortcutKey::kCharacter;
-        stroke.character = Shortcut::Lowered(static_cast<char32_t>(typed));
-    }
-    return stroke;
+    Shortcut modifiers;
+    modifiers.primary = GetKeyState(VK_CONTROL) < 0;
+    modifiers.shift   = GetKeyState(VK_SHIFT) < 0;
+    modifiers.alt     = GetKeyState(VK_MENU) < 0;
+    return VirtualKeyStroke(static_cast<unsigned>(vk), is_extended,
+                            MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_CHAR), modifiers);
 }
 
 /** Whether a key types a character - a character key, or the space bar - whose WM_CHAR follows its key down.
