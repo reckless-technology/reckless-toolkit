@@ -28,6 +28,7 @@
 
 #include "AppPlatform.h"
 #include "SkiaCanvas.h"
+#include "VirtualKeyShortcut.h"
 #include "WindowPlace.h"
 
 // windows.h last: it defines macros (min, max, CreateWindow) that would reach into the headers above.
@@ -90,9 +91,12 @@ constexpr UINT kFirstCommand = 1000;
     digits by their character, the function keys and the editing and moving keys by name, and any other key that
     types a character by the character it types unshifted (MapVirtualKey); a dead key, or a key that types nothing,
     names none.
-    @param vk  the virtual-key code, a key-down message's wparam
-    @return    the key pressed, as the shortcuts match it; empty for a key that names none */
-Shortcut StrokeOf(WPARAM vk)
+    The numeric keypad's keys are named as the keypad's, and Insert (NameKeypadOrInsert); a keypad digit stays the
+    character it always was, with `keypad` set beside.
+    @param vk           the virtual-key code, a key-down message's wparam
+    @param is_extended  the message's extended-key flag (lparam bit 24), which tells the keypad's Enter from Return
+    @return             the key pressed, as the shortcuts match it; empty for a key that names none */
+Shortcut StrokeOf(WPARAM vk, bool is_extended)
 {
     Shortcut stroke;
     stroke.primary = GetKeyState(VK_CONTROL) < 0;
@@ -108,6 +112,10 @@ Shortcut StrokeOf(WPARAM vk)
     {
         stroke.key       = ShortcutKey::kCharacter;
         stroke.character = static_cast<char32_t>(U'0' + (vk - '0'));
+        return stroke;
+    }
+    if (NameKeypadOrInsert(static_cast<unsigned>(vk), is_extended, stroke))
+    {
         return stroke;
     }
     if (vk >= VK_F1 && vk <= VK_F12)
@@ -176,6 +184,10 @@ Shortcut StrokeOf(WPARAM vk)
     @return        true for a key that types */
 bool TypesCharacter(const Shortcut &stroke) noexcept
 {
+    if (stroke.navigation != ShortcutKey::kNone)
+    {
+        return false; // a keypad key with Num Lock off moves: no character follows
+    }
     return stroke.key == ShortcutKey::kCharacter || stroke.key == ShortcutKey::kSpace;
 }
 
@@ -808,7 +820,7 @@ class WinWindow final : public AppWindow
             return 0; // the owner destroys the window when it is done with it
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
-            if (KeyDown(wparam))
+            if (KeyDown(wparam, lparam))
             {
                 return 0;
             }
@@ -820,7 +832,7 @@ class WinWindow final : public AppWindow
             }
             break;
         case window::win::kHandedKeyDown:
-            return KeyDown(wparam) ? 1 : 0; // from the child window, which keeps the key where this answers 0
+            return KeyDown(wparam, lparam) ? 1 : 0; // from the child window, which keeps the key where this answers 0
         case window::win::kHandedChar:
             return Character(wparam, lparam) ? 1 : 0;
         case WM_COMMAND:
@@ -995,9 +1007,10 @@ class WinWindow final : public AppWindow
     /** A key down for this window, its own or handed on by the child window in it: Escape closing a dialog, else the
         key offered to the shortcuts - but a key that types, with neither Ctrl nor Alt, waits for its character
         (Character), which the views may take first.
-        @param vk  the virtual-key code
-        @return    true when the key was used */
-    bool KeyDown(WPARAM vk)
+        @param vk      the virtual-key code
+        @param lparam  the message's flags, the extended-key flag in bit 24
+        @return        true when the key was used */
+    bool KeyDown(WPARAM vk, LPARAM lparam)
     {
         if (dialog_ && vk == VK_ESCAPE && GetKeyState(VK_MENU) >= 0)
         {
@@ -1008,8 +1021,10 @@ class WinWindow final : public AppWindow
         {
             return false;
         }
-        const Shortcut stroke = StrokeOf(vk);
-        is_alt_key_used_      = false;
+        const bool     is_extended = (lparam & (1 << 24)) != 0;
+        const Shortcut stroke      = StrokeOf(vk, is_extended);
+        pending_keypad_            = stroke.keypad ? stroke : Shortcut{};
+        is_alt_key_used_           = false;
         if (stroke.empty() || (TypesCharacter(stroke) && !stroke.primary && !stroke.alt))
         {
             return false;
@@ -1112,8 +1127,16 @@ class WinWindow final : public AppWindow
         {
             return false;
         }
-        const UINT     scan   = static_cast<UINT>((lparam >> 16) & 0xFF);
-        const Shortcut stroke = StrokeOf(MapVirtualKeyW(scan, MAPVK_VSC_TO_VK));
+        const UINT scan = static_cast<UINT>((lparam >> 16) & 0xFF);
+        // A keypad key's own identity is the key down's, kept for its character: the scan code alone cannot tell it
+        // from the main block's.
+        Shortcut stroke = StrokeOf(MapVirtualKeyW(scan, MAPVK_VSC_TO_VK), false);
+        if (!pending_keypad_.empty() && pending_keypad_.key == ShortcutKey::kCharacter &&
+            pending_keypad_.character == Shortcut::Lowered(static_cast<char32_t>(wparam)))
+        {
+            stroke = pending_keypad_;
+        }
+        pending_keypad_ = Shortcut{};
         if (!TypesCharacter(stroke))
         {
             return false;
@@ -1195,9 +1218,10 @@ class WinWindow final : public AppWindow
     bool                                  may_go_full_screen_;    ///< opened with full screen allowed, and no dialog.
     bool                                  is_full_screen_{false}; ///< borderless over its monitor.
     bool            is_alt_key_used_{false}; ///< the last key down, with Alt, was a shortcut's: its mnemonic is not.
-    WINDOWPLACEMENT placement_{};            ///< the placement it had before full screen.
-    DWORD           windowed_style_{0};      ///< the style it had before full screen.
-    DWORD           windowed_ex_style_{0};   ///< the extended style it had before full screen.
+    Shortcut        pending_keypad_;    ///< the last key down, if it was a keypad key: its character is offered as it
+    WINDOWPLACEMENT placement_{};       ///< the placement it had before full screen.
+    DWORD           windowed_style_{0}; ///< the style it had before full screen.
+    DWORD           windowed_ex_style_{0};       ///< the extended style it had before full screen.
     gfx::PointI     windowed_design_size_{0, 0}; ///< the content's design size before full screen.
     bool            windowed_has_menu_{false};   ///< the window carried a menu bar before full screen.
     bool            is_changing_bar_{false};     ///< inside SetMenuBar's SetMenu: its WM_SIZE is the bar's row.
