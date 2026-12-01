@@ -80,6 +80,13 @@ class CardReservation
         @param cards  the card numbers the stream uses */
     void ReleaseExcept(const std::vector<int> &cards);
 
+    /** The cards held, in the order taken.
+        @return  the card numbers */
+    const std::vector<int> &Held() const
+    {
+        return held_;
+    }
+
     /** Whether a card is held.
         @param card  the card's number
         @return      true when held */

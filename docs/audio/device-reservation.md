@@ -111,10 +111,10 @@ its monitor; the card taken with `CardReservation` on the real session bus, the 
   sink exactly, so it matches nothing. The desktop's sound stays on the onboard output until a person (or `pactl
   set-default-sink`) puts it back, and a later cycle may name it `.3`. The run's own side effect was undone
   by hand, with `pw-metadata -n default 0 default.audio.sink ...` (the live default only; the configured one was
-  not touched), after which both streams moved back at once. Studio's Audio card should therefore say the desktop's
-  sound moved and **does not return by itself** - a wording for piece 3 and for the owner's decision 3, which assumed
-  it comes back when Studio closes. Not measured: a second cycle (whether the suffix does count up), and PipeWire
-  1.2 or WirePlumber 0.5 (which keep the name differently).
+  not touched), after which both streams moved back at once. The desktop's sound therefore **does not return by itself**,
+  which is why the back end puts it back ("What the desktop does after the release"). A second cycle did count the suffix
+  up (WirePlumber's own state on this machine holds `.2` and `.3`). Not measured: PipeWire 1.2 or WirePlumber 0.5
+  (which keep the name differently).
 
 ## Decisions
 
@@ -227,7 +227,9 @@ open either way ("in use since before the program started"); instead, where a ca
 substream it is listed from what reads without opening it:
 
 - its directions, from `snd_ctl_pcm_info` for each stream;
-- its channels each way, from the largest channel map the driver declares (`snd_pcm_query_chmaps_from_hw`, which the
+- its channels each way (**a limit found on the loopback card:** a PCM that declares no channel map and has no configured stream
+  has no channels to read without opening it, and is listed with 0 that way, so not selectable until it is free or running;
+  a USB interface's driver declares its maps), from the largest channel map the driver declares (`snd_pcm_query_chmaps_from_hw`, which the
   channel names already use), else the `channels:` line of the running substream's `hw_params` in `/proc/asound`;
 - its rates left empty, which `DeviceInfo::Lists` already reads as "takes any";
 - `is_busy` read fresh on every listing (a control read, no open), for a cached device as for a new one, and false for
@@ -341,6 +343,54 @@ desktop's sound went (the owner's decision 3 below). The back end reports it for
 empty where the card was free or nothing was reserved. Studio's Audio card then reads, under the device, "The
 desktop's sound has moved off this device while Reckless Studio uses it." - naming no holder, since "WirePlumber" is
 not a name its user knows. It shows for as long as the stream is open and goes when it closes.
+
+## What the desktop does after the release, and putting it back
+
+**Built (from review, after piece 1 measured it).** Releasing the name gives PipeWire its card back, but not the desktop's
+sound. When a card is reserved away, WirePlumber 0.4's ALSA monitor destroys the device with
+`parent:store_managed_object(id, nil)`, which emits no per-node `object-removed`, so each node's `node.name` stays in its
+deduplication table; when the name is free again it creates the nodes anew and finds their names taken, so the sink is
+`...output.2`, the next cycle `.3`, up to `.99`. The configured default sink names the old node and matches nothing, so
+the desktop stays on the onboard output, and the new node comes up with none of the old one's per-name state. **This is
+WirePlumber's bug, fixed upstream in commit `ada687a4cc` (2024-12-19, "monitors/alsa: decouple name deduplication from
+node objects"; first release 0.5.8); Mint 22 ships 0.4.17**, so until a desktop has the fix a program that reserves a card
+must put the sound back itself. A client cannot stop the rename (it is inside WirePlumber's process).
+
+The ALSA back end therefore does it (`audio/linux/DesktopSound.cpp`, `PulseServer.cpp`):
+
+- **Before acquiring** a card it does not already hold, it records the card's sinks and sources - found by the node's
+  `alsa.card`, with its `device.profile.name`, per-channel volumes, mute, and whether it was the server's default sink or
+  source - through libpulse, loaded by name as libdbus is (`PulseLoader.cpp`; pipewire-pulse answers it on every PipeWire
+  desktop; the connection never autospawns a server, and each wait is bounded at 1.5 s).
+- **After the name is released** (at `Close`, or for a card a reopen leaves) it looks for the card's nodes for up to
+  1.5 s (30 ms measured), **matching them by card, profile and kind, never by name**. **If a returned node's name is the
+  recorded one it does nothing** - WirePlumber 0.5.8 or later and its own state put everything back. If the name changed it
+  sets the recorded volumes (where the channel count is the same and they differ) and the mute, and, if the old node was
+  the default, makes the new one the default **as `pactl set-default-sink` does, the configured default**, which is what
+  holds when WirePlumber next re-evaluates.
+- **No libpulse, no server, or a node that does not return** means no restore, and one line on standard error
+  ("reckless audio: ..."). A crash or SIGKILL restores nothing: the bus frees the name with nobody left to restore, and
+  the desktop stays where WirePlumber left it until a person moves it back or WirePlumber restarts; a product could repair
+  at its next start from a small record, which is not built.
+- The suites never touch the desktop's sound server: `audio_devices` points `PULSE_SERVER` at a socket nothing listens
+  on, as it does the bus address; the logic is tested on an in-memory server (`tests/test_desktop_sound.cpp`).
+
+**Proved on the Loopback card's own PipeWire nodes** (2026-11-30, a development machine, never on the interface): reserving card 0
+from WirePlumber and closing gave `alsa_output.platform-snd_aloop.0.analog-stereo.2` and its source `.2`, matched and
+reported in 134 ms; the sink's 40 % and no mute came back by themselves (WirePlumber's route state), so nothing needed
+setting. With the loopback sink made the default first, the close left the **default on the returned node** (`.3`) where
+it had been left on the onboard output before; every sink's volume and mute, and the default, were put back by hand
+after the case. **The configured default after a reboot** (reasoned, not rebooted): WirePlumber keeps
+`default.configured.audio.sink` and a history `.0`..`.7` in `~/.local/state/wireplumber/default-nodes`, in order of
+use, and its `default-nodes` module takes the first of them that is an available node. Node names reset when WirePlumber
+restarts, so after a reboot the original name exists again and is found - as the configured value if it is still that, or
+else from the history, where it stays until eight later settings push it out. Setting the configured default to `.N`
+pushes the previous value down the history rather than losing it.
+
+**The owner's decision 3, kept honest:** the desktop's sound comes back when Studio closes - on a normal close, and where
+libpulse and a pipewire-pulse server are present, by the back end putting it back; not after a crash, and not on a desktop
+with neither. Studio's Audio card may say the sound moves off while Studio uses the device, and that it returns when
+Studio closes; it must not promise more.
 
 ## Opening through PipeWire instead
 
