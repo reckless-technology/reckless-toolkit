@@ -254,6 +254,11 @@ if(RECKLESS_BUILD_AUDIO)
         target_include_directories(reckless_dbus_loader PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/audio/linux")
         target_link_libraries(reckless_dbus_loader PRIVATE reckless_warnings ${CMAKE_DL_LIBS})
         set_target_properties(reckless_dbus_loader PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        # libpulse likewise (audio/linux/PulseLoader.cpp), to put the desktop's sound back after a card is released.
+        add_library(reckless_pulse_loader STATIC "${CMAKE_CURRENT_SOURCE_DIR}/audio/linux/PulseLoader.cpp")
+        target_include_directories(reckless_pulse_loader PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/audio/linux")
+        target_link_libraries(reckless_pulse_loader PRIVATE reckless_warnings ${CMAKE_DL_LIBS})
+        set_target_properties(reckless_pulse_loader PROPERTIES POSITION_INDEPENDENT_CODE ON)
         find_path(RECKLESS_JACK_INCLUDE_DIR jack/jack.h)
         if(RECKLESS_JACK_INCLUDE_DIR)
             # Every JACK function the toolkit calls must be one the loader stands in for: a call JackNames.h lacks
@@ -552,7 +557,7 @@ endif()
 # The device reservation's logic (audio/linux/CardReservation.cpp): the freedesktop protocol written on a seam with no
 # D-Bus and no ALSA in it, so its suite runs on every platform, hosted runners included
 # (docs/audio/device-reservation.md).
-add_library(reckless_card_reservation STATIC audio/linux/CardReservation.cpp)
+add_library(reckless_card_reservation STATIC audio/linux/CardReservation.cpp audio/linux/DesktopSound.cpp)
 target_include_directories(reckless_card_reservation PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/audio/linux")
 target_link_libraries(reckless_card_reservation PRIVATE reckless_warnings)
 set_target_properties(reckless_card_reservation PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -583,8 +588,9 @@ if(RECKLESS_BUILD_AUDIO)
         # ALSA, the toolkit's own back ends on alsa-lib: its PCMs (audio/linux/AlsaDevice.cpp) and its sequencer's MIDI
         # (audio/linux/AlsaMidi.cpp).
         target_sources(reckless_audio_devices PRIVATE audio/linux/AlsaDevice.cpp audio/linux/AlsaMidi.cpp
-                                                      audio/linux/DBusReservationBus.cpp)
-        target_link_libraries(reckless_audio_devices PRIVATE ALSA::ALSA reckless_dbus_loader reckless_card_reservation)
+                                                      audio/linux/DBusReservationBus.cpp audio/linux/PulseServer.cpp)
+        target_link_libraries(reckless_audio_devices PRIVATE ALSA::ALSA reckless_dbus_loader reckless_pulse_loader
+                                                             reckless_card_reservation)
         target_compile_definitions(reckless_audio_devices PRIVATE RECKLESS_AUDIO_ALSA)
     endif()
     if(TARGET reckless_jack_loader)
@@ -785,7 +791,7 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
                                        tests/test_asio_formats.cpp tests/test_win_midi_formats.cpp
                                        tests/test_core_midi_formats.cpp tests/test_realtime_threads.cpp
                                        tests/test_stream_format.cpp tests/test_channel_names.cpp
-                                       tests/test_midi_output.cpp tests/test_card_reservation.cpp)
+                                       tests/test_midi_output.cpp tests/test_card_reservation.cpp tests/test_desktop_sound.cpp)
     target_link_libraries(reckless_audio_test PRIVATE reckless_common_audio reckless_audio_realtime
                                                       reckless_card_reservation
                                                       reckless_toolkit_test_support reckless_warnings

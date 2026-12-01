@@ -28,6 +28,7 @@
 #include "BusyHolder.h"
 #include "CardReservation.h"
 #include "ChannelNames.h"
+#include "DesktopSound.h"
 #include "RealtimeScheduling.h"
 #include "SampleEncodings.h"
 
@@ -1103,8 +1104,18 @@ class AlsaSystem final : public AudioSystem
         format_.reserved_from         = held.released_by;
         if (reservation_ != nullptr)
         {
-            reservation_->ReleaseExcept(
-                cards); // after the new PCMs are open: only the cards this stream no longer uses
+            // After the new PCMs are open: only the cards this stream no longer uses go back.
+            const std::vector<int> before = reservation_->Held();
+            reservation_->ReleaseExcept(cards);
+            std::vector<int> gone;
+            for (const int card : before)
+            {
+                if (!reservation_->Holds(card))
+                {
+                    gone.push_back(card);
+                }
+            }
+            RestoreDesktopSound(gone);
         }
         callback_.store(&callback, std::memory_order_release);
         failed_.store(false, std::memory_order_relaxed);
@@ -1149,6 +1160,18 @@ class AlsaSystem final : public AudioSystem
             bus_                   = reservation::MakeSessionBus();
             reservation_           = std::make_unique<reservation::CardReservation>(*bus_, application_name);
             kept_application_name_ = application_name;
+        }
+        // What the desktop's sound on each card is, before the card is taken, to put back when it is given back.
+        for (const int card : cards)
+        {
+            if (!reservation_->Holds(card) && snapshots_.count(card) == 0)
+            {
+                if (sound_ == nullptr)
+                {
+                    sound_ = desktop_sound::MakePulseServer();
+                }
+                snapshots_[card] = desktop_sound::Capture(*sound_, card);
+            }
         }
         const reservation::Result result = reservation_->Acquire(cards);
         if (result.outcome == reservation::Outcome::kNoBus)
@@ -1212,11 +1235,34 @@ class AlsaSystem final : public AudioSystem
         cache.probed[device.cache_key] = *found;
     }
 
+    /** The desktop's sound on cards just given back put back where the session manager returned its nodes renamed.
+        Waits for the nodes up to a second and a half (30 ms measured); does nothing where the name came back as it was.
+        @param cards  the cards given back */
+    void RestoreDesktopSound(const std::vector<int> &cards)
+    {
+        for (const int card : cards)
+        {
+            const auto snapshot = snapshots_.find(card);
+            if (snapshot == snapshots_.end() || sound_ == nullptr)
+            {
+                continue;
+            }
+            const desktop_sound::Restored restored = desktop_sound::Restore(*sound_, snapshot->second, card, 1500);
+            if (!restored.log.empty())
+            {
+                desktop_sound::Log(restored.log);
+            }
+            snapshots_.erase(snapshot);
+        }
+    }
+
     /** The reservation given back and the bus closed. */
     void ReleaseCards()
     {
+        std::vector<int> released;
         if (reservation_ != nullptr)
         {
+            released = reservation_->Held();
             reservation_->Release();
         }
         if (bus_ != nullptr)
@@ -1227,6 +1273,9 @@ class AlsaSystem final : public AudioSystem
         bus_.reset();
         kept_application_name_.clear();
         released_by_.clear();
+        RestoreDesktopSound(released);
+        snapshots_.clear();
+        sound_.reset();
     }
 
     /** Why an open failed, kept for LastError.
@@ -1626,7 +1675,9 @@ class AlsaSystem final : public AudioSystem
     std::vector<pollfd>        descriptors_;         ///< what a wait polls: the wake and the sides' descriptors
     bool                       pending_xrun_{false}; ///< an xrun to tell the next callback of
     bool                       has_called_{false};   ///< true once the callback has run since the Start
-    std::unique_ptr<reservation::ReservationBus>  bus_; ///< the session bus while a reservation is wanted
+    std::unique_ptr<reservation::ReservationBus>  bus_;       ///< the session bus while a reservation is wanted
+    std::unique_ptr<desktop_sound::SoundServer>   sound_;     ///< the sound server, while a reservation is wanted
+    std::map<int, desktop_sound::Snapshot>        snapshots_; ///< each reserved card's nodes as they were before
     std::string                                   kept_application_name_; ///< the name `reservation_` was made under
     std::string                                   released_by_;           ///< who released a card, kept across a reopen
     std::unique_ptr<reservation::CardReservation> reservation_;           ///< the cards held, on `bus_`; null with none

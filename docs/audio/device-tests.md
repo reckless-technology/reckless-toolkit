@@ -320,8 +320,9 @@ run (`tests/test_audio_devices.cpp`, `NoDesktopBus`), and a case that wants a bu
 socket in the process's scratch folder (`tests/devices/PrivateBus.h`) and plays "the other program" on a second
 connection.
 
-- `audio` (`tests/test_card_reservation.cpp`): the protocol's logic on an in-memory bus, and the sentences for a busy PCM
-  from a /proc of the test's own. No device, no daemon: every platform runs it, hosted runners included.
+- `audio` (`tests/test_card_reservation.cpp`, `tests/test_desktop_sound.cpp`): the protocol's logic on an in-memory bus, the
+  sentences for a busy PCM from a /proc of the test's own, and the restore of the desktop's sound on an in-memory sound
+  server (unchanged name: nothing set; renamed: volumes, mute and default set, matched by profile). No device, no daemon: every platform runs it, hosted runners included.
 - `reservation_bus` (`tests/test_reservation_bus.cpp`): the real libdbus code against the private daemon - a free name, a
   holder that yields, one that refuses, one that never reads its socket (refused within 3 s), a request to release us
   (answered false), the holder `SIGKILL`ed (its name free within a second) and the daemon killed under us (the
@@ -352,7 +353,9 @@ Run so far (2026-11-30, a development machine, Mint 22, PipeWire 1.0.5, WirePlum
 one idle desktop stream and nothing audible): cases 1 and 2 with a silent stream - the first `snd_pcm_open` 4.1 ms
 after WirePlumber's answer; the sink back 30 ms after the name was released **as `...multichannel-output.2`, with the
 default sink and both streams left on the onboard output** (decision 9 and "What this machine showed" in the design).
-Cases 3 and 4 are not run.
+Cases 3 and 4 are not run. The restore was proved on the Loopback card's own PipeWire nodes (not the interface): see
+"What the desktop does after the release" in the design; `audio_devices` also sets `PULSE_SERVER` to a dead socket so no case
+reads the desktop's sound server.
 
 ## Running it by hand
 

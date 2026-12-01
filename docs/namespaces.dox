@@ -38,6 +38,13 @@
     libdbus's functions and types as the device reservation uses them, loaded by name at run time
     (audio/linux/DBusLoader.h). */
 
+/** @namespace reckless::audio::desktop_sound
+    The desktop's sound put back after a card is given back: what a card's nodes were, and setting them again where the
+    sound server's session manager returned them renamed (audio/linux/DesktopSound.h). */
+
+/** @namespace reckless::audio::pulse
+    libpulse's functions and types as the restore uses them, loaded by name at run time (audio/linux/PulseLoader.h). */
+
 /** @namespace reckless::audio::busy
     Who has an ALSA PCM open, read from /proc/asound, and the words for a PCM that is in use
     (audio/linux/BusyHolder.h). */

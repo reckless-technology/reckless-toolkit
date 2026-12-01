@@ -2049,6 +2049,8 @@ class NoDesktopBus final : public ::testing::Environment
     void SetUp() override
     {
         setenv("DBUS_SESSION_BUS_ADDRESS", DeadBusAddress().c_str(), 1);
+        // And the sound server's: the restore reads the desktop's nodes, which no case here may touch.
+        setenv("PULSE_SERVER", ("unix:" + (reckless::test::ProcessScratch() / "no-sound-server").string()).c_str(), 1);
     }
 };
 
@@ -2410,7 +2412,12 @@ TEST_P(AudioDevices, KeepsADeviceListedBusyAtFirstInTheListOnceItsReservedStream
         {
             snd_pcm_t        *pcm  = nullptr;
             const std::string name = "hw:" + std::to_string(card) + ",0," + std::to_string(substream);
-            held += snd_pcm_open(&pcm, name.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) == 0 ? 1 : 0;
+            if (snd_pcm_open(&pcm, name.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) == 0)
+            {
+                // Configured, as a sound server's open stream is: /proc then says how many channels it runs.
+                snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, 48000, 1, 100000);
+                ++held;
+            }
         }
         const char                     mark    = static_cast<char>(held);
         [[maybe_unused]] const ssize_t written = write(ready[1], &mark, 1);
@@ -2426,6 +2433,18 @@ TEST_P(AudioDevices, KeepsADeviceListedBusyAtFirstInTheListOnceItsReservedStream
         close(ready[0]);
         close(ready[1]);
     };
+
+    struct Reaper
+    {
+        pid_t child;
+
+        ~Reaper()
+        {
+            kill(child, SIGKILL);
+            waitpid(child, nullptr, 0);
+        }
+    } reaper{child}; // whatever the case's verdict, the child does not outlive it holding the shared card
+
     if (mark != 8)
     {
         let_go();
@@ -2443,8 +2462,10 @@ TEST_P(AudioDevices, KeepsADeviceListedBusyAtFirstInTheListOnceItsReservedStream
 
     reckless::audio::ForgetAlsaProbes(); // the program's first listing is made with the card busy
     const DeviceInfo busy_listing = find();
-    ASSERT_TRUE(busy_listing.is_busy);
-    EXPECT_EQ(busy_listing.output_channels, free_listing.output_channels);
+    ASSERT_TRUE(busy_listing.is_busy) << "listed as '" << busy_listing.name << "' with " << busy_listing.output_channels
+                                      << " output channels";
+    EXPECT_GT(busy_listing.output_channels, 0)
+        << "the loopback declares no channel map: from the running stream's hw_params";
 
     StreamRequest request                = RequestFor(device, false);
     request.reservation_application_name = "Reckless Test";
