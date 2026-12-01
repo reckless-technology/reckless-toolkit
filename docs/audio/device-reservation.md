@@ -189,7 +189,7 @@ either fail anyway or break it.
 while failing to open is a card taken from the desktop for nothing.
 
 **9. After a card is taken from another holder, a busy open is retried for up to one second.** Only then: `EBUSY` from
-`snd_pcm_open` is retried every 50 ms until it opens or a second has passed. A card that was free, or held by nobody,
+`snd_pcm_open` is retried every 5 ms (**Built:** 50 ms in the design; 4 ms measured) until it opens or a second has passed. A card that was free, or held by nobody,
 is opened once.
 *Why:* WirePlumber owns the name and answers true once it has destroyed its device object, but the PCM is open in the
 PipeWire daemon, another process (measured: `owner_pid` is `pipewire`'s), so the close can land a moment after the
@@ -197,7 +197,13 @@ answer. Ardour's helper allows 500 ms on its own yield path. The second is a cei
 handover on the first machine it runs on, and written here with the figure. **Built: measured at 4.1 ms** (above), so
 the second is kept as a ceiling and costs nothing when the PCM closes at once.
 
-**10. The reservation is released when the stream closes, when the system is destroyed, and by the bus when the
+**10. A reopen onto the same cards keeps the reservation (Built, from review).** `Open` closes the PCMs and keeps the
+bus and the names; after the new PCMs are open it gives back only the cards the new stream does not use
+(`CardReservation::ReleaseExcept`), and a card already held is neither asked for nor displaced again. Without it every
+change of rate or block in a settings card was a full release and re-acquire: WirePlumber took the card back, the
+desktop's streams moved off and on, and (0.4) the sink's name took another suffix each time.
+
+**10 (continued). The reservation is released when the stream closes, when the system is destroyed, and by the bus when the
 process dies.** `Close` closes the PCMs, then calls `ReleaseName`, stops the service thread and closes the connection.
 `~AlsaSystem` calls `Close`. Nothing is registered with `atexit` and no signal handler is installed.
 *Why:* the specification's order (device, then name). A normal exit destroys the system; an abnormal one - a crash, a
@@ -224,6 +230,11 @@ substream it is listed from what reads without opening it:
   open (the bus's `GetConnectionUnixProcessID` equal to `/proc/asound`'s `owner_pid`: "Reckless Studio", "Jack audio
   server"), else that process's name from `/proc/<pid>/comm` ("pipewire"), else empty.
 
+**Built, from review:** a device this program has open is **never dropped** from the list - its probe cannot run with its
+own stream holding the only substream, so it is listed from the declared channel maps as a busy one is, and `is_busy`
+stays false for it. A probe is **not cached while any direction of the PCM is in use** (a half-busy PCM's probe has no
+channels for the busy way), and the probe after a reserved open is tried again for up to a second until it opens every
+way the device has, and is **never kept partial** (inputs = 0 cached would hide the input for the program's life).
 When a reserved open succeeds on a device that was listed busy, it is probed in full at that moment - after the name
 is held, before the stream's own open - and the cache takes the real channels and rates. **Built (piece 2):** a listing
 made for an open asks the bus nothing (`Enumerate(false)`); only `Devices()` names holders. A busy device's listing is

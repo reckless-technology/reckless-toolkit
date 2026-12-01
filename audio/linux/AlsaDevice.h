@@ -41,4 +41,8 @@ namespace reckless::audio
 /** This back end as DeviceBackends.h chooses between them: "ALSA", and a system for it.
     @return  the descriptor, one object for the program's life */
 const AudioBackend &AlsaBackend();
+
+/** The probes this back end keeps for the program's life forgotten, so the next listing probes every device afresh. For
+    the suites: a device first listed while it is busy is a case a program meets once, at its first listing. */
+void ForgetAlsaProbes();
 } // namespace reckless::audio

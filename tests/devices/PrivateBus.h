@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -252,6 +253,14 @@ class OtherProgram
         return "org.freedesktop.ReserveDevice1.Audio" + std::to_string(card_);
     }
 
+    /** Called, on the thread that serves it, each time it yields the card: after the name is released and before the
+        answer. A case uses it to let go of what else it holds a moment after, as PipeWire does.
+        @param on_yield  what to call */
+    void SetOnYield(std::function<void()> on_yield)
+    {
+        on_yield_ = std::move(on_yield);
+    }
+
     /** @return how many times it was asked to release */
     int Asked() const
     {
@@ -422,6 +431,10 @@ class OtherProgram
                 d.error_init(&error);
                 d.bus_release_name(connection, ServiceName().c_str(), &error); // the card first, then the answer
                 d.error_free(&error);
+                if (on_yield_)
+                {
+                    on_yield_();
+                }
             }
             reply = d.message_new_method_return(message);
             dbus::MessageIterator out;
@@ -453,6 +466,7 @@ class OtherProgram
     std::string               application_;         ///< the `ApplicationName` it exports
     std::int32_t              priority_;            ///< the priority it holds the card at
     OtherAnswer               answer_;              ///< what it does when asked to release
+    std::function<void()>     on_yield_;            ///< called when it yields the card
     dbus::Connection         *connection_{nullptr}; ///< its connection
     bool                      is_owner_{false};     ///< whether it got the name
     std::thread               thread_;              ///< the thread that serves its object

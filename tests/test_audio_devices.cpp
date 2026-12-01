@@ -29,6 +29,7 @@
 
 #include <alsa/asoundlib.h>
 
+#include "AlsaDevice.h"
 #include "BusyHolder.h"
 #include "CardReservation.h"
 #include "devices/PrivateBus.h"
@@ -2365,6 +2366,145 @@ TEST_P(AudioDevices, ListsALoopbackDeviceHeldByAnotherProcessAsBusyWithItsChanne
     EXPECT_FALSE(find().is_busy);
     system_->Close();
 }
+
+TEST_P(AudioDevices, KeepsADeviceListedBusyAtFirstInTheListOnceItsReservedStreamHoldsIt)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "a busy device is listed by ALSA's back end";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const int card = LoopbackCard();
+    if (card < 0)
+    {
+        GTEST_SKIP() << "the test device is not the loopback card";
+    }
+    PrivateBusDaemon daemon;
+    if (daemon.Address().empty())
+    {
+        GTEST_SKIP() << daemon.Why();
+    }
+    using reckless::audio::Direction;
+    const auto find = [this] {
+        const std::vector<DeviceInfo> devices = system_->Devices();
+        const int index = reckless::audio::FindDevice(devices, AlsaRig::kPlayback, Direction::kOutput);
+        return index < 0 ? DeviceInfo{} : devices[static_cast<std::size_t>(index)];
+    };
+    const DeviceInfo free_listing = find();
+    ASSERT_EQ(free_listing.name, AlsaRig::kPlayback);
+    if (free_listing.is_busy)
+    {
+        GTEST_SKIP() << "another program has the loopback's first device open: the shared card is not free";
+    }
+
+    // A desktop's stream on every substream, as it would be at the program's first listing, and the desktop's session
+    // manager yielding the card with its PCM closing a moment after the answer (4 ms measured).
+    int ready[2];
+    ASSERT_EQ(pipe(ready), 0);
+    const pid_t child = fork();
+    if (child == 0)
+    {
+        int held = 0;
+        for (int substream = 0; substream < 8; ++substream)
+        {
+            snd_pcm_t        *pcm  = nullptr;
+            const std::string name = "hw:" + std::to_string(card) + ",0," + std::to_string(substream);
+            held += snd_pcm_open(&pcm, name.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) == 0 ? 1 : 0;
+        }
+        const char                     mark    = static_cast<char>(held);
+        [[maybe_unused]] const ssize_t written = write(ready[1], &mark, 1);
+        pause();
+        _exit(0);
+    }
+    ASSERT_GT(child, 0);
+    char mark = 0;
+    ASSERT_EQ(read(ready[0], &mark, 1), 1);
+    const auto let_go = [&] {
+        kill(child, SIGKILL);
+        waitpid(child, nullptr, 0);
+        close(ready[0]);
+        close(ready[1]);
+    };
+    if (mark != 8)
+    {
+        let_go();
+        GTEST_SKIP() << "another program holds some of the loopback's substreams";
+    }
+    const ScopedBusAddress address(daemon.Address());
+    OtherProgram           desktop(daemon.Address(), card, "WirePlumber", -20, OtherAnswer::kYieldsIfLower);
+    desktop.SetOnYield([child] {
+        std::thread([child] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            kill(child, SIGKILL);
+        }).detach();
+    });
+    ASSERT_TRUE(desktop.IsOwner());
+
+    reckless::audio::ForgetAlsaProbes(); // the program's first listing is made with the card busy
+    const DeviceInfo busy_listing = find();
+    ASSERT_TRUE(busy_listing.is_busy);
+    EXPECT_EQ(busy_listing.output_channels, free_listing.output_channels);
+
+    StreamRequest request                = RequestFor(device, false);
+    request.reservation_application_name = "Reckless Test";
+    Recorder recorder(0, device.channels, Recorder::Play::kSilence);
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    const DeviceInfo ours = find();
+    EXPECT_EQ(ours.name, AlsaRig::kPlayback) << "the device this stream is using never leaves the list";
+    EXPECT_FALSE(ours.is_busy) << "and is not busy to the program that holds it";
+    EXPECT_EQ(ours.output_channels, free_listing.output_channels);
+    EXPECT_EQ(ours.input_channels, free_listing.input_channels) << "no direction is lost to a partial probe";
+    system_->Close();
+    waitpid(child, nullptr, 0);
+    close(ready[0]);
+    close(ready[1]);
+    const DeviceInfo after = find();
+    EXPECT_FALSE(after.is_busy);
+    EXPECT_EQ(after.input_channels, free_listing.input_channels) << "listed both ways again, as when it was free";
+    EXPECT_EQ(after.output_channels, free_listing.output_channels);
+}
+
+TEST_P(AudioDevices, KeepsTheCardsReservationThroughAReopenOnTheSameCard)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "the device reservation is ALSA's";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const int card = LoopbackCard();
+    if (card < 0)
+    {
+        GTEST_SKIP() << "the test device is not the loopback card";
+    }
+    PrivateBusDaemon daemon;
+    if (daemon.Address().empty())
+    {
+        GTEST_SKIP() << daemon.Why();
+    }
+    const ScopedBusAddress address(daemon.Address());
+    OtherProgram           desktop(daemon.Address(), card, "WirePlumber", -20, OtherAnswer::kYieldsIfLower);
+    ASSERT_TRUE(desktop.IsOwner());
+    const std::string service            = reckless::audio::reservation::ServiceName(card);
+    StreamRequest     request            = RequestFor(device, false);
+    request.reservation_application_name = "Reckless Test";
+    Recorder recorder(0, device.channels, Recorder::Play::kSilence);
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    const std::string owner = desktop.OwnerOf(service);
+    ASSERT_FALSE(owner.empty());
+
+    // A change of block in a settings card: the stream is opened again on the same card. The name is never given up
+    // (the desktop's session manager would take the card back the moment it were), and nobody is asked a second time.
+    request.block_size = device.block_size * 2;
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    EXPECT_EQ(desktop.OwnerOf(service), owner) << "the same owner, never released in between";
+    EXPECT_EQ(desktop.Asked(), 1);
+    EXPECT_EQ(system_->Format().reserved_from, "WirePlumber") << "still the line the person is shown";
+    system_->Close();
+    EXPECT_TRUE(desktop.OwnerOf(service).empty());
+}
+
 #endif
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(AudioDevices);
