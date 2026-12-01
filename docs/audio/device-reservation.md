@@ -1,0 +1,461 @@
+# Device reservation on Linux: asking a sound server for the card
+
+A design, not yet built. On a Linux desktop a sound server - PipeWire today, PulseAudio before it - holds every sound
+card. A program that opens `hw:<card>` directly finds the card busy whenever the desktop is playing through it, and
+finds it free only by luck when the desktop is silent. The freedesktop device reservation protocol
+(`org.freedesktop.ReserveDevice1`) is how a program asks the sound server to hand one card over and how the server
+learns when to take it back; JACK and Ardour both use it. This document says how the toolkit's ALSA back end
+(`audio/linux/AlsaDevice.cpp`) is to use it, what the person sees, and what is built in which order.
+
+It was asked for by Reckless Studio (its issue 466): its ALSA open of a USB interface failed with "the device is in
+use - another program, or a sound server such as PipeWire, has it open" because the interface was the desktop's default
+sink and a desktop program had a stream on it; and, the same day, a device held by a second program was missing from
+the device list altogether instead of being listed as busy.
+
+**Read with it:** [native-backends.md](native-backends.md) (the back ends and their seam) and
+[device-tests.md](device-tests.md) (the device suites and what a runner needs).
+
+## Contents
+
+1. [The protocol](#the-protocol)
+2. [What the others do](#what-the-others-do)
+3. [What this machine showed](#what-this-machine-showed)
+4. [Decisions](#decisions)
+5. [The interface](#the-interface)
+6. [The acquire and the release, step by step](#the-acquire-and-the-release-step-by-step)
+7. [What the person sees](#what-the-person-sees)
+8. [Opening through PipeWire instead](#opening-through-pipewire-instead)
+9. [Tests](#tests)
+10. [The pieces](#the-pieces)
+11. [Questions for Jonny](#questions-for-jonny)
+12. [Sources](#sources)
+
+## The protocol
+
+From the specification (Lennart Poettering, 2009, "A simple device reservation scheme with D-Bus"; source 1):
+
+- **Where.** The session bus. Bus activation is not used: a name is owned by whoever holds the card and by nobody else.
+- **The names.** Service `org.freedesktop.ReserveDevice1.<device>`, object `/org/freedesktop/ReserveDevice1/<device>`,
+  interface `org.freedesktop.ReserveDevice1`. For a kernel sound card `<device>` is `Audio<n>`, `n` the numeric ALSA
+  card index: `Audio0`, `Audio2`. **A whole card is reserved, never one direction or one PCM of it.**
+- **Taking a free card.** `RequestName` with `DO_NOT_QUEUE` and `ALLOW_REPLACEMENT`, without `REPLACE_EXISTING`.
+  Owning the name is the right to open the card.
+- **Taking a held card.** Call the owner's `RequestRelease(int32 priority) -> bool`. An owner whose priority is lower
+  closes the card **and then** answers true; the asker then requests the name again with `REPLACE_EXISTING` added. An
+  owner that answers false is not to be asked further. `UnknownMethod`, `NoReply` and `TimedOut` are a "no", not an
+  error.
+- **Priorities.** The whole int32 range, higher wins. 0 is a normal application, negative is "unimportant", positive is
+  a system service. `INT32_MAX` always wins: such an owner requests the name without `ALLOW_REPLACEMENT` and need not
+  implement `RequestRelease` at all. The specification calls this the trivial implementation.
+- **Properties (optional).** `Priority` (int32), `ApplicationName` (string) and `ApplicationDeviceName` (string, the
+  card as the owner names it). They exist for the sentence "Application X is blocking device Y".
+- **Losing it.** An owner watches for `NameLost` and gives the card up if the name is taken from it by force.
+- **A crash.** The bus releases a dead connection's names itself, so a crashed owner's card is free again at once.
+
+## What the others do
+
+| Program | Priority | On a request to release | How it is built |
+|---|---|---|---|
+| WirePlumber (PipeWire's session manager) | -20, configurable (`alsa.reserve.priority`) | Refuses a lower priority; otherwise destroys its device object, then releases the name (answering true) | GDBus, in its `reserve-device` module; the ALSA monitor script drives it (sources 4, 5) |
+| PulseAudio | 0 | Suspends the card and yields to a higher priority | libdbus, the reference `reserve.c` (source 6) |
+| JACK2 | `INT32_MAX` | Never yields: no callback is given, so the name is not replaceable | libdbus, a copy of `reserve.c`; application name "Jack audio server"; `RequestRelease` waits 5 s for its answer and treats a timeout as denied (sources 2, 3) |
+| Ardour (its ALSA back end) | `INT32_MAX` by default | Never yields at that priority | libdbus in a **helper process**, `ardour-request-device`, started before the open and killed after the close; Ardour waits up to 5 s for the helper to print that it has the card (sources 7, 8) |
+
+**What PipeWire's ALSA monitor does**, read from WirePlumber's `alsa.lua` (0.4.17 as installed, and the same logic on
+its main branch):
+
+- For every card it creates a reservation `Audio<card>`, application name "WirePlumber", priority -20, and acquires it
+  before creating the card's device. It "keeps the device acquired at all times".
+- On `RequestRelease` from a priority that is not lower than its own it destroys its device object (the card's sinks
+  and sources leave the graph, and streams on them move to another sink) and releases the name.
+- While somebody else owns the name its reservation is in the state `busy` and the device stays destroyed.
+- **When the name becomes free its state turns `available`, it acquires again and recreates the device.** That is the
+  take-back: nothing has to tell PipeWire, releasing the name is enough, and a crash releases it too.
+
+Two consequences worth stating. A program that opens the card **without** the reservation while PipeWire's device is
+idle (PipeWire closes an idle PCM after a few seconds) succeeds, and PipeWire then fails to open its own sink the next
+time the desktop plays: the reservation is what makes the handover clean, not only what makes it possible. And the
+reservation is advisory: nothing in the kernel enforces it, so an open can still find the card busy.
+
+## What this machine showed
+
+Read on a Linux Mint 22 desktop, PipeWire 1.0.5, WirePlumber 0.4.17, on 2026-11-30, with a USB interface as the default
+sink and a stream playing:
+
+- `busctl --user list` shows `org.freedesktop.ReserveDevice1.Audio0` to `Audio4`, every one owned by `wireplumber`,
+  each with `ApplicationName` "WirePlumber", `Priority` -20 and `ApplicationDeviceName` such as
+  `alsa_card.usb-<vendor>_<model>-00`.
+- `/proc/asound/card2/pcm0p/sub0/status` reads `state: RUNNING` and `owner_pid : <the pipewire daemon's>`, and
+  `hw_params` beside it reads `channels: 12`, `rate: 48000`. **The process that has the PCM open is `pipewire`, not
+  `wireplumber`**, which owns the name: two processes.
+- `/proc/asound/card2/pcm0p/info` reads `subdevices_count: 1`, `subdevices_avail: 0`: a PCM is busy when none of its
+  substreams is available, which ALSA's control interface reports without opening anything
+  (`snd_pcm_info_get_subdevices_avail`).
+- `libdbus-1.so.3` is installed (267 installed packages depend on it); `libsystemd.so.0` is installed with no
+  development files; the Studio binary links none of libdbus, libsystemd or GIO today.
+
+Not yet measured, and owed by the toolkit piece: how long after WirePlumber answers true the PipeWire daemon has
+actually closed the PCM (decision 9 allows for it), and whether the default sink and its streams return to the card by
+themselves when it comes back.
+
+## Decisions
+
+**1. The reservation lives in the ALSA back end, around the open and the close of a card's own PCM.** `AlsaSystem::Open`
+acquires `Audio<card>` for each card the stream opens, before the first `snd_pcm_open`; `AlsaSystem::Close` releases
+after the last `snd_pcm_close`.
+*Why:* the specification's order is name first, then device, and device closed before the name is given up. Every
+Reckless program that opens a card directly wants it, and no other back end does: JACK's server reserves for itself,
+and Windows and macOS have no such arrangement. A plugin PCM (`default`, `pulse`) is no card and reserves nothing.
+
+**2. A product asks for it; it is off unless asked.** A new member of `StreamRequest`, appended:
+`reservation_application_name`, empty by default. Empty means the open is exactly what it is today.
+*Why:* a shared class never changes behavior once a product has shipped with it, and five products have shipped on
+this open. It is also where the holder's name comes from - the toolkit knows no product, so the product says what
+`ApplicationName` reads ("Reckless Studio").
+
+**3. The priority is `INT32_MAX`: a held card is never given up while the stream is open.** The name is requested
+without `ALLOW_REPLACEMENT`, and `RequestRelease` answers false to everybody.
+*Why:* it is what JACK2 and Ardour do, and for the same reason: a recording in progress must not have its device
+pulled by another program starting up. It is also the specification's trivial implementation, so there is no
+cross-thread teardown of a running stream to build and test. A product that one day wants to yield gets a second
+member of the request then; nothing shipped changes. (Question 1.)
+
+**4. D-Bus is spoken through libdbus, loaded by name at run time, with the declarations written out in the loader.**
+A new `audio/linux/DBusLoader.cpp` opens `libdbus-1.so.3` with `dlopen` the first time a reservation is wanted and
+looks up the two dozen functions used; nothing is linked and no development package is needed to build.
+*Why:* it is the toolkit's own way twice over - libjack (`JackLoader.cpp`) and libcurl (`net/linux/TransportLinux.cpp`,
+which declares curl's types itself and includes none of its headers). Weighed against the others:
+
+| Choice | For | Against |
+|---|---|---|
+| **libdbus, loaded at run time** | On every desktop that has a session bus at all; a stable C ABI since 1.0; what JACK2, PulseAudio and Ardour use for this very protocol; AFL-2.1 or GPL-2.0-or-later, and never linked or shipped | A low-level API; needs a thread to dispatch (decision 6) |
+| sd-bus (`libsystemd.so.0`) | A better API | Absent on a distribution without systemd; no gain for six calls |
+| GDBus (GIO) | What WirePlumber uses | Brings GLib's object system and a main loop into a program that has neither |
+| A wire client of the toolkit's own | No library at all | The authentication handshake and the marshalling become ours to keep correct for ever: machinery, for no behavior a person can see |
+| A helper process, Ardour's way | Isolates the bus from the program | A second binary to build, sign, package and find at run time, and a pipe protocol between the two |
+
+**5. No library, no bus, or a bus that will not answer: the card is opened without a reservation, as it is today.**
+The loader finding no libdbus, no session bus address, a connection refused: each is "no reservation", never a failed
+open. The session bus is found only where it is declared - `DBUS_SESSION_BUS_ADDRESS`, else the socket
+`$XDG_RUNTIME_DIR/bus` - and connected to by address (`dbus_connection_open_private`, then `dbus_bus_register`).
+*Why:* an ssh session, a container and a CI runner have no session bus and must keep working. libdbus's own
+`dbus_bus_get` may **start** a bus daemon when it finds none (autolaunch under X11); opening by address cannot.
+
+**6. One private connection, exit-on-disconnect off, served by one small thread while a card is held.** The connection
+is the back end's own (`dbus_connection_open_private`), `dbus_connection_set_exit_on_disconnect(connection, false)` is
+called before anything else, and a thread of ordinary priority runs `dbus_connection_read_write_dispatch` with a 200 ms
+wait for as long as a name is held. It answers `RequestRelease` (false), `Properties.Get` and `GetAll`, and
+`Introspect`.
+*Why:* a private connection, because a hosted plugin or a file dialog in the same process may be using libdbus's
+shared one. Exit-on-disconnect, because libdbus's default is to call `_exit` when the bus goes away, which would take
+a session's unsaved work with it. A thread, because an owner that never reads its socket leaves every caller of its
+properties waiting for a timeout - and the properties are how the next program names us to its user. JACK2 does the
+same from its server loop (`audio_reserve_loop`, the same 200 ms). The audio thread never touches the bus.
+
+**7. Asking takes at most 2 seconds, and a refusal is final for that open.** `RequestRelease` is sent with a 2000 ms
+timeout from the thread that called `Open`. False, `UnknownMethod`, `NoReply` and `TimedOut` all mean refused, and the
+open fails with the sentence of [What the person sees](#what-the-person-sees) without touching the device.
+*Why:* the specification says the method "is supposed to return quickly" and that the three errors are a no. JACK2
+waits 5 s; WirePlumber answers at once, and 2 s is as long as a settings card should hang on a program that is stuck.
+Refusing without opening is the point of the protocol: opening behind the back of a JACK server that said no would
+either fail anyway or break it.
+
+**8. A stream on two cards reserves both, and gives the first back if the second is refused.**
+*Why:* a whole card is reserved, and an input on one interface with an output on another is two cards. Holding one
+while failing to open is a card taken from the desktop for nothing.
+
+**9. After a card is taken from another holder, a busy open is retried for up to one second.** Only then: `EBUSY` from
+`snd_pcm_open` is retried every 50 ms until it opens or a second has passed. A card that was free, or held by nobody,
+is opened once.
+*Why:* WirePlumber owns the name and answers true once it has destroyed its device object, but the PCM is open in the
+PipeWire daemon, another process (measured: `owner_pid` is `pipewire`'s), so the close can land a moment after the
+answer. Ardour's helper allows 500 ms on its own yield path. The second is a ceiling to be checked against the measured
+handover on the first machine it runs on, and written here with the figure.
+
+**10. The reservation is released when the stream closes, when the system is destroyed, and by the bus when the
+process dies.** `Close` closes the PCMs, then calls `ReleaseName`, stops the service thread and closes the connection.
+`~AlsaSystem` calls `Close`. Nothing is registered with `atexit` and no signal handler is installed.
+*Why:* the specification's order (device, then name). A normal exit destroys the system; an abnormal one - a crash, a
+kill, a debugger's stop - closes the socket, and the bus daemon releases a dead connection's names itself, so the card
+goes back to PipeWire exactly as fast either way. A signal handler would add risk and no coverage.
+
+**11. Listing a device never reserves and never asks anybody to release.** `Devices()` and the probe behind it stay as
+they are: a card that is idle is opened for a moment to be probed, with no name requested.
+*Why:* listing runs every time a settings card opens. Taking every card from the desktop to draw a menu would stop
+the person's music to show them a list.
+
+**12. A device that is present but busy is listed, marked busy, with its holder named where the system says who.**
+`DeviceInfo` gains `is_busy` and `busy_holder`, appended after `is_usb`. Today `Enumerate()` drops a PCM that will not
+open either way ("in use since before the program started"); instead, where a card's PCM reports no available
+substream it is listed from what reads without opening it:
+
+- its directions, from `snd_ctl_pcm_info` for each stream;
+- its channels each way, from the largest channel map the driver declares (`snd_pcm_query_chmaps_from_hw`, which the
+  channel names already use), else the `channels:` line of the running substream's `hw_params` in `/proc/asound`;
+- its rates left empty, which `DeviceInfo::Lists` already reads as "takes any";
+- `is_busy` read fresh on every listing (a control read, no open), for a cached device as for a new one, and false for
+  a PCM this process has open itself;
+- `busy_holder`: the holder's own `ApplicationName` where the reservation's owner **is** the process that has the PCM
+  open (the bus's `GetConnectionUnixProcessID` equal to `/proc/asound`'s `owner_pid`: "Reckless Studio", "Jack audio
+  server"), else that process's name from `/proc/<pid>/comm` ("pipewire"), else empty.
+
+When a reserved open succeeds on a device that was listed busy, it is probed in full at that moment - after the name
+is held, before the stream's own open - and the cache takes the real channels and rates.
+*Why:* a device that vanishes reads as a fault in the interface or the cable; "in use by pipewire" is the truth and
+tells the person what to do. The holder rule keeps the two cases apart: PipeWire's name is owned by `wireplumber`
+while `pipewire` has the PCM, and "WirePlumber" means nothing to somebody who knows it as PipeWire. A product that
+does not read the new fields lists the device and learns it is busy when the open says so, which is what happens today
+for a device that became busy after it was first probed.
+
+**13. A busy device is still a choice.** `is_busy` describes; it disables nothing. With a reservation asked for, opening
+a device PipeWire holds is the normal case and succeeds.
+*Why:* on a desktop every card is PipeWire's most of the time. Greying out what the open would be given defeats the
+feature.
+
+**14. No PipeWire back end, and no falling back to PipeWire by itself.** See
+[Opening through PipeWire instead](#opening-through-pipewire-instead).
+
+## The interface
+
+Three additions to `audio/AudioDevice.h`, each appended so that a positional initializer of the older members still
+means what it did:
+
+```cpp
+struct StreamRequest
+{
+    // ... the members there today ...
+
+    /** The name this program reserves the stream's cards under (org.freedesktop.ReserveDevice1's ApplicationName), as
+        a person knows it: "Reckless Studio". Empty - the default - reserves nothing and opens as before. Read by the
+        ALSA back end for a card's own PCM; every other back end and a plugin PCM ignore it. */
+    std::string reservation_application_name;
+};
+
+struct DeviceInfo
+{
+    // ... the members there today, is_usb the last ...
+
+    /** True when another process has the device open now and the back end can tell (ALSA). */
+    bool is_busy{false};
+
+    /** Who has it, as the system names them, or empty where it does not say: "Jack audio server", "pipewire". */
+    std::string busy_holder;
+};
+```
+
+New files, all under `audio/linux/`, none of them including a D-Bus header:
+
+| File | What it holds |
+|---|---|
+| `DBusLoader.h`, `DBusLoader.cpp` | libdbus opened by name and its functions looked up once, in a library of its own (`reckless_dbus_loader`, as `reckless_jack_loader` is); each call answers "no bus" where the library or a symbol is missing |
+| `ReservationBus.h` | The seam the logic is written against: request a name, release it, call `RequestRelease`, read a property, ask who owns a name and what its process is, serve the object. Two implementations: the real one and a test's |
+| `DBusReservationBus.cpp` | The seam on the loader: the private connection, the service thread, the object's three interfaces |
+| `CardReservation.h`, `CardReservation.cpp` | The protocol's logic on the seam, with no D-Bus and no ALSA in it: acquire a card, release it, describe a holder. Its result is one of held, no bus, or refused with the holder's `ApplicationName` |
+
+`AlsaDevice.cpp` gains the calls in `Open` and `Close`, the retry of decision 9, the sentences, and the busy listing in
+`Enumerate()`. `Candidate::card` already carries the numeric card index the name is built from.
+
+## The acquire and the release, step by step
+
+`Open`, for each distinct card among the stream's devices, when `reservation_application_name` is not empty:
+
+1. Connect, if not connected. No library or no bus: go on to the open with no reservation (decision 5).
+2. `RequestName("org.freedesktop.ReserveDevice1.Audio<n>", DO_NOT_QUEUE)`. Primary owner, or already owner: held, and
+   nobody was displaced. Export the object and start the service thread.
+3. Otherwise read the owner's `ApplicationName` (for the sentence, kept even if the next step fails), then call
+   `RequestRelease(INT32_MAX)` with the 2 s timeout.
+4. False or one of the three errors: refused. Release any card already taken for this open and fail.
+5. True: `RequestName` again with `REPLACE_EXISTING | DO_NOT_QUEUE`. Not primary owner now: refused, as step 4 (another
+   program took it in between).
+6. Held, and somebody was displaced: the open that follows retries a busy device for a second (decision 9).
+
+`Close`: stop the stream, close both PCMs, `ReleaseName` for each card, stop the service thread, close the connection.
+
+If the bus connection is lost while a stream runs, the stream keeps running: the bus has released the name, PipeWire
+will try to take the card back and find it busy until the stream closes. Nothing is torn down for it.
+
+## What the person sees
+
+The toolkit's `LastError()` texts, which a product shows as they are or wraps. `X` is the device's listed name.
+
+| Case | The sentence |
+|---|---|
+| The holder refused, and says who it is | `'X' would not open on ALSA: Jack audio server is using it and would not release it` |
+| The holder refused and exports no name | `'X' would not open on ALSA: another program has reserved it and would not release it` |
+| Busy, nobody holds a reservation, and `/proc/asound` names the process | `'X' would not open for output on ALSA: pipewire (process 1467) has it open` |
+| Busy and nothing says who (today's sentence, kept) | `'X' would not open for output on ALSA: the device is in use - another program, or a sound server such as PipeWire, has it open` |
+| The holder released it and it stayed busy for the whole second | `'X' would not open for output on ALSA: WirePlumber released it, but pipewire (process 1467) still has it open` |
+
+Nothing is said when the reservation simply works, and nothing when there is no bus: the open either succeeds or fails
+with one of the last three. In a device list a product shows `busy_holder` beside the name - "in use by pipewire" -
+and leaves the device selectable (decision 13).
+
+## Opening through PipeWire instead
+
+**Studio should not grow a PipeWire back end, and should not fall back to PipeWire by itself; it already lists two
+ways through PipeWire, and its refusal sentence should name the first of them.**
+
+What exists today, with no new code:
+
+- **"Default ALSA Device"** - the `default` PCM, which on a PipeWire desktop is PipeWire's ALSA plugin (`aplay -L` on
+  the machine above: "Default ALSA Output (currently PipeWire Media Server)"). The ALSA back end lists it first.
+- **JACK** - the JACK back end loads `libjack.so.0` by name, and where that library is PipeWire's (`pipewire-jack`) the
+  program is a PipeWire client with JACK's semantics. The loader already knows which it loaded.
+
+Why no more than that:
+
+- **It is the wrong default for a recorder.** Through the graph the block is PipeWire's quantum (1024 frames at 48 kHz
+  by default, 21 ms, where a direct open runs 64 to 256), the rate is the graph's and other rates are resampled, and
+  the channels are the card's profile's - two, unless the person has chosen the Pro Audio profile - where a direct open
+  has all eighteen of an eighteen-input interface. A person tracking wants the card; the reservation gives it to them.
+- **It is the right answer in one case**, and the person can already choose it: the holder will not release (a JACK
+  server), or they want the desktop's sound and Studio's on one card at once, to listen or to mix. So when an open is
+  refused and "Default ALSA Device" is listed, Studio's message adds one sentence naming it.
+- **A silent fallback would be a lie about latency and channels.** The stream would open, at a quarter of the
+  channels and four times the buffer, with nothing to say why. No feature over an unreliable one.
+- **A native PipeWire back end** (libpipewire) would be a third way to the same graph, with a library, a main loop and
+  a device suite of its own to keep, and nothing the JACK back end on `pipewire-jack` does not already give.
+
+## Tests
+
+All on Linux. **None of them touches the real session bus**: a test that did would take the developer's sound cards
+from their desktop. Every case below runs against a fake or against a bus daemon of the test's own.
+
+**The faked bus** - `tests/test_card_reservation.cpp`, in `reckless_audio_test` (no device, no daemon, so it runs on
+the hosted runners too). `CardReservation` on an in-memory `ReservationBus`:
+
+1. A free name: held, nobody asked, the object exported with `ApplicationName` as given and `Priority` `INT32_MAX`.
+2. A holder that yields: `RequestRelease` called once with `INT32_MAX`, the name requested again with
+   `REPLACE_EXISTING`, held, and "somebody was displaced" reported for decision 9.
+3. A holder that answers false: refused, carrying the holder's `ApplicationName`; the name never requested a second
+   time.
+4. `UnknownMethod`, `NoReply`, `TimedOut`: each refused, none an error.
+5. A holder with no `ApplicationName`: refused with an empty holder (the second sentence).
+6. The name taken by a third party between the yes and the second request: refused.
+7. No bus: "no bus", and nothing else called.
+8. Two cards, the second refused: the first released again, in that order.
+9. Release: `ReleaseName` called once per held card; a second release does nothing.
+10. Our own `RequestRelease` handler answers false to every priority, `INT32_MAX` included.
+11. The name: card 0 is `org.freedesktop.ReserveDevice1.Audio0` and `/org/freedesktop/ReserveDevice1/Audio0`; card 12
+    likewise.
+
+**A real bus of the test's own** - `tests/test_reservation_bus.cpp`, a CTest `reservation_bus`. The fixture starts
+`dbus-daemon --session --nofork --print-address` on a socket in the test's scratch folder, points the code at that
+address, and kills the daemon in its teardown; it is skipped with its reason where there is no `dbus-daemon` or no
+libdbus, and fails instead where `RECKLESS_AUDIO_REQUIRE` lists `Reservation` (CI's Linux job, which installs the
+`dbus-daemon` package). A second connection in the test plays the other program, on a card number no machine has
+(`Audio999`):
+
+12. Free name: `busctl`-visible ownership is ours (asserted through the second connection's `GetNameOwner`), and our
+    properties read back over the bus.
+13. The other program holds at -20 and yields: we end up owner; it saw exactly one `RequestRelease(INT32_MAX)`.
+14. The other program holds at `INT32_MAX` and answers false: refused, with its name in the result.
+15. The other program holds and never reads its socket: refused after the timeout, in under 3 s.
+16. The other program asks us to release: it is answered false and we still own the name.
+17. **A crash**: a child process acquires the name and is killed with `SIGKILL`; the name has no owner within a second.
+18. The daemon is killed while we hold a name: the process is still alive (exit-on-disconnect is off), and release
+    and a later acquire both return "no bus" without hanging.
+19. With no address in the environment and no `$XDG_RUNTIME_DIR/bus`: "no bus", and **no `dbus-daemon` process was
+    started** (decision 5's autolaunch).
+
+**The ALSA back end** - cases added to `tests/test_audio_devices.cpp`, on the loopback card, with the private bus:
+
+20. A stream opened with a reservation name owns `Audio<loopback's card>` while open and not after `Close`, nor after
+    the system is destroyed without `Close`.
+21. A stream opened with the name empty requests nothing (the bus saw no `RequestName`): the shipped behavior.
+22. A fake holder that refuses: `Open` is false, `LastError()` is the first sentence, and the PCM was never opened
+    (the loopback's substream still reads `closed`).
+23. The `default` PCM with a reservation name: nothing requested.
+24. Busy listing: with the loopback PCM's every substream held open by a child process, `Devices()` still lists the
+    device, `is_busy` true, `busy_holder` the child's process name, channels as when free; after the child exits,
+    `is_busy` false on the next listing.
+25. The sentences: `Describe` for a busy PCM held by a known process gives the third sentence; with `/proc/asound`
+    unreadable, the fourth.
+
+**By hand, on a PipeWire desktop with a USB interface as the default sink** (the Linux machine that has one; nothing
+in CI has a sound server), written into [device-tests.md](device-tests.md) with what was measured and on what:
+
+26. Desktop audio playing; open the interface from the device suite's tool with a reservation name. The open
+    succeeds; `pactl list short sinks` no longer lists the interface; the desktop's stream has moved to another sink.
+    Record the time from `RequestRelease`'s answer to the first successful `snd_pcm_open` (decision 9's figure).
+27. Close. The sink is back, and how long that took; whether it is the default again and the stream returned to it.
+28. Kill the program with `SIGKILL` while it holds the card: the sink comes back as in 27.
+29. With a JACK server (`jackd -d alsa`) holding the interface: the open is refused with "Jack audio server is using
+    it and would not release it", and the server is undisturbed.
+
+## The pieces
+
+Each is one pull request. The toolkit's are in order; Studio's follows the second.
+
+**Piece 1 - toolkit: the reservation.**
+Files: `audio/linux/DBusLoader.h`, `DBusLoader.cpp`, `ReservationBus.h`, `DBusReservationBus.cpp`,
+`CardReservation.h`, `CardReservation.cpp` (new); `audio/AudioDevice.h` (`StreamRequest::reservation_application_name`);
+`audio/linux/AlsaDevice.cpp` (`Open`, `Close`, `OpenSide`'s retry, `Describe`); `CMakeLists.txt`
+(`reckless_dbus_loader`, the new sources, the two suites); `tests/test_card_reservation.cpp`,
+`tests/test_reservation_bus.cpp`, `tests/test_audio_devices.cpp`; `tools/audio-test-devices.sh` (the `dbus-daemon`
+package); `.github/workflows/build.yml` (`Reservation` in the Linux job's `RECKLESS_AUDIO_REQUIRE`);
+`docs/audio/native-backends.md`, `docs/audio/device-tests.md`, this document (the measured figures in place of "not
+yet measured"); `NOTICE` if a line for a run-time library is the custom (libjack's and libcurl's are the precedent).
+Done means: cases 1 to 23 and 25 green; the toolkit's CI green, its `consumers` job included; no product's behavior
+changed (case 21, and every existing device case untouched); Doxygen's warnings log empty; by-hand cases 26 to 29 run
+once and their figures written into `device-tests.md` with the machine's description and the date.
+
+**Piece 2 - toolkit: a busy device is listed.**
+Files: `audio/AudioDevice.h` (`DeviceInfo::is_busy`, `busy_holder`); `audio/linux/AlsaDevice.cpp` (`Enumerate`, the
+probe cache's re-probe on a reserved open); `tests/test_audio_devices.cpp`; `docs/audio/native-backends.md`.
+Done means: case 24 green; a device held by another process appears in `Devices()` with its channels; a product that
+ignores the new members lists it as an ordinary device; CI green.
+
+**Piece 3 - Studio: the pull and the sentence.**
+Files (in `reckless-studio`): `external/reckless-toolkit` (by `tools/toolkit-pull.sh`); `src/session/AudioHost.cpp`
+(the request's `reservation_application_name` set to the product's name); `src/session/AudioHost.h` and
+`src/app/shell/AudioDevices.h`, `AudioDevices.cpp` (`DeviceChoice` carrying `is_busy` and `busy_holder`);
+`src/app/shell/DialogHost.cpp` (the Audio card's list showing "in use by ..." beside a busy device, still selectable);
+`src/app/shell/ShellController.cpp` (on a refusal, the added sentence naming "Default ALSA Device" where it is listed);
+`src/session/SimulatedAudio.cpp` and the test doubles that build a `DeviceChoice`; their tests under `tests/session/`
+and `tests/app/shell/`; Studio's user guide where it describes choosing a device on Linux.
+Done means: with desktop audio playing through the interface, choosing it in Studio's Audio card opens it and the
+desktop's sound moves away; quitting Studio returns the card to the desktop; a second Studio lists the interface as
+"in use by Reckless Studio" and its open is refused with that name; Studio's suites green on the three platforms
+(Windows and macOS unchanged: the members are ignored there).
+
+## Questions for Jonny
+
+**1. Should a Reckless program ever give a card up to another program that asks while its stream is open?**
+Recommended: **no** (priority `INT32_MAX`, as JACK and Ardour; decision 3). The cost is that a JACK server started
+while Studio has the card is refused until Studio lets go, which is what a person recording would want.
+
+**2. Should Studio hold the card for as long as its device is open, even in the background and stopped?**
+Recommended: **yes for now**. The desktop has no sound on that card while Studio is open, exactly as with ASIO on
+Windows; a later "release the device when Studio is in the background and not rolling" setting is a separate backlog
+item, since it has to be safe against a record-armed session.
+
+**3. Should Studio take the card from PipeWire without asking first?**
+Recommended: **yes, silently**, as JACK and Ardour do: choosing the device is the request. Whatever was playing on it
+moves to another output or goes quiet, and comes back when Studio closes. Asking each time would put a dialog in
+front of every launch on every PipeWire desktop.
+
+## Sources
+
+Read on 2026-11-30.
+
+1. The specification, `reserve.txt`, Lennart Poettering, 2009: `http://git.0pointer.net/reserve.git/tree/reserve.txt`
+   (read through the Internet Archive's copy, the site being unreachable that day).
+2. JACK2, `dbus/reserve.c` (the reference implementation, with the 5 s `RequestRelease` timeout and the three errors
+   treated as denied): `https://github.com/jackaudio/jack2/blob/develop/dbus/reserve.c`
+3. JACK2, `dbus/audio_reserve.c` (`audio_acquire`: "Jack audio server", `INT32_MAX`, no callback; `audio_reserve_loop`):
+   `https://github.com/jackaudio/jack2/blob/develop/dbus/audio_reserve.c`
+4. WirePlumber, `modules/module-reserve-device/reserve-device.c` (the refusal of a lower priority, the name flags, the
+   forced release on a lost name):
+   `https://gitlab.freedesktop.org/pipewire/wireplumber/-/blob/master/modules/module-reserve-device/reserve-device.c`
+5. WirePlumber, `src/scripts/monitors/alsa.lua` (priority -20, "keeps the device acquired at all times", acquire again
+   on `available`): `https://gitlab.freedesktop.org/pipewire/wireplumber/-/blob/master/src/scripts/monitors/alsa.lua`;
+   and the installed 0.4.17 copy, `/usr/share/wireplumber/scripts/monitors/alsa.lua`, with
+   `main.lua.d/50-alsa-config.lua` (`alsa.reserve = true`).
+6. PulseAudio, `src/modules/reserve-wrap.c` (priority 0, "PulseAudio Sound Server"):
+   `https://github.com/pulseaudio/pulseaudio/blob/master/src/modules/reserve-wrap.c`
+7. Ardour, `libs/ardouralsautil/request_device.c` (the helper: `INT32_MAX` by default, the 500 ms on its yield path):
+   `https://github.com/Ardour/ardour/blob/master/libs/ardouralsautil/request_device.c`
+8. Ardour, `libs/backends/alsa/alsa_audiobackend.cc` (`AlsaDeviceReservation::acquire_device`: the helper started with
+   `Audio<n>`, the 5 s wait, the release after the close):
+   `https://github.com/Ardour/ardour/blob/master/libs/backends/alsa/alsa_audiobackend.cc`
