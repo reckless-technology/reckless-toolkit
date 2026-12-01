@@ -43,6 +43,7 @@ enum class ShortcutKey
     kF10,       ///< the tenth function key
     kF11,       ///< the eleventh function key
     kF12,       ///< the twelfth function key
+    kInsert,    ///< the insert key (the help key on a Mac's extended keyboard; a laptop has none)
 };
 
 /**
@@ -64,6 +65,14 @@ struct Shortcut
         screen. Never set on Windows and Linux, where Control is the primary modifier, so a shortcut with it chooses
         nothing there. */
     bool control{false};
+    /** For a shortcut: the key is the numeric keypad's, and only a press of that key matches (Matches), however Num
+       Lock stands. For a press: the key is from the keypad, and `key` is the character it is marked with (a digit, '.',
+        '+', '-', '*' or '/') or kReturn for its Enter, by the key's position. A shortcut with this false is matched
+        from either block, as before: Primary('+') is the keypad's plus too. */
+    bool keypad{false};
+    /** For a press only: the moving key a keypad key is when Num Lock is off (kLeft for the 4, kHome for the 7), where
+        a platform reports it so - what a shortcut with `keypad` false has always matched there. kNone otherwise. */
+    ShortcutKey navigation{ShortcutKey::kNone};
 
     /** The primary modifier with a character key: Cmd+key on macOS, Ctrl+key elsewhere.
         @param character  the key's character, unshifted: a letter in lower case, a digit or a mark
@@ -72,7 +81,7 @@ struct Shortcut
         @return           the shortcut */
     static Shortcut Primary(char32_t character, bool shift = false, bool alt = false)
     {
-        return {ShortcutKey::kCharacter, Lowered(character), true, shift, alt, false};
+        return {ShortcutKey::kCharacter, Lowered(character), true, shift, alt, false, false, ShortcutKey::kNone};
     }
 
     /** The primary modifier with a named key: Cmd+key on macOS, Ctrl+key elsewhere.
@@ -82,7 +91,7 @@ struct Shortcut
         @return       the shortcut */
     static Shortcut Primary(ShortcutKey key, bool shift = false, bool alt = false)
     {
-        return {key, 0, true, shift, alt, false};
+        return {key, 0, true, shift, alt, false, false, ShortcutKey::kNone};
     }
 
     /** A key with no primary modifier: a function key, an arrow, a letter alone for a view that takes no typing.
@@ -92,7 +101,7 @@ struct Shortcut
         @return       the shortcut */
     static Shortcut Plain(ShortcutKey key, bool shift = false, bool alt = false)
     {
-        return {key, 0, false, shift, alt, false};
+        return {key, 0, false, shift, alt, false, false, ShortcutKey::kNone};
     }
 
     /** A character key with no primary modifier.
@@ -102,7 +111,7 @@ struct Shortcut
         @return           the shortcut */
     static Shortcut Plain(char32_t character, bool shift = false, bool alt = false)
     {
-        return {ShortcutKey::kCharacter, Lowered(character), false, shift, alt, false};
+        return {ShortcutKey::kCharacter, Lowered(character), false, shift, alt, false, false, ShortcutKey::kNone};
     }
 
     /** Whether this names no key.
@@ -117,12 +126,30 @@ struct Shortcut
         @return         true when it chooses this shortcut */
     bool Matches(const Shortcut &pressed) const noexcept
     {
-        if (empty() || pressed.key != key || pressed.primary != primary || pressed.shift != shift ||
-            pressed.alt != alt || pressed.control != control)
+        if (empty() || pressed.primary != primary || pressed.shift != shift || pressed.alt != alt ||
+            pressed.control != control)
         {
             return false;
         }
-        return key != ShortcutKey::kCharacter || Lowered(pressed.character) == Lowered(character);
+        if (keypad && !pressed.keypad)
+        {
+            return false; // a keypad shortcut is chosen from the keypad only
+        }
+        if (IsSameKey(pressed.key, pressed.character))
+        {
+            return true;
+        }
+        // A keypad key with Num Lock off is also the moving key it is marked with, where the platform says so.
+        return !keypad && pressed.navigation != ShortcutKey::kNone && pressed.navigation == key;
+    }
+
+    /** Whether a key and character are this shortcut's.
+        @param other_key        the key
+        @param other_character  its character, for kCharacter
+        @return                 true for the same key */
+    bool IsSameKey(ShortcutKey other_key, char32_t other_character) const noexcept
+    {
+        return other_key == key && (key != ShortcutKey::kCharacter || Lowered(other_character) == Lowered(character));
     }
 
     /** A letter in lower case; anything else as it is.
@@ -214,11 +241,18 @@ inline std::string ShortcutText(const Shortcut &shortcut, bool mac)
     case ShortcutKey::kPageDown:
         key = mac ? "\xe2\x87\x9f" : "PgDn"; // a double arrow down
         break;
+    case ShortcutKey::kInsert:
+        key = "Ins";
+        break;
     case ShortcutKey::kNone:
         break;
     default:
         key = "F" + std::to_string(static_cast<int>(shortcut.key) - static_cast<int>(ShortcutKey::kF1) + 1);
         break;
+    }
+    if (shortcut.keypad)
+    {
+        key = "Num " + key; // the keypad's own key: "Num 0", "Num Enter", "Num +"
     }
     if (mac)
     {
@@ -441,17 +475,29 @@ class MenuBarController
         @return         the entry, or null for none */
     const MenuEntry *FindShortcut(const Shortcut &pressed) const
     {
+        const MenuEntry *found = nullptr;
         for (const MenuEntry *entry : commands_)
         {
-            const bool matches = entry->shortcut.Matches(pressed) ||
-                                 std::any_of(entry->other_shortcuts.begin(), entry->other_shortcuts.end(),
-                                             [&pressed](const Shortcut &other) { return other.Matches(pressed); });
-            if (matches && Reachable(*entry))
+            if (!Reachable(*entry))
+            {
+                continue;
+            }
+            // Where a keypad key matches a shortcut of the keypad's own and another of either block, the keypad's wins.
+            const auto is_keypad = [&pressed](const Shortcut &s) { return s.keypad && s.Matches(pressed); };
+            if (is_keypad(entry->shortcut) ||
+                std::any_of(entry->other_shortcuts.begin(), entry->other_shortcuts.end(), is_keypad))
             {
                 return entry;
             }
+            const bool matches = entry->shortcut.Matches(pressed) ||
+                                 std::any_of(entry->other_shortcuts.begin(), entry->other_shortcuts.end(),
+                                             [&pressed](const Shortcut &other) { return other.Matches(pressed); });
+            if (matches && found == nullptr)
+            {
+                found = entry;
+            }
         }
-        return nullptr;
+        return found;
     }
 
     /** The entries of a menu as a drawn menu's rows (view::Menu): each one's command number its id, its shortcut's

@@ -33,6 +33,7 @@
 
 #include "../../window/mac/ClipboardMac.h" // the child window's too: not on an include path
 #include "AppPlatform.h"
+#include "KeyCodeShortcut.h"
 #include "OpenFileQueue.h"
 #include "SkiaCanvas.h"
 #include "TerminateRequest.h"
@@ -466,13 +467,16 @@ Shortcut StrokeOf(NSEvent *event)
     stroke.primary                   = (flags & NSEventModifierFlagCommand) != 0;
     stroke.shift                     = (flags & NSEventModifierFlagShift) != 0;
     stroke.alt                       = (flags & NSEventModifierFlagOption) != 0;
+    if (NameKeypadOrInsert([event keyCode], stroke)) // the keypad's keys, its Enter, and Insert's place
+    {
+        return stroke;
+    }
     switch ([event keyCode])
     {
     case 53:
         stroke.key = ShortcutKey::kEscape;
         return stroke;
     case 36:
-    case 76:
         stroke.key = ShortcutKey::kReturn;
         return stroke;
     case 48:
@@ -556,6 +560,10 @@ NSString *KeyEquivalentOf(const Shortcut &shortcut, NSEventModifierFlags &mask)
     {
         mask |= NSEventModifierFlagOption;
     }
+    if (shortcut.keypad)
+    {
+        mask |= NSEventModifierFlagNumericPad; // the menu item's key is the keypad's
+    }
     unichar key = 0;
     switch (shortcut.key)
     {
@@ -609,6 +617,9 @@ NSString *KeyEquivalentOf(const Shortcut &shortcut, NSEventModifierFlags &mask)
         break;
     case ShortcutKey::kPageDown:
         key = NSPageDownFunctionKey;
+        break;
+    case ShortcutKey::kInsert:
+        key = NSInsertFunctionKey;
         break;
     default:
         key = static_cast<unichar>(NSF1FunctionKey +

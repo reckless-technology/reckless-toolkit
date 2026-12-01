@@ -81,6 +81,29 @@ action included. The app menu macOS puts before the bar's menus has an About ite
 `MenuBar::about_id` names one of the bar's entries, which it then chooses as that entry's own click does: the app's own
 About window.
 
+### The numeric keypad and Insert
+
+A press from the numeric keypad is a key of its own: `Shortcut::keypad` is set on the press, with the character the key
+is marked with (`0` to `9`, `.`, `+`, `-`, `*`, `/`) or `ShortcutKey::kReturn` for its Enter, by the key's position and
+whatever Num Lock says. `ShortcutKey::kInsert` is the Insert key on every platform (a Mac's extended keyboard has Help
+in its place, which is what it names; a laptop has none). The tables are plain functions, tested on every platform:
+`ShortcutOfKeySym` for X11 (`XK_KP_*`, with the moving symbols the digits send with Num Lock off),
+`NameKeypadOrInsert` in [win/VirtualKeyShortcut.h](../../app/win/VirtualKeyShortcut.h) (`VK_NUMPAD0` to `VK_NUMPAD9`,
+`VK_DECIMAL`, `VK_MULTIPLY`, `VK_ADD`, `VK_SUBTRACT`, `VK_DIVIDE`, Return with the extended-key flag, and the moving keys
+without it) and in [mac/KeyCodeShortcut.h](../../app/mac/KeyCodeShortcut.h) (the `kVK_ANSI_Keypad*` key codes).
+
+**No existing shortcut changes.** A shortcut with `keypad` false matches the key from either block, as `Primary('+')`
+has matched the keypad's plus; a shortcut with `keypad` true matches the keypad only, and where both would match the
+keypad's own wins (`MenuBar::FindShortcut`). On Windows a Num-Lock-off keypad key is still the moving key it was
+(`Shortcut::navigation` on the press), so a Left shortcut still matches the 4. A keypad digit still types its
+character in a text field. The one visible change: on Linux a keypad digit now chooses a digit shortcut, as it already
+does on macOS. `ShortcutText` writes a keypad key as `Num 0`, `Num Enter`, `Num +` and Insert as `Ins`; on a
+Mac the menu item's key equivalent carries the numeric-pad flag.
+
+Held in `tests/test_keypad_keys.cpp` (the Windows and macOS tables, matching, precedence, text) and
+`AppLinuxKeys.KeypadKeysAreTheirCharactersFlaggedAsTheKeypads` in `tests/test_app_platform.cpp` (X11, on Linux). The
+Windows and macOS mappings are table-tested only: neither platform's event path was run when this was written.
+
 | Platform | The bar | The shortcuts |
 |---|---|---|
 | macOS | the screen's menu bar, after the app menu; each shortcut the item's key equivalent | the window takes a key that is one of the bar's shortcuts before the bar does (its `performKeyEquivalent`, which AppKit asks first) and hands it to the views as a key down; one no view takes reaches the window's `keyDown`, which chooses the entry; every other key, Command-Q among them, is AppKit's |

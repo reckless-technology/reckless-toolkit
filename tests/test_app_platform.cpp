@@ -828,22 +828,55 @@ TEST(AppPlatform, TheScreensAreRandrsMonitorsThePrimaryFirstEachHeldToWhatTheWin
 #endif
 
 #if defined(__linux__)
-// The numeric keypad's plus and minus type '+' and '-' as the main keys' do, so a shortcut on either is matched from
-// both; the keypad's Enter is Return. A key symbol that is no key of the table, and no printable character, names none.
-TEST(AppLinuxKeys, KeypadPlusAndMinusAreTheirCharacters)
+// The numeric keypad's keys are named as the characters they are marked with and flagged as the keypad's, whatever Num
+// Lock says (X sends the moving symbol at the key's first level with it off); the plus and minus are still '+' and '-',
+// so a shortcut on either block is matched from both, and the keypad's Enter is Return, Insert is its own key. A key
+// symbol that is no key of the table, and no printable character, names none.
+TEST(AppLinuxKeys, KeypadKeysAreTheirCharactersFlaggedAsTheKeypads)
 {
-    const reckless::app::Shortcut plus = reckless::app::ShortcutOfKeySym(XK_KP_Add, 0);
-    EXPECT_EQ(plus.key, reckless::app::ShortcutKey::kCharacter);
+    using reckless::app::ShortcutKey;
+    using reckless::app::ShortcutOfKeySym;
+    const reckless::app::Shortcut plus = ShortcutOfKeySym(XK_KP_Add, 0);
+    EXPECT_EQ(plus.key, ShortcutKey::kCharacter);
     EXPECT_EQ(plus.character, U'+');
-    const reckless::app::Shortcut minus = reckless::app::ShortcutOfKeySym(XK_KP_Subtract, ControlMask);
-    EXPECT_EQ(minus.key, reckless::app::ShortcutKey::kCharacter);
+    EXPECT_TRUE(plus.keypad);
+    const reckless::app::Shortcut minus = ShortcutOfKeySym(XK_KP_Subtract, ControlMask);
     EXPECT_EQ(minus.character, U'-');
     EXPECT_TRUE(minus.primary);
     EXPECT_TRUE(reckless::app::Shortcut::Primary('-').Matches(minus));
-    const reckless::app::Shortcut main_plus = reckless::app::ShortcutOfKeySym(XK_plus, 0);
+    const reckless::app::Shortcut main_plus = ShortcutOfKeySym(XK_plus, 0);
     EXPECT_EQ(main_plus.key, plus.key) << "the keypad's plus and the main key's are the same shortcut";
     EXPECT_EQ(main_plus.character, plus.character);
-    EXPECT_EQ(reckless::app::ShortcutOfKeySym(XK_KP_Enter, 0).key, reckless::app::ShortcutKey::kReturn);
-    EXPECT_EQ(reckless::app::ShortcutOfKeySym(XK_Shift_L, 0).key, reckless::app::ShortcutKey::kNone);
+    EXPECT_FALSE(main_plus.keypad);
+    EXPECT_TRUE(reckless::app::Shortcut::Primary('+').Matches(ShortcutOfKeySym(XK_KP_Add, ControlMask)));
+
+    const KeySym with_num_lock[]    = {XK_KP_0, XK_KP_1, XK_KP_2, XK_KP_3, XK_KP_4,
+                                       XK_KP_5, XK_KP_6, XK_KP_7, XK_KP_8, XK_KP_9};
+    const KeySym without_num_lock[] = {XK_KP_Insert, XK_KP_End,   XK_KP_Down, XK_KP_Page_Down, XK_KP_Left,
+                                       XK_KP_Begin,  XK_KP_Right, XK_KP_Home, XK_KP_Up,        XK_KP_Page_Up};
+    for (int digit = 0; digit <= 9; ++digit)
+    {
+        for (const KeySym symbol : {with_num_lock[digit], without_num_lock[digit]})
+        {
+            const reckless::app::Shortcut stroke = ShortcutOfKeySym(symbol, 0);
+            EXPECT_EQ(stroke.key, ShortcutKey::kCharacter) << digit;
+            EXPECT_EQ(stroke.character, U'0' + digit) << digit;
+            EXPECT_TRUE(stroke.keypad) << digit;
+        }
+    }
+    EXPECT_EQ(ShortcutOfKeySym(XK_KP_Decimal, 0).character, U'.');
+    EXPECT_EQ(ShortcutOfKeySym(XK_KP_Delete, 0).character, U'.');
+    EXPECT_EQ(ShortcutOfKeySym(XK_KP_Multiply, 0).character, U'*');
+    EXPECT_EQ(ShortcutOfKeySym(XK_KP_Divide, 0).character, U'/');
+    EXPECT_TRUE(ShortcutOfKeySym(XK_KP_Divide, 0).keypad);
+
+    const reckless::app::Shortcut enter = ShortcutOfKeySym(XK_KP_Enter, 0);
+    EXPECT_EQ(enter.key, ShortcutKey::kReturn);
+    EXPECT_TRUE(enter.keypad);
+    EXPECT_FALSE(ShortcutOfKeySym(XK_Return, 0).keypad);
+    EXPECT_EQ(ShortcutOfKeySym(XK_Insert, 0).key, ShortcutKey::kInsert);
+    EXPECT_EQ(ShortcutOfKeySym(XK_Left, 0).key, ShortcutKey::kLeft) << "the arrows are not the keypad's";
+    EXPECT_FALSE(ShortcutOfKeySym(XK_Left, 0).keypad);
+    EXPECT_EQ(ShortcutOfKeySym(XK_Shift_L, 0).key, ShortcutKey::kNone);
 }
 #endif
