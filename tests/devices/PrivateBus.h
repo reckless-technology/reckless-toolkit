@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -108,6 +109,13 @@ class PrivateBusDaemon
             {
                 dup2(fileno(log), 2);
             }
+            // Not the run's standard output: a daemon that outlived the run would hold ctest's pipe open and turn a
+            // finished or failed run into a timeout. And it dies with the process that started it.
+            if (FILE *none = std::fopen("/dev/null", "w"))
+            {
+                dup2(fileno(none), 1);
+            }
+            prctl(PR_SET_PDEATHSIG, SIGKILL);
             execlp("dbus-daemon", "dbus-daemon", "--session", "--nofork", listen.c_str(), nullptr);
             _exit(127);
         }
