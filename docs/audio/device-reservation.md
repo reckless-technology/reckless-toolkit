@@ -27,7 +27,7 @@ the device list altogether instead of being listed as busy.
 8. [Opening through PipeWire instead](#opening-through-pipewire-instead)
 9. [Tests](#tests)
 10. [The pieces](#the-pieces)
-11. [Questions for Jonny](#questions-for-jonny)
+11. [Decided by the owner](#decided-by-the-owner)
 12. [Sources](#sources)
 
 ## The protocol
@@ -118,7 +118,8 @@ without `ALLOW_REPLACEMENT`, and `RequestRelease` answers false to everybody.
 *Why:* it is what JACK2 and Ardour do, and for the same reason: a recording in progress must not have its device
 pulled by another program starting up. It is also the specification's trivial implementation, so there is no
 cross-thread teardown of a running stream to build and test. A product that one day wants to yield gets a second
-member of the request then; nothing shipped changes. (Question 1.)
+member of the request then; nothing shipped changes. Decided by the owner on 2026-11-30
+([Decided by the owner](#decided-by-the-owner), 1).
 
 **4. D-Bus is spoken through libdbus, loaded by name at run time, with the declarations written out in the loader.**
 A new `audio/linux/DBusLoader.cpp` opens `libdbus-1.so.3` with `dlopen` the first time a reservation is wanted and
@@ -217,8 +218,9 @@ feature.
 
 ## The interface
 
-Three additions to `audio/AudioDevice.h`, each appended so that a positional initializer of the older members still
-means what it did:
+Four additions to `audio/AudioDevice.h` - the three below and `StreamFormat::reserved_from`
+([What the person sees](#what-the-person-sees)) - each appended so that a positional initializer of the older
+members still means what it did:
 
 ```cpp
 struct StreamRequest
@@ -286,9 +288,16 @@ The toolkit's `LastError()` texts, which a product shows as they are or wraps. `
 | Busy and nothing says who (today's sentence, kept) | `'X' would not open for output on ALSA: the device is in use - another program, or a sound server such as PipeWire, has it open` |
 | The holder released it and it stayed busy for the whole second | `'X' would not open for output on ALSA: WirePlumber released it, but pipewire (process 1467) still has it open` |
 
-Nothing is said when the reservation simply works, and nothing when there is no bus: the open either succeeds or fails
-with one of the last three. In a device list a product shows `busy_holder` beside the name - "in use by pipewire" -
-and leaves the device selectable (decision 13).
+The back end sets no error when the reservation simply works, and none when there is no bus: the open either
+succeeds or fails with one of the last three. In a device list a product shows `busy_holder` beside the name -
+"in use by pipewire" - and leaves the device selectable (decision 13).
+
+**The one thing said when it works.** A product that took a card from a sound server tells the person where the
+desktop's sound went (the owner's decision 3 below). The back end reports it for that: `StreamFormat` gains
+`reserved_from`, appended, the `ApplicationName` of the holder that released the card for this stream ("WirePlumber"),
+empty where the card was free or nothing was reserved. Studio's Audio card then reads, under the device, "The
+desktop's sound has moved off this device while Reckless Studio uses it." - naming no holder, since "WirePlumber" is
+not a name its user knows. It shows for as long as the stream is open and goes when it closes.
 
 ## Opening through PipeWire instead
 
@@ -326,7 +335,7 @@ the hosted runners too). `CardReservation` on an in-memory `ReservationBus`:
 
 1. A free name: held, nobody asked, the object exported with `ApplicationName` as given and `Priority` `INT32_MAX`.
 2. A holder that yields: `RequestRelease` called once with `INT32_MAX`, the name requested again with
-   `REPLACE_EXISTING`, held, and "somebody was displaced" reported for decision 9.
+   `REPLACE_EXISTING`, held, and the displaced holder's `ApplicationName` reported (decision 9, and `reserved_from`).
 3. A holder that answers false: refused, carrying the holder's `ApplicationName`; the name never requested a second
    time.
 4. `UnknownMethod`, `NoReply`, `TimedOut`: each refused, none an error.
@@ -389,7 +398,8 @@ Each is one pull request. The toolkit's are in order; Studio's follows the secon
 
 **Piece 1 - toolkit: the reservation.**
 Files: `audio/linux/DBusLoader.h`, `DBusLoader.cpp`, `ReservationBus.h`, `DBusReservationBus.cpp`,
-`CardReservation.h`, `CardReservation.cpp` (new); `audio/AudioDevice.h` (`StreamRequest::reservation_application_name`);
+`CardReservation.h`, `CardReservation.cpp` (new); `audio/AudioDevice.h` (`StreamRequest::reservation_application_name`,
+`StreamFormat::reserved_from`);
 `audio/linux/AlsaDevice.cpp` (`Open`, `Close`, `OpenSide`'s retry, `Describe`); `CMakeLists.txt`
 (`reckless_dbus_loader`, the new sources, the two suites); `tests/test_card_reservation.cpp`,
 `tests/test_reservation_bus.cpp`, `tests/test_audio_devices.cpp`; `tools/audio-test-devices.sh` (the `dbus-daemon`
@@ -410,30 +420,35 @@ ignores the new members lists it as an ordinary device; CI green.
 Files (in `reckless-studio`): `external/reckless-toolkit` (by `tools/toolkit-pull.sh`); `src/session/AudioHost.cpp`
 (the request's `reservation_application_name` set to the product's name); `src/session/AudioHost.h` and
 `src/app/shell/AudioDevices.h`, `AudioDevices.cpp` (`DeviceChoice` carrying `is_busy` and `busy_holder`);
-`src/app/shell/DialogHost.cpp` (the Audio card's list showing "in use by ..." beside a busy device, still selectable);
+`src/app/shell/DialogHost.cpp` (the Audio card's list showing "in use by ..." beside a busy device, still
+selectable, and the line saying the desktop's sound has moved off the device, shown while the open stream's
+`reserved_from` is not empty);
 `src/app/shell/ShellController.cpp` (on a refusal, the added sentence naming "Default ALSA Device" where it is listed);
 `src/session/SimulatedAudio.cpp` and the test doubles that build a `DeviceChoice`; their tests under `tests/session/`
 and `tests/app/shell/`; Studio's user guide where it describes choosing a device on Linux.
 Done means: with desktop audio playing through the interface, choosing it in Studio's Audio card opens it and the
-desktop's sound moves away; quitting Studio returns the card to the desktop; a second Studio lists the interface as
+desktop's sound moves away, with the Audio card's line saying so and no dialog asking; quitting
+Studio returns the card to the desktop; a second Studio lists the interface as
 "in use by Reckless Studio" and its open is refused with that name; Studio's suites green on the three platforms
 (Windows and macOS unchanged: the members are ignored there).
 
-## Questions for Jonny
+## Decided by the owner
 
-**1. Should a Reckless program ever give a card up to another program that asks while its stream is open?**
-Recommended: **no** (priority `INT32_MAX`, as JACK and Ardour; decision 3). The cost is that a JACK server started
-while Studio has the card is refused until Studio lets go, which is what a person recording would want.
+Three questions this design left open were put to the owner, who decided each on 2026-11-30 as recommended.
 
-**2. Should Studio hold the card for as long as its device is open, even in the background and stopped?**
-Recommended: **yes for now**. The desktop has no sound on that card while Studio is open, exactly as with ASIO on
-Windows; a later "release the device when Studio is in the background and not rolling" setting is a separate backlog
-item, since it has to be safe against a record-armed session.
+**1. A Reckless program never gives a card up to another program that asks while its stream is open.** Priority
+`INT32_MAX`, as JACK and Ardour (decision 3). The cost is that a JACK server started while Studio has the card is
+refused until Studio lets go, which is what a person recording would want.
 
-**3. Should Studio take the card from PipeWire without asking first?**
-Recommended: **yes, silently**, as JACK and Ardour do: choosing the device is the request. Whatever was playing on it
-moves to another output or goes quiet, and comes back when Studio closes. Asking each time would put a dialog in
-front of every launch on every PipeWire desktop.
+**2. Studio holds the card for as long as its device is open, even stopped or in the background.** The desktop has no
+sound on that card while Studio has it, exactly as with ASIO on Windows. A "release the device when Studio is in the
+background" setting is a later backlog item, since it has to be safe against a record-armed session.
+
+**3. Studio takes the card from PipeWire silently, and says so in its Audio card.** Choosing the device is the request:
+no dialog asks first. Whatever was playing on the card moves to another output or goes quiet, and comes back when
+Studio closes. While Studio holds a card it took from a sound server, its Audio card carries a line saying the
+desktop's sound has moved off the device while Studio uses it
+([What the person sees](#what-the-person-sees)).
 
 ## Sources
 
