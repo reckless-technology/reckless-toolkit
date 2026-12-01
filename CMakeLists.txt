@@ -1050,9 +1050,11 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS AND TARGET reckless_audio_devices)
         add_executable(reckless_reservation_bus_test tests/test_reservation_bus.cpp)
         target_link_libraries(reckless_reservation_bus_test PRIVATE reckless_audio_devices reckless_dbus_loader
                                                                     reckless_card_reservation reckless_warnings
-                                                                    reckless_toolkit_test_support GTest::gtest_main)
+                                                                    reckless_toolkit_test_support GTest::gtest)
         add_test(NAME reservation_bus COMMAND reckless_reservation_bus_test)
-        set_tests_properties(reservation_bus PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+        # 77 is the run's own "nothing here could run" (no dbus-daemon, no libdbus), a skip and not a pass; every case has
+        # a hard limit inside the run, so the 120 s is only the net under it.
+        set_tests_properties(reservation_bus PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 SKIP_RETURN_CODE 77)
     endif()
 endif()
 

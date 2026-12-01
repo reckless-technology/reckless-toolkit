@@ -44,6 +44,8 @@ leave_device_suites_out() {
     headers=()
     pkg-config --exists alsa 2> /dev/null || headers+=(libasound2-dev)
     pkg-config --exists jack 2> /dev/null || headers+=(libjack-jackd2-dev)
+    # The reservation's bus suite needs a dbus-daemon of its own even where the device suites are left out.
+    command -v dbus-daemon > /dev/null || headers+=(dbus-daemon)
     if [ ${#headers[@]} -gt 0 ]; then
         if ! $can_sudo; then
             echo "::error::the machine lacks ${headers[*]}: sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${headers[*]}" >&2

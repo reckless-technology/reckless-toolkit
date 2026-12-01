@@ -4,11 +4,13 @@
 // a dead one. Skipped, with the reason, where there is no dbus-daemon or no libdbus - and a failure where
 // RECKLESS_AUDIO_REQUIRE names `Reservation`, which CI's Linux job does.
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -81,6 +83,72 @@ int BusProcesses()
     }
     return count;
 }
+
+/** A hard limit on every case: when one runs past it the run ends at once, saying which, so a case that waits on a bus
+    for ever is a named failure in seconds and never a suite that hangs until the runner's own timeout. */
+class CaseWatchdog final : public ::testing::EmptyTestEventListener
+{
+  public:
+    CaseWatchdog() : thread_([this] { Watch(); })
+    {
+    }
+
+    ~CaseWatchdog() override
+    {
+        {
+            const std::lock_guard lock(mutex_);
+            is_stopping_ = true;
+        }
+        changed_.notify_all();
+        thread_.join();
+    }
+
+    void OnTestStart(const ::testing::TestInfo &info) override
+    {
+        const std::lock_guard lock(mutex_);
+        name_     = std::string(info.test_suite_name()) + "." + info.name();
+        deadline_ = std::chrono::steady_clock::now() + kCaseLimit;
+        changed_.notify_all();
+    }
+
+    void OnTestEnd(const ::testing::TestInfo &) override
+    {
+        const std::lock_guard lock(mutex_);
+        name_.clear();
+        changed_.notify_all();
+    }
+
+  private:
+    /** The thread that ends the run when a case outlives its limit. */
+    void Watch()
+    {
+        std::unique_lock lock(mutex_);
+        while (!is_stopping_)
+        {
+            if (name_.empty())
+            {
+                changed_.wait(lock);
+            }
+            else if (changed_.wait_until(lock, deadline_) == std::cv_status::timeout && !name_.empty() &&
+                     std::chrono::steady_clock::now() >= deadline_)
+            {
+                std::fprintf(stderr, "[  TIMEOUT ] %s ran past its limit of %d s: the run is ended\n", name_.c_str(),
+                             static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(kCaseLimit).count()));
+                std::fflush(stderr);
+                std::_Exit(124);
+            }
+        }
+    }
+
+    static constexpr std::chrono::seconds kCaseLimit{30}; ///< a case's hard limit: the longest takes about 3 s
+
+    std::mutex                            mutex_;              ///< guards the members below
+    std::condition_variable               changed_;            ///< signalled when they change
+    std::string                           name_;               ///< the case running, empty between cases
+    std::chrono::steady_clock::time_point deadline_;           ///< when it must be done
+    bool                                  is_stopping_{false}; ///< the run is over
+    std::thread                           thread_;             ///< the watching thread
+};
 
 /** The fixture: a private daemon, the code pointed at it. */
 class ReservationOnABus : public ::testing::Test
@@ -284,4 +352,21 @@ TEST(ReservationWithNoBus, GivesUpWithinASecondOnABusThatTakesTheSocketAndNeverA
     EXPECT_EQ(result.outcome, Outcome::kNoBus);
     EXPECT_LT(seconds, 1.5);
     close(listener);
+}
+
+/** The run: every case under its limit, and the exit code ctest reads as "skipped" (77) where a case could not run - no
+    dbus-daemon, no libdbus, a daemon that will not answer - rather than 0, which would read as a pass for cases that
+   never ran. */
+int main(int argc, char **argv)
+{
+    ::testing::InitGoogleTest(&argc, argv);
+    ::testing::UnitTest::GetInstance()->listeners().Append(new CaseWatchdog);
+    const int                  result = RUN_ALL_TESTS();
+    const ::testing::UnitTest &run    = *::testing::UnitTest::GetInstance();
+    if (result == 0 && run.skipped_test_count() > 0)
+    {
+        std::printf("the device reservation's bus suite was skipped: nothing here could run it (see above)\n");
+        return 77;
+    }
+    return result;
 }
