@@ -59,10 +59,22 @@ class SoundServer
         @param is_muted  whether it is muted */
     virtual void SetMute(const Node &node, bool is_muted) = 0;
 
-    /** A node made the server's default sink or source, as `pactl set-default-sink` does.
+    /** A node made the server's live default sink or source: the value that decides where streams go now.
+        It never writes the configured default (`default.configured.audio.sink`, which is the person's saved choice
+        and which `pactl set-default-sink` would overwrite with WirePlumber 0.4's suffixed name).
         @param node  the node */
-    virtual void SetDefault(const Node &node) = 0;
+    virtual void SetLiveDefault(const Node &node) = 0;
 };
+
+/** The PipeWire "default" metadata key of the live default, the only one the restore ever writes.
+    @param is_sink  true for the sink, false for the source
+    @return         `default.audio.sink` or `default.audio.source`; never a `default.configured.` key */
+const char *LiveDefaultKey(bool is_sink);
+
+/** The metadata value naming a node, as `{ "name": "..." }` with the name JSON-escaped.
+    @param name  the node's name
+    @return      the value to set */
+std::string DefaultValueJson(const std::string &name);
 
 /** The real server: libpulse, loaded by name, on a connection that never autospawns a server.
     @return  a server, not yet connected; it connects to nothing where there is no libpulse or no server */

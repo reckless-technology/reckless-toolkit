@@ -1,10 +1,17 @@
 // The restore's sound server on libpulse (PulseLoader.h): a non-threaded main loop iterated by hand, a connection that
 // never autospawns a server, and a time limit on everything it waits for.
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "DesktopSound.h"
 #include "PulseLoader.h"
@@ -185,11 +192,38 @@ class PulseServer final : public SoundServer
                           : p.set_source_mute_by_name(context_, node.name.c_str(), is_muted ? 1 : 0, &OnDone, nullptr));
     }
 
-    void SetDefault(const Node &node) override
+    /** libpulse's `set_default_sink` writes the configured default, so the live one is set through PipeWire's
+        `pw-metadata`, which writes the one key and nothing else; where it is not installed, nothing is set. */
+    void SetLiveDefault(const Node &node) override
     {
-        const pulse::Functions &p = pulse::Library();
-        Wait(node.is_sink ? p.set_default_sink(context_, node.name.c_str(), &OnDone, nullptr)
-                          : p.set_default_source(context_, node.name.c_str(), &OnDone, nullptr));
+        const std::string          key   = LiveDefaultKey(node.is_sink);
+        const std::string          value = DefaultValueJson(node.name);
+        std::vector<char *>        arguments{const_cast<char *>("pw-metadata"),     const_cast<char *>("-n"),
+                                             const_cast<char *>("default"),         const_cast<char *>("0"),
+                                             const_cast<char *>(key.c_str()),       const_cast<char *>(value.c_str()),
+                                             const_cast<char *>("Spa:String:JSON"), nullptr};
+        pid_t                      process = 0;
+        posix_spawn_file_actions_t quiet;
+        posix_spawn_file_actions_init(&quiet); // its report of what it set is not the program's to print
+        posix_spawn_file_actions_addopen(&quiet, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        const int spawned = posix_spawnp(&process, "pw-metadata", &quiet, nullptr, arguments.data(), environ);
+        posix_spawn_file_actions_destroy(&quiet);
+        if (spawned != 0)
+        {
+            return;
+        }
+        const auto deadline = Clock::now() + kLimit;
+        int        status   = 0;
+        while (waitpid(process, &status, WNOHANG) == 0)
+        {
+            if (Clock::now() >= deadline)
+            {
+                kill(process, SIGKILL);
+                waitpid(process, &status, 0);
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
     }
 
   private:

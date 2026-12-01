@@ -366,8 +366,12 @@ The ALSA back end therefore does it (`audio/linux/DesktopSound.cpp`, `PulseServe
   1.5 s (30 ms measured), **matching them by card, profile and kind, never by name**. **If a returned node's name is the
   recorded one it does nothing** - WirePlumber 0.5.8 or later and its own state put everything back. If the name changed it
   sets the recorded volumes (where the channel count is the same and they differ) and the mute, and, if the old node was
-  the default, makes the new one the default **as `pactl set-default-sink` does, the configured default**, which is what
-  holds when WirePlumber next re-evaluates.
+  the default, makes the new one the **live** default only: the `default.audio.sink` (or `.source`) key of PipeWire's
+  "default" metadata, which is what decides where streams go now, written with `pw-metadata` (libpulse has no call for
+  it). **It never writes `default.configured.audio.sink`**: that is the person's saved choice, `pactl set-default-sink`
+  (libpulse's `set_default_sink`) overwrites it with the suffixed name, and the suffix is WirePlumber 0.4's artifact,
+  absent after a restart (the studio issue 488: each use also pushed the real name one place further down
+  WirePlumber's eight-entry history). Without `pw-metadata` nothing is set and the desktop stays where WirePlumber put it.
 - **No libpulse, no server, or a node that does not return** means no restore, and one line on standard error
   ("reckless audio: ..."). A crash or SIGKILL restores nothing: the bus frees the name with nobody left to restore, and
   the desktop stays where WirePlumber left it until a person moves it back or WirePlumber restarts; a product could repair
@@ -385,10 +389,15 @@ after the case. **The configured default after a reboot** (reasoned, not reboote
 use, and its `default-nodes` module takes the first of them that is an available node. Node names reset when WirePlumber
 restarts, so after a reboot the original name exists again and is found - as the configured value if it is still that, or
 else from the history, where it stays until eight later settings push it out. Setting the configured default to `.N`
-pushes the previous value down the history rather than losing it.
+pushes the previous value down the history rather than losing it, **which is why the restore does not write it**.
+**The live default alone holds** (loopback sink only, 2026-12-01, WirePlumber 0.4.17 on PipeWire 1.0.5): writing
+`default.audio.sink` with `pw-metadata -n default 0` moved the default and the streams, it was still there six seconds
+later (WirePlumber did not recompute it from the configured value), and `default.configured.audio.sink` and the whole
+`default-nodes` file were byte-identical before and after.
 
 **The owner's decision 3, kept honest:** the desktop's sound comes back when Studio closes - on a normal close, and where
-libpulse and a pipewire-pulse server are present, by the back end putting it back; not after a crash, and not on a desktop
+libpulse, a pipewire-pulse server and `pw-metadata` are present, by the back end setting the live default, the volumes and
+the mute back (the saved, configured default is never touched, and so is what it was before Studio ran); not after a crash, and not on a desktop
 with neither. Studio's Audio card may say the sound moves off while Studio uses the device, and that it returns when
 Studio closes; it must not promise more.
 

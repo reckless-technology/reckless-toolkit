@@ -7,6 +7,25 @@
 
 namespace reckless::audio::desktop_sound
 {
+const char *LiveDefaultKey(bool is_sink)
+{
+    return is_sink ? "default.audio.sink" : "default.audio.source";
+}
+
+std::string DefaultValueJson(const std::string &name)
+{
+    std::string escaped;
+    for (const char character : name)
+    {
+        if (character == '"' || character == '\\')
+        {
+            escaped += '\\';
+        }
+        escaped += character;
+    }
+    return "{ \"name\": \"" + escaped + "\" }";
+}
+
 namespace
 {
 /** How long between two looks for the returned nodes. */
@@ -83,7 +102,7 @@ Restored Restore(SoundServer &server, const Snapshot &snapshot, int card, int wa
             }
             if (before.is_default)
             {
-                server.SetDefault(*found); // the configured default, so it holds when the manager looks again
+                server.SetLiveDefault(*found); // the live default only: the configured one is the person's saved choice
             }
             said += (said.empty() ? "" : "; ") + before.name + " is now " + found->name;
         }
