@@ -8,8 +8,10 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -22,6 +24,7 @@
 #include <unistd.h>
 
 #include "DBusLoader.h"
+#include "ReservationBus.h"
 #include "ScratchPath.h"
 
 namespace reckless::audio::test
@@ -95,9 +98,16 @@ class PrivateBusDaemon
         }
         const std::filesystem::path socket = reckless::test::ProcessScratch() / name;
         const std::string           listen = "--address=unix:path=" + socket.string();
+        log_path_                          = socket.string() + ".log";
         process_                           = fork();
         if (process_ == 0)
         {
+            // Its complaints kept in a file, which a failure to start or to answer quotes: a hosted machine's reason
+            // is otherwise nowhere to be read.
+            if (FILE *log = std::fopen(log_path_.c_str(), "w"))
+            {
+                dup2(fileno(log), 2);
+            }
             execlp("dbus-daemon", "dbus-daemon", "--session", "--nofork", listen.c_str(), nullptr);
             _exit(127);
         }
@@ -112,6 +122,12 @@ class PrivateBusDaemon
             if (stat(socket.c_str(), &status) == 0 && S_ISSOCK(status.st_mode))
             {
                 address_ = "unix:path=" + socket.string();
+                if (!IsAnswering())
+                {
+                    why_ = "dbus-daemon made its socket but would not answer a connection in 3 s" + LogText();
+                    address_.clear();
+                    Kill();
+                }
                 return;
             }
             int         state = 0;
@@ -119,12 +135,12 @@ class PrivateBusDaemon
             if (done == process_)
             {
                 process_ = -1;
-                why_     = "dbus-daemon is not installed or would not start";
+                why_     = "dbus-daemon is not installed or would not start" + LogText();
                 return;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
         }
-        why_ = "dbus-daemon did not make its socket in 5 s";
+        why_ = "dbus-daemon did not make its socket in 5 s" + LogText();
         Kill();
     }
 
@@ -162,6 +178,48 @@ class PrivateBusDaemon
     }
 
   private:
+    /** Whether the daemon accepts a connection and answers Hello, tried with the toolkit's own bounded connect for up
+        to three seconds (a socket exists the moment it is bound, before the daemon serves it).
+        @return  true when it answered */
+    bool IsAnswering() const
+    {
+        const char       *before = std::getenv("DBUS_SESSION_BUS_ADDRESS");
+        const std::string saved  = before != nullptr ? before : "";
+        setenv("DBUS_SESSION_BUS_ADDRESS", address_.c_str(), 1);
+        bool is_up = false;
+        for (int tries = 0; tries < 30 && !is_up; ++tries)
+        {
+            is_up = reservation::MakeSessionBus()->Connect();
+            if (!is_up)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        }
+        if (before != nullptr)
+        {
+            setenv("DBUS_SESSION_BUS_ADDRESS", saved.c_str(), 1);
+        }
+        else
+        {
+            unsetenv("DBUS_SESSION_BUS_ADDRESS");
+        }
+        return is_up;
+    }
+
+    /** What the daemon wrote to its standard error, for a reason.
+        @return  ": <its first lines>", or empty where it said nothing */
+    std::string LogText() const
+    {
+        std::ifstream file(log_path_);
+        std::string   text, line;
+        for (int lines = 0; lines < 5 && std::getline(file, line); ++lines)
+        {
+            text += (text.empty() ? ": " : " / ") + line;
+        }
+        return text;
+    }
+
+    std::string log_path_;    ///< where the daemon's standard error went
     pid_t       process_{-1}; ///< the daemon, -1 for none
     std::string address_;     ///< its socket's address, empty where it did not start
     std::string why_;         ///< why it did not start
