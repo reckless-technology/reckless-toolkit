@@ -442,6 +442,17 @@ in a callback is allocation and locks, and the suite already holds the callback 
 Roughly three thousand new lines in all. The device suite is the oracle at every step: it drives only `AudioSystem`,
 and asserts first-callback latency, the rate within 3 %, no xruns, the longest callback and no allocations.
 
+## The device reservation (ALSA)
+
+A product that sets `StreamRequest::reservation_application_name` has the ALSA back end take the freedesktop device
+reservation (`org.freedesktop.ReserveDevice1`) for each card the stream opens, before the first `snd_pcm_open`, and give
+it back after the last `snd_pcm_close`: PipeWire's session manager answers and lets go of the card, which is the only
+way to open a card the desktop is playing through. It is off unless asked, at the greatest priority (a holder asked
+yields; one asking later is refused), libdbus is loaded by name at run time (`DBusLoader.cpp`, no link and no header),
+and no bus, no library or no answer leaves the open as it always was. `StreamFormat::reserved_from` names the holder
+that yielded. [device-reservation.md](device-reservation.md) is the design, with the decisions, the sentences and what
+was measured.
+
 ## Adding a back end
 
 - A file under `audio/` (or `audio/linux/`, `audio/win/`) implementing `AudioSystem`, with a header exposing only

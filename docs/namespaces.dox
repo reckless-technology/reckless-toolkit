@@ -29,6 +29,19 @@
     Linux's round-robin real-time scheduling for a thread, shared by the ALSA stream thread and a consumer's own
     threads joining its standing (audio/linux/RealtimeScheduling.h). */
 
+/** @namespace reckless::audio::reservation
+    The freedesktop device reservation (org.freedesktop.ReserveDevice1) for the ALSA back end: the protocol's logic on
+    a seam with no D-Bus in it, and the session bus behind the seam (audio/linux/CardReservation.h,
+    docs/audio/device-reservation.md). */
+
+/** @namespace reckless::audio::dbus
+    libdbus's functions and types as the device reservation uses them, loaded by name at run time
+    (audio/linux/DBusLoader.h). */
+
+/** @namespace reckless::audio::busy
+    Who has an ALSA PCM open, read from /proc/asound, and the words for a PCM that is in use
+    (audio/linux/BusyHolder.h). */
+
 /** @namespace reckless::audio::windows_realtime
     The multimedia scheduler's Pro Audio class for a thread, shared by the WASAPI stream thread's fallback and a
     consumer's own threads joining its standing (audio/win/MmcssThread.h). */

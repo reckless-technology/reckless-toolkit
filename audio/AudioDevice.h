@@ -173,6 +173,14 @@ struct StreamRequest
     int         block_size{512};    ///< the frames a callback carries; the API may give another
     std::string client_name;        ///< the name a server lists the client under, JACK's
     int         periods{0};         ///< the blocks the output buffers, where the API lets a stream choose; 0: its own
+
+    /** The name this program reserves the stream's cards under (org.freedesktop.ReserveDevice1's `ApplicationName`), as
+        a person knows it: "Reckless Studio". Empty - the default - reserves nothing and opens as before. Read by the
+        ALSA back end for a card's own PCM; every other back end, and a plugin PCM, ignores it. The reservation is held
+        at the greatest priority, so a holder asked for the card yields it and one asking for it later is refused, until
+        the stream closes (docs/audio/device-reservation.md). Appended after the older members so a positional
+        initializer of those still means what it did. */
+    std::string reservation_application_name;
 };
 
 /** What a stream opened as: its rate and block, the channels the callback sees each way, the latency the API reports
@@ -196,6 +204,11 @@ struct StreamFormat
         callback writes. 0 where the back end cannot tell. With `input_latency_frames` it is `reported_latency`,
         exactly, on every back end - a back end that tells neither side leaves both 0 and the sum as it was. */
     int output_latency_frames{0};
+
+    /** The `ApplicationName` of the holder that released a card for this stream ("WirePlumber"), empty where the card
+       was free, nothing was reserved or the back end does not reserve: the thing a product tells its person when it
+       took a card from a sound server. Appended after the older members. */
+    std::string reserved_from;
 };
 
 /** What runs a stream. */

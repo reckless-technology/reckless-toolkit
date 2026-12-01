@@ -248,6 +248,12 @@ if(RECKLESS_BUILD_AUDIO)
             # reckless_audio_devices below).
             list(APPEND RECKLESS_AUDIO_APIS "ALSA (the toolkit's own)" "ALSA sequencer (the toolkit's own)")
         endif()
+        # libdbus is loaded by name at run time too (audio/linux/DBusLoader.cpp), for the device reservation: nothing is
+        # linked and no D-Bus header is needed to build.
+        add_library(reckless_dbus_loader STATIC "${CMAKE_CURRENT_SOURCE_DIR}/audio/linux/DBusLoader.cpp")
+        target_include_directories(reckless_dbus_loader PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/audio/linux")
+        target_link_libraries(reckless_dbus_loader PRIVATE reckless_warnings ${CMAKE_DL_LIBS})
+        set_target_properties(reckless_dbus_loader PROPERTIES POSITION_INDEPENDENT_CODE ON)
         find_path(RECKLESS_JACK_INCLUDE_DIR jack/jack.h)
         if(RECKLESS_JACK_INCLUDE_DIR)
             # Every JACK function the toolkit calls must be one the loader stands in for: a call JackNames.h lacks
@@ -543,6 +549,14 @@ if(WIN32)
     target_link_libraries(reckless_audio_realtime PRIVATE avrt) # the multimedia scheduler
 endif()
 
+# The device reservation's logic (audio/linux/CardReservation.cpp): the freedesktop protocol written on a seam with no
+# D-Bus and no ALSA in it, so its suite runs on every platform, hosted runners included
+# (docs/audio/device-reservation.md).
+add_library(reckless_card_reservation STATIC audio/linux/CardReservation.cpp)
+target_include_directories(reckless_card_reservation PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/audio/linux")
+target_link_libraries(reckless_card_reservation PRIVATE reckless_warnings)
+set_target_properties(reckless_card_reservation PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 if(RECKLESS_BUILD_AUDIO)
     # DeviceBackends.cpp is the only place that knows which back ends this build carries, and the one a product calls
     # through: it assembles them by hand, since a self-registering back end in a translation unit nothing references
@@ -568,8 +582,9 @@ if(RECKLESS_BUILD_AUDIO)
     if(NOT APPLE AND NOT WIN32 AND ALSA_FOUND)
         # ALSA, the toolkit's own back ends on alsa-lib: its PCMs (audio/linux/AlsaDevice.cpp) and its sequencer's MIDI
         # (audio/linux/AlsaMidi.cpp).
-        target_sources(reckless_audio_devices PRIVATE audio/linux/AlsaDevice.cpp audio/linux/AlsaMidi.cpp)
-        target_link_libraries(reckless_audio_devices PRIVATE ALSA::ALSA)
+        target_sources(reckless_audio_devices PRIVATE audio/linux/AlsaDevice.cpp audio/linux/AlsaMidi.cpp
+                                                      audio/linux/DBusReservationBus.cpp)
+        target_link_libraries(reckless_audio_devices PRIVATE ALSA::ALSA reckless_dbus_loader reckless_card_reservation)
         target_compile_definitions(reckless_audio_devices PRIVATE RECKLESS_AUDIO_ALSA)
     endif()
     if(TARGET reckless_jack_loader)
@@ -770,8 +785,9 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
                                        tests/test_asio_formats.cpp tests/test_win_midi_formats.cpp
                                        tests/test_core_midi_formats.cpp tests/test_realtime_threads.cpp
                                        tests/test_stream_format.cpp tests/test_channel_names.cpp
-                                       tests/test_midi_output.cpp)
+                                       tests/test_midi_output.cpp tests/test_card_reservation.cpp)
     target_link_libraries(reckless_audio_test PRIVATE reckless_common_audio reckless_audio_realtime
+                                                      reckless_card_reservation
                                                       reckless_toolkit_test_support reckless_warnings
                                                       GTest::gtest_main)
     if(WIN32)
@@ -998,6 +1014,9 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS AND TARGET reckless_audio_devices)
             target_compile_definitions(${target} PRIVATE RECKLESS_AUDIO_TEST_JACK)
         endif()
         if(NOT APPLE AND NOT WIN32 AND TARGET ALSA::ALSA)
+            # The reservation cases on the loopback card: a bus of the test's own, spoken to through the loader.
+            target_link_libraries(${target} PRIVATE reckless_dbus_loader reckless_card_reservation)
+            target_compile_definitions(${target} PRIVATE RECKLESS_AUDIO_TEST_RESERVATION)
             # The MIDI test's own sequencer port, which sends what the ALSA sequencer back end must carry.
             target_link_libraries(${target} PRIVATE ALSA::ALSA)
             target_compile_definitions(${target} PRIVATE RECKLESS_AUDIO_TEST_ALSA_SEQ)
@@ -1018,6 +1037,17 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS AND TARGET reckless_audio_devices)
     endfunction()
 
     reckless_audio_device_suite(reckless_audio_device_test audio_devices SOURCES tests/test_audio_devices.cpp)
+
+    if(NOT APPLE AND NOT WIN32 AND TARGET ALSA::ALSA)
+        # The device reservation on a bus daemon of the test's own (tests/test_reservation_bus.cpp): no sound card and no
+        # session bus of the desktop's is touched.
+        add_executable(reckless_reservation_bus_test tests/test_reservation_bus.cpp)
+        target_link_libraries(reckless_reservation_bus_test PRIVATE reckless_audio_devices reckless_dbus_loader
+                                                                    reckless_card_reservation reckless_warnings
+                                                                    reckless_toolkit_test_support GTest::gtest_main)
+        add_test(NAME reservation_bus COMMAND reckless_reservation_bus_test)
+        set_tests_properties(reservation_bus PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+    endif()
 endif()
 
 # What the directory that added the toolkit reads back: every pin (a product's third-party notices name them) and what

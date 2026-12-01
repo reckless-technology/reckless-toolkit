@@ -1,0 +1,247 @@
+// The device reservation on a real bus: a `dbus-daemon` of the suite's own (tests/devices/PrivateBus.h), the toolkit's
+// libdbus code on one connection and a second connection playing the other program. docs/audio/device-reservation.md,
+// "Tests", cases 12 to 19. None of it touches the desktop's session bus: the address the code reads is the daemon's, or
+// a dead one. Skipped, with the reason, where there is no dbus-daemon or no libdbus - and a failure where
+// RECKLESS_AUDIO_REQUIRE names `Reservation`, which CI's Linux job does.
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <thread>
+
+#include <gtest/gtest.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "CardReservation.h"
+#include "devices/PrivateBus.h"
+
+namespace
+{
+using namespace reckless::audio;
+using namespace reckless::audio::reservation;
+using namespace reckless::audio::test;
+
+constexpr int kNobodysCard = 999; ///< a card no machine has
+
+/** Whether RECKLESS_AUDIO_REQUIRE lists `Reservation`. */
+bool IsRequired()
+{
+    const char *list = std::getenv("RECKLESS_AUDIO_REQUIRE");
+    return list != nullptr && std::string(list).find("Reservation") != std::string::npos;
+}
+
+/** An environment variable set for a scope. */
+class ScopedEnvironment
+{
+  public:
+    /** @param name   the variable
+        @param value  its value, empty to unset it */
+    ScopedEnvironment(std::string name, const std::string &value) : name_(std::move(name))
+    {
+        const char *before = std::getenv(name_.c_str());
+        had_               = before != nullptr;
+        if (had_)
+        {
+            before_ = before;
+        }
+        value.empty() ? unsetenv(name_.c_str()) : setenv(name_.c_str(), value.c_str(), 1);
+    }
+
+    ~ScopedEnvironment()
+    {
+        had_ ? setenv(name_.c_str(), before_.c_str(), 1) : unsetenv(name_.c_str());
+    }
+
+    ScopedEnvironment(const ScopedEnvironment &)            = delete;
+    ScopedEnvironment &operator=(const ScopedEnvironment &) = delete;
+
+  private:
+    std::string name_;
+    bool        had_{false};
+    std::string before_;
+};
+
+/** The processes on the machine called `dbus-daemon` or `dbus-launch`.
+    @return  how many */
+int BusProcesses()
+{
+    int count = 0;
+    for (const auto &entry : std::filesystem::directory_iterator("/proc"))
+    {
+        std::ifstream comm(entry.path() / "comm");
+        std::string   name;
+        std::getline(comm, name);
+        count += name == "dbus-daemon" || name == "dbus-launch";
+    }
+    return count;
+}
+
+/** The fixture: a private daemon, the code pointed at it. */
+class ReservationOnABus : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        daemon_ = std::make_unique<PrivateBusDaemon>();
+        if (daemon_->Address().empty())
+        {
+            if (IsRequired())
+            {
+                FAIL() << "Reservation is required (RECKLESS_AUDIO_REQUIRE) and there is no private bus: "
+                       << daemon_->Why();
+            }
+            GTEST_SKIP() << daemon_->Why();
+        }
+        address_  = std::make_unique<ScopedBusAddress>(daemon_->Address());
+        observer_ = std::make_unique<OtherProgram>(daemon_->Address(), 998, "Observer", 0, OtherAnswer::kRefuses);
+    }
+
+    void TearDown() override
+    {
+        observer_.reset();
+        address_.reset();
+        daemon_.reset();
+    }
+
+    std::unique_ptr<PrivateBusDaemon> daemon_;
+    std::unique_ptr<ScopedBusAddress> address_;
+    std::unique_ptr<OtherProgram>     observer_; ///< a connection that asks the bus what ours did
+};
+} // namespace
+
+TEST_F(ReservationOnABus, OwnsAFreeNameAndServesItsPropertiesOverTheBus)
+{
+    auto            bus = MakeSessionBus();
+    CardReservation reservation(*bus, "Reckless Test");
+    const Result    result = reservation.Acquire({kNobodysCard});
+    ASSERT_EQ(result.outcome, Outcome::kHeld);
+    const std::string service = ServiceName(kNobodysCard);
+    EXPECT_FALSE(observer_->OwnerOf(service).empty());
+    EXPECT_EQ(observer_->ReadProperty(service, kNobodysCard, "ApplicationName"), "Reckless Test");
+    EXPECT_EQ(observer_->ReadProperty(service, kNobodysCard, "Priority"), std::to_string(INT32_MAX));
+    EXPECT_EQ(observer_->ReadProperty(service, kNobodysCard, "ApplicationDeviceName"), "hw:999");
+    reservation.Release();
+    EXPECT_TRUE(observer_->OwnerOf(service).empty());
+}
+
+TEST_F(ReservationOnABus, TakesTheNameFromAHolderAtALowerPriorityThatYields)
+{
+    OtherProgram other(daemon_->Address(), kNobodysCard, "WirePlumber", -20, OtherAnswer::kYieldsIfLower);
+    ASSERT_TRUE(other.IsOwner());
+    auto            bus = MakeSessionBus();
+    CardReservation reservation(*bus, "Reckless Test");
+    const Result    result = reservation.Acquire({kNobodysCard});
+    ASSERT_EQ(result.outcome, Outcome::kHeld);
+    EXPECT_TRUE(result.was_displaced);
+    EXPECT_EQ(result.holder, "WirePlumber");
+    EXPECT_EQ(other.Asked(), 1);
+    EXPECT_EQ(other.LastAskedPriority(), INT32_MAX);
+    EXPECT_EQ(observer_->ReadProperty(ServiceName(kNobodysCard), kNobodysCard, "ApplicationName"), "Reckless Test");
+}
+
+TEST_F(ReservationOnABus, IsRefusedByAHolderAtTheGreatestPriorityAndNamesIt)
+{
+    OtherProgram other(daemon_->Address(), kNobodysCard, "Jack audio server", INT32_MAX, OtherAnswer::kRefuses);
+    ASSERT_TRUE(other.IsOwner());
+    auto            bus = MakeSessionBus();
+    CardReservation reservation(*bus, "Reckless Test");
+    const Result    result = reservation.Acquire({kNobodysCard});
+    EXPECT_EQ(result.outcome, Outcome::kRefused);
+    EXPECT_EQ(result.holder, "Jack audio server");
+    EXPECT_EQ(other.Asked(), 1);
+}
+
+TEST_F(ReservationOnABus, IsRefusedWithinThreeSecondsByAHolderThatNeverReadsItsSocket)
+{
+    OtherProgram other(daemon_->Address(), kNobodysCard, "Stuck", 0, OtherAnswer::kNeverReads);
+    ASSERT_TRUE(other.IsOwner());
+    auto            bus = MakeSessionBus();
+    CardReservation reservation(*bus, "Reckless Test");
+    const auto      start   = std::chrono::steady_clock::now();
+    const Result    result  = reservation.Acquire({kNobodysCard});
+    const double    seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    EXPECT_EQ(result.outcome, Outcome::kRefused);
+    EXPECT_GE(seconds, 1.9) << "the 2 s timeout";
+    EXPECT_LT(seconds, 3.0);
+}
+
+TEST_F(ReservationOnABus, AnswersAnotherProgramsRequestToReleaseWithFalseAndKeepsTheName)
+{
+    auto            bus = MakeSessionBus();
+    CardReservation reservation(*bus, "Reckless Test");
+    ASSERT_EQ(reservation.Acquire({kNobodysCard}).outcome, Outcome::kHeld);
+    const std::string service = ServiceName(kNobodysCard);
+    EXPECT_EQ(observer_->CallRequestRelease(service, kNobodysCard, INT32_MAX), "false");
+    EXPECT_EQ(observer_->CallRequestRelease(service, kNobodysCard, 0), "false");
+    EXPECT_FALSE(observer_->OwnerOf(service).empty());
+    EXPECT_TRUE(reservation.Holds(kNobodysCard));
+}
+
+TEST_F(ReservationOnABus, LosesTheNameTheMomentTheHoldingProcessIsKilled)
+{
+    int ready[2];
+    ASSERT_EQ(pipe(ready), 0);
+    const std::string address = daemon_->Address();
+    const pid_t       child   = fork();
+    if (child == 0)
+    {
+        // The other program, in a process of its own: holds the name, says so, waits to be killed.
+        OtherProgram                   other(address, kNobodysCard, "Doomed", 0, OtherAnswer::kRefuses);
+        const char                     mark    = other.IsOwner() ? 'k' : 'n';
+        [[maybe_unused]] const ssize_t written = write(ready[1], &mark, 1);
+        pause();
+        _exit(0);
+    }
+    ASSERT_GT(child, 0);
+    char mark = 0;
+    ASSERT_EQ(read(ready[0], &mark, 1), 1);
+    ASSERT_EQ(mark, 'k');
+    const std::string service = ServiceName(kNobodysCard);
+    EXPECT_FALSE(observer_->OwnerOf(service).empty());
+    kill(child, SIGKILL);
+    int state = 0;
+    waitpid(child, &state, 0);
+    bool is_free = false;
+    for (int tries = 0; tries < 20 && !is_free; ++tries)
+    {
+        is_free = observer_->OwnerOf(service).empty();
+        if (!is_free)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    }
+    EXPECT_TRUE(is_free) << "the bus releases a dead connection's names itself, within a second";
+    close(ready[0]);
+    close(ready[1]);
+}
+
+TEST_F(ReservationOnABus, SurvivesTheBusDaemonDyingAndThenSaysThereIsNoBus)
+{
+    auto            bus = MakeSessionBus();
+    CardReservation reservation(*bus, "Reckless Test");
+    ASSERT_EQ(reservation.Acquire({kNobodysCard}).outcome, Outcome::kHeld);
+    observer_.reset();
+    daemon_->Kill(); // libdbus would _exit this process on the disconnect, were exit-on-disconnect left on
+    const auto start = std::chrono::steady_clock::now();
+    reservation.Release();
+    bus->Disconnect();
+    EXPECT_LT(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), 2.0);
+    CardReservation again(*bus, "Reckless Test");
+    EXPECT_EQ(again.Acquire({kNobodysCard}).outcome, Outcome::kNoBus);
+}
+
+TEST(ReservationWithNoBus, SaysNoBusAndStartsNoDaemonWhereNoAddressIsDeclared)
+{
+    const std::filesystem::path empty_runtime = reckless::test::ProcessScratch() / "empty-runtime";
+    std::filesystem::create_directories(empty_runtime);
+    const ScopedEnvironment address("DBUS_SESSION_BUS_ADDRESS", "");
+    const ScopedEnvironment runtime("XDG_RUNTIME_DIR", empty_runtime.string());
+    const int               before = BusProcesses();
+    auto                    bus    = MakeSessionBus();
+    CardReservation         reservation(*bus, "Reckless Test");
+    EXPECT_EQ(reservation.Acquire({kNobodysCard}).outcome, Outcome::kNoBus);
+    EXPECT_EQ(BusProcesses(), before) << "autolaunch is never the way a bus is found";
+}

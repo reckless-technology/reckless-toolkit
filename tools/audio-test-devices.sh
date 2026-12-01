@@ -73,12 +73,17 @@ if [ ! -d /proc/asound ] && [ "$sound_modules" -eq 0 ]; then
     leave_device_suites_out
 fi
 
-# The packages: the two development headers, jackd and setfacl.
+# The packages: the two development headers, jackd, setfacl, and dbus-daemon for the reservation suite.
 missing=()
 pkg-config --exists alsa 2> /dev/null || missing+=(libasound2-dev)
 pkg-config --exists jack 2> /dev/null || missing+=(libjack-jackd2-dev)
 command -v jackd > /dev/null || missing+=(jackd2)
 command -v setfacl > /dev/null || missing+=(acl)
+# The device reservation's suite starts a session bus of its own (tests/devices/PrivateBus.h) and the toolkit loads
+# libdbus at run time, so both are needed to run it: dbus-daemon, with libdbus-1-3 beside it.
+command -v dbus-daemon > /dev/null || missing+=(dbus-daemon)
+[ -e /usr/lib/x86_64-linux-gnu/libdbus-1.so.3 ] || [ -e /usr/lib/aarch64-linux-gnu/libdbus-1.so.3 ] ||
+    missing+=(libdbus-1-3)
 if [ ${#missing[@]} -gt 0 ]; then
     if ! $can_sudo; then
         echo "::error::the machine lacks ${missing[*]}: sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${missing[*]}" >&2
