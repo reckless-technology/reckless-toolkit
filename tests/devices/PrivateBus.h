@@ -282,8 +282,17 @@ class OtherProgram
         {
             d.connection_add_filter(connection_, &OtherProgram::Filter, this, nullptr);
             thread_ = std::thread([this] {
-                while (!is_stopping_.load() && dbus::Library().connection_read_write_dispatch(connection_, 50) != 0)
+                // By turns with the calls the cases make over this connection (Block): libdbus loses the wake-up of a
+                // blocking call made while another thread sits in dispatch, which on a hosted two-core machine hung
+                // the first case for ever.
+                bool is_alive = true;
+                while (is_alive && !is_stopping_.load())
                 {
+                    {
+                        const std::lock_guard lock(connection_mutex_);
+                        is_alive = dbus::Library().connection_read_write_dispatch(connection_, 20) != 0;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
             });
         }
@@ -353,7 +362,7 @@ class OtherProgram
         d.message_iter_append_basic(&arguments, dbus::kTypeString, &text);
         dbus::Error error;
         d.error_init(&error);
-        dbus::Message *reply = d.connection_send_with_reply_and_block(connection_, request, 2000, &error);
+        dbus::Message *reply = Block(request, error);
         d.message_unref(request);
         std::string owner;
         if (reply == nullptr)
@@ -391,7 +400,7 @@ class OtherProgram
         d.message_iter_append_basic(&arguments, dbus::kTypeString, &name);
         dbus::Error error;
         d.error_init(&error);
-        dbus::Message *reply = d.connection_send_with_reply_and_block(connection_, request, 2000, &error);
+        dbus::Message *reply = Block(request, error);
         d.message_unref(request);
         std::string value;
         if (reply == nullptr)
@@ -437,7 +446,7 @@ class OtherProgram
         d.message_iter_append_basic(&arguments, dbus::kTypeInt32, &priority);
         dbus::Error error;
         d.error_init(&error);
-        dbus::Message *reply = d.connection_send_with_reply_and_block(connection_, request, 2000, &error);
+        dbus::Message *reply = Block(request, error);
         d.message_unref(request);
         if (reply == nullptr)
         {
@@ -457,6 +466,16 @@ class OtherProgram
     }
 
   private:
+    /** A call sent and its reply waited for, with the connection to itself, for at most two seconds.
+        @param request  the call
+        @param error    set where it fails
+        @return         the reply, or null */
+    dbus::Message *Block(dbus::Message *request, dbus::Error &error)
+    {
+        const std::lock_guard lock(connection_mutex_);
+        return dbus::Library().connection_send_with_reply_and_block(connection_, request, 2000, &error);
+    }
+
     /** libdbus's filter.
         @param connection  the connection
         @param message     the message
@@ -532,6 +551,7 @@ class OtherProgram
     std::string               application_;         ///< the `ApplicationName` it exports
     std::int32_t              priority_;            ///< the priority it holds the card at
     OtherAnswer               answer_;              ///< what it does when asked to release
+    std::mutex                connection_mutex_;    ///< the connection, taken by turns by the thread and the calls
     std::function<void()>     on_yield_;            ///< called when it yields the card
     dbus::Connection         *connection_{nullptr}; ///< its connection
     bool                      is_owner_{false};     ///< whether it got the name
