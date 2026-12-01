@@ -254,19 +254,172 @@ ProbeCache &Probes()
     return cache;
 }
 
+/** The PCMs this process has open itself, by card and device, so that a listing never calls a device busy because of
+    the program's own stream. */
+struct OwnPcms
+{
+    std::mutex                         mutex; ///< guards `open`
+    std::map<std::pair<int, int>, int> open;  ///< how many sides of each (card, device) this process has open
+
+    /** One side opened or closed.
+        @param card    the card
+        @param device  the PCM device
+        @param delta   +1 for opened, -1 for closed */
+    void Note(int card, int device, int delta)
+    {
+        const std::lock_guard lock(mutex);
+        int                  &count = open[{card, device}];
+        count += delta;
+        if (count <= 0)
+        {
+            open.erase({card, device});
+        }
+    }
+
+    /** Whether this process has the device open.
+        @param card    the card
+        @param device  the PCM device
+        @return        true when it has a side open */
+    bool Holds(int card, int device)
+    {
+        const std::lock_guard lock(mutex);
+        return open.count({card, device}) != 0;
+    }
+};
+
+/** The program's own open PCMs.
+    @return  the registry, one for the program's life */
+OwnPcms &Own()
+{
+    static OwnPcms own;
+    return own;
+}
+
+/** Which directions of a PCM have every substream in use, read from the card's control interface with nothing opened
+    (`snd_pcm_info_get_subdevices_avail`). */
+struct BusyWays
+{
+    bool is_playback{false}; ///< playback has a substream and none is available
+    bool is_capture{false};  ///< likewise for capture
+
+    /** @return true when either direction is busy */
+    bool Any() const
+    {
+        return is_playback || is_capture;
+    }
+};
+
+/** Which directions of one PCM device are busy.
+    @param control  the card's open control
+    @param info     scratch for the control's answer
+    @param device   the PCM device's number
+    @return         the busy directions */
+BusyWays ReadBusyWays(snd_ctl_t *control, snd_pcm_info_t *info, int device)
+{
+    BusyWays ways;
+    for (const snd_pcm_stream_t stream : {SND_PCM_STREAM_PLAYBACK, SND_PCM_STREAM_CAPTURE})
+    {
+        snd_pcm_info_set_device(info, static_cast<unsigned int>(device));
+        snd_pcm_info_set_subdevice(info, 0);
+        snd_pcm_info_set_stream(info, stream);
+        if (snd_ctl_pcm_info(control, info) < 0)
+        {
+            continue;
+        }
+        const bool is_busy =
+            snd_pcm_info_get_subdevices_count(info) > 0 && snd_pcm_info_get_subdevices_avail(info) == 0;
+        (stream == SND_PCM_STREAM_PLAYBACK ? ways.is_playback : ways.is_capture) = is_busy;
+    }
+    return ways;
+}
+
+/** The most channels the driver's channel maps declare for one direction of a hardware PCM, read with nothing opened.
+    @param card    the card
+    @param device  the PCM device
+    @param stream  playback or capture
+    @return        the channels, 0 where the driver declares no map */
+int DeclaredChannels(int card, int device, snd_pcm_stream_t stream)
+{
+    snd_pcm_chmap_query_t **maps = snd_pcm_query_chmaps_from_hw(card, device, 0, stream);
+    if (maps == nullptr)
+    {
+        return 0;
+    }
+    unsigned int most = 0;
+    for (snd_pcm_chmap_query_t *const *map = maps; *map != nullptr; ++map)
+    {
+        most = std::max(most, (*map)->map.channels);
+    }
+    snd_pcm_free_chmaps(maps);
+    return static_cast<int>(most);
+}
+
 /** One device the API offers: the PCM it opens and how it is listed. */
 struct Listed
 {
     std::string id;         ///< the PCM's name, as snd_pcm_open takes it: "default", "hw:Loopback,0"
+    std::string cache_key;  ///< the probe cache's key for it: the PCM's name and its name before NameApart
     int         card{-1};   ///< the card's number, -1 for a plugin PCM (which is no card and reserves nothing)
     int         device{-1}; ///< the PCM device's number on the card, -1 for a plugin PCM
     DeviceInfo  info;       ///< the device as listed, under the name NameApart gave it
 };
 
+/** The channels of a busy device's busy directions, where a probe left them 0 (it would not open, or opened only the
+    other way): the driver's largest declared channel map, else the running substream's `hw_params`. Rates stay empty,
+    which a listing reads as "takes any".
+    @param card    the card
+    @param device  the PCM device
+    @param ways    the busy directions
+    @param probed  filled in where a busy direction has no channels */
+void FillBusyWays(int card, int device, const BusyWays &ways, Probed &probed)
+{
+    const auto fill = [&](bool is_busy, snd_pcm_stream_t stream, int &channels, std::vector<std::string> &names) {
+        if (!is_busy || channels > 0)
+        {
+            return;
+        }
+        const bool is_capture = stream == SND_PCM_STREAM_CAPTURE;
+        channels              = DeclaredChannels(card, device, stream);
+        if (channels <= 0)
+        {
+            channels = busy::RunningChannels("/proc", card, device, is_capture);
+        }
+        names = ChmapNames(card, device, stream, channels);
+    };
+    fill(ways.is_playback, SND_PCM_STREAM_PLAYBACK, probed.outputs, probed.output_names);
+    fill(ways.is_capture, SND_PCM_STREAM_CAPTURE, probed.inputs, probed.input_names);
+}
+
+/** Who has a busy PCM open: the holder's reservation name where the holder of the card's reservation is the process
+    that has the PCM open ("Jack audio server"), else the process's own name ("pipewire"), else empty.
+    @param card    the card
+    @param device  the PCM device
+    @param ways    the busy directions
+    @return        the name */
+std::string HolderName(int card, int device, const BusyWays &ways)
+{
+    for (const bool is_capture : {false, true})
+    {
+        if (!(is_capture ? ways.is_capture : ways.is_playback))
+        {
+            continue;
+        }
+        if (const std::optional<busy::Holder> holder = busy::ProcessHolding("/proc", card, device, is_capture))
+        {
+            const std::string application = reservation::HolderApplicationName(card, holder->process);
+            return application.empty() ? holder->name : application;
+        }
+    }
+    return {};
+}
+
 /** The devices the machine offers now, as RtAudio listed them (AlsaDevice.h): the `default` and `pulse` PCMs where
-    their controls open, then every card's every PCM device, each probed once and named apart.
-    @return  the devices, in that order */
-std::vector<Listed> Enumerate()
+    their controls open, then every card's every PCM device, each probed once and named apart; a device in use is listed
+    too, from what reads without opening it.
+    @param does_name_holders  true to say who has each busy device (a question put to the session bus), false for
+                              a listing an open makes, which has no use for the name
+    @return                   the devices, in that order */
+std::vector<Listed> Enumerate(bool does_name_holders)
 {
     /** One PCM to probe: its name, how it is listed, and where it sits on a card (-1 for a plugin PCM, which has none,
         and so has no channel map to read). */
@@ -277,23 +430,26 @@ std::vector<Listed> Enumerate()
         int         card{-1};
         int         device{-1};
         bool        is_usb{false}; ///< the card's driver is the USB audio class one
+        BusyWays    busy;          ///< the directions whose every substream is in use
     };
 
     std::vector<Candidate> pcms;
     std::string            default_name;
     if (ControlOpens("default"))
     {
-        pcms.push_back({"default", kDefaultName, -1, -1, false});
+        pcms.push_back({"default", kDefaultName, -1, -1, false, {}});
         default_name = kDefaultName;
     }
     if (Defines("ctl.pulse") && ControlOpens("pulse"))
     {
-        pcms.push_back({"pulse", "PulseAudio Sound Server", -1, -1, false});
+        pcms.push_back({"pulse", "PulseAudio Sound Server", -1, -1, false, {}});
     }
     snd_ctl_card_info_t *card_info = nullptr;
     snd_pcm_info_t      *pcm_info  = nullptr;
     snd_ctl_card_info_alloca(&card_info);
     snd_pcm_info_alloca(&pcm_info);
+    snd_pcm_info_t *busy_info = nullptr;
+    snd_pcm_info_alloca(&busy_info);
     int card = -1;
     while (snd_card_next(&card) >= 0 && card >= 0)
     {
@@ -330,7 +486,8 @@ std::vector<Listed> Enumerate()
                 }
                 pcms.push_back({"hw:" + std::string(snd_ctl_card_info_get_id(card_info)) + "," + std::to_string(device),
                                 std::move(name), card, device,
-                                IsUsbAudioDriver(snd_ctl_card_info_get_driver(card_info))});
+                                IsUsbAudioDriver(snd_ctl_card_info_get_driver(card_info)),
+                                ReadBusyWays(control, busy_info, device)});
             }
         }
         snd_ctl_close(control);
@@ -340,9 +497,10 @@ std::vector<Listed> Enumerate()
     ProbeCache         &cache = Probes();
     for (const Candidate &pcm : pcms)
     {
-        const std::string &id   = pcm.id;
-        const std::string &name = pcm.name;
-        const std::string  key  = id + '\n' + name;
+        const std::string &id      = pcm.id;
+        const std::string &name    = pcm.name;
+        const std::string  key     = id + '\n' + name;
+        const bool         is_busy = pcm.card >= 0 && pcm.busy.Any() && !Own().Holds(pcm.card, pcm.device);
         Probed             probed;
         {
             const std::lock_guard lock(cache.mutex);
@@ -355,22 +513,39 @@ std::vector<Listed> Enumerate()
         if (probed.inputs == 0 && probed.outputs == 0)
         {
             const std::optional<Probed> found = Probe(id);
+            if (!found && !is_busy)
+            {
+                continue; // will not open either way and is not in use: no PCM after all
+            }
             if (!found)
             {
-                continue; // will not open either way: in use since before the program started, or no PCM after all
+                // In use since before the program started: listed from what reads without opening it, and not kept, so
+                // the next listing probes it for real once it is free.
+                probed = Probed{};
             }
-            probed = *found;
-            if (pcm.card >= 0)
+            else
+            {
+                probed = *found;
+            }
+            if (found && pcm.card >= 0)
             {
                 // Once, with the probe, so listing again costs what it did: a control read, no PCM opened.
                 probed.input_names  = ChmapNames(pcm.card, pcm.device, SND_PCM_STREAM_CAPTURE, probed.inputs);
                 probed.output_names = ChmapNames(pcm.card, pcm.device, SND_PCM_STREAM_PLAYBACK, probed.outputs);
             }
-            const std::lock_guard lock(cache.mutex);
-            cache.probed[key] = probed;
+            if (found)
+            {
+                const std::lock_guard lock(cache.mutex);
+                cache.probed[key] = probed;
+            }
+        }
+        if (is_busy)
+        {
+            FillBusyWays(pcm.card, pcm.device, pcm.busy, probed);
         }
         Listed device;
         device.id                         = id;
+        device.cache_key                  = key;
         device.card                       = pcm.card;
         device.device                     = pcm.device;
         device.info.name                  = name;
@@ -384,6 +559,11 @@ std::vector<Listed> Enumerate()
         device.info.input_channel_names   = probed.input_names;
         device.info.output_channel_names  = probed.output_names;
         device.info.is_usb                = pcm.is_usb;
+        device.info.is_busy               = is_busy;
+        if (is_busy && does_name_holders)
+        {
+            device.info.busy_holder = HolderName(pcm.card, pcm.device, pcm.busy);
+        }
         listed.push_back(std::move(device));
     }
 
@@ -426,6 +606,7 @@ constexpr std::chrono::milliseconds kBusyRetryStep{50}; ///< the wait between tw
 /** What the reservation did for an open, which the open's retry and its sentences read. */
 struct HeldCard
 {
+    bool        is_held{false};       ///< the reservation took at least one card
     bool        was_displaced{false}; ///< another holder released the card for this stream
     std::string released_by;          ///< its `ApplicationName`, empty where there was none or it was free
 };
@@ -440,6 +621,8 @@ struct Side
     int                       frame_bytes{0};             ///< the bytes a frame takes
     int                       period{0};                  ///< its period, in frames
     int                       buffer{0};                  ///< its buffer, in frames
+    int                       card{-1};                   ///< the card the PCM is on, -1 for a plugin PCM
+    int                       device{-1};                 ///< its PCM device number
     int                       first{0};                   ///< the device channel callback channel 0 is
     int                       count{0};                   ///< the callback's channels
     int                       descriptors{0};             ///< the poll descriptors it waits on
@@ -451,6 +634,10 @@ struct Side
         if (pcm != nullptr)
         {
             snd_pcm_close(pcm);
+            if (card >= 0)
+            {
+                Own().Note(card, device, -1);
+            }
         }
         *this = Side{};
     }
@@ -480,7 +667,7 @@ class AlsaSystem final : public AudioSystem
     std::vector<DeviceInfo> Devices() override
     {
         std::vector<DeviceInfo> devices;
-        for (Listed &device : Enumerate())
+        for (Listed &device : Enumerate(true))
         {
             devices.push_back(std::move(device.info));
         }
@@ -491,7 +678,7 @@ class AlsaSystem final : public AudioSystem
     {
         Close();
         SetError({});
-        const std::vector<Listed> listed = Enumerate();
+        const std::vector<Listed> listed = Enumerate(false);
         const Listed             *output = Find(listed, request.output_device, Direction::kOutput);
         if (output == nullptr || request.output_count <= 0)
         {
@@ -540,6 +727,18 @@ class AlsaSystem final : public AudioSystem
                 if (!Reserve(cards, request.reservation_application_name, output, input, held))
                 {
                     return false;
+                }
+                if (held.is_held)
+                {
+                    // A device listed busy was listed from what reads without opening it: with the card ours, probe it
+                    // in full and let the cache take the real channels and rates.
+                    for (const Listed *side : {output, input})
+                    {
+                        if (side != nullptr && side->info.is_busy)
+                        {
+                            RefreshProbe(*side);
+                        }
+                    }
                 }
             }
         }
@@ -772,6 +971,12 @@ class AlsaSystem final : public AudioSystem
                 result = snd_pcm_open(&side.pcm, id.c_str(), stream, SND_PCM_NONBLOCK);
             }
         }
+        if (result == 0 && device.card >= 0)
+        {
+            side.card   = device.card;
+            side.device = device.device;
+            Own().Note(device.card, device.device, +1);
+        }
         if (result < 0)
         {
             side.pcm = nullptr;
@@ -916,9 +1121,29 @@ class AlsaSystem final : public AudioSystem
                                                  : result.holder + " is using it") +
                           " and would not release it");
         }
+        held.is_held       = true;
         held.was_displaced = result.was_displaced;
         held.released_by   = result.was_displaced ? result.holder : std::string();
         return true;
+    }
+
+    /** A device probed for real and the probe kept, replacing what a listing made of it while it was busy.
+        @param device  the device */
+    static void RefreshProbe(const Listed &device)
+    {
+        std::optional<Probed> found = Probe(device.id);
+        if (!found)
+        {
+            return;
+        }
+        if (device.card >= 0)
+        {
+            found->input_names  = ChmapNames(device.card, device.device, SND_PCM_STREAM_CAPTURE, found->inputs);
+            found->output_names = ChmapNames(device.card, device.device, SND_PCM_STREAM_PLAYBACK, found->outputs);
+        }
+        ProbeCache           &cache = Probes();
+        const std::lock_guard lock(cache.mutex);
+        cache.probed[device.cache_key] = *found;
     }
 
     /** The reservation given back and the bus closed. */

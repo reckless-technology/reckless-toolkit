@@ -332,7 +332,10 @@ connection.
 - `audio_devices`, the `*/ALSA` cases beginning `HoldsTheCardsReservation`, `ReservesNothing`, `IsRefusedWithout` and
   `TakesTheLoopbackCard`: the loopback card opened with a reservation name, held while open and given back at `Close`
   and at the system's destruction, refused with the holder's name and the PCM's substream still `closed`, taken from a
-  holder that yields, and a plugin PCM that requests nothing. They skip where the test device is an interface
+  holder that yields, and a plugin PCM that requests nothing. `ListsALoopbackDevice...Busy...` (design case 24)
+  holds every substream of the loopback's device 0 in a child process and checks the device is still listed, busy,
+  with the child's process name as its holder and its channels as when free, and not busy once the child is gone; it
+  skips when another program already has that PCM open, the loopback card being shared. They skip where the test device is an interface
   (`RECKLESS_ALSA_DEVICE`).
 
 **By hand, on a PipeWire desktop with a USB interface as the default sink** (nothing in CI has a sound server; the
