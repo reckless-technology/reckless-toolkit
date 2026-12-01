@@ -176,7 +176,13 @@ a session's unsaved work with it. A thread, because an owner that never reads it
 properties waiting for a timeout - and the properties are how the next program names us to its user. JACK2 does the
 same from its server loop (`audio_reserve_loop`, the same 200 ms). The audio thread never touches the bus.
 
-**7. Asking takes at most 2 seconds, and a refusal is final for that open.** `RequestRelease` is sent with a 2000 ms
+**7. Asking takes at most 2.5 seconds (Built: the design said 2), and a refusal is final for that open.** The 2 s is the
+`RequestRelease` call's; the holder's `ApplicationName` is read first, for the sentence and for `reserved_from` (a holder
+that yields has no object left to read afterwards), with its own 500 ms, which a holder that never reads its socket
+spends too. Every other bus call is bounded the same way - Hello, `RequestName` and `ReleaseName` go through the same
+call with 500 ms, not libdbus's `dbus_bus_*` helpers' 25 s - and an `autolaunch:` address is refused outright (decision 5).
+
+**7 (as designed).** `RequestRelease` is sent with a 2000 ms
 timeout from the thread that called `Open`. False, `UnknownMethod`, `NoReply` and `TimedOut` all mean refused, and the
 open fails with the sentence of [What the person sees](#what-the-person-sees) without touching the device.
 *Why:* the specification says the method "is supposed to return quickly" and that the three errors are a no. JACK2

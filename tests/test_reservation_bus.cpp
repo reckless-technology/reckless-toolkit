@@ -5,6 +5,7 @@
 // RECKLESS_AUDIO_REQUIRE names `Reservation`, which CI's Linux job does.
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,8 @@
 #include <thread>
 
 #include <gtest/gtest.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -244,4 +247,41 @@ TEST(ReservationWithNoBus, SaysNoBusAndStartsNoDaemonWhereNoAddressIsDeclared)
     CardReservation         reservation(*bus, "Reckless Test");
     EXPECT_EQ(reservation.Acquire({kNobodysCard}).outcome, Outcome::kNoBus);
     EXPECT_EQ(BusProcesses(), before) << "autolaunch is never the way a bus is found";
+}
+
+TEST(ReservationWithNoBus, RefusesAnAutolaunchAddressAndStartsNoDaemon)
+{
+    const int before = BusProcesses();
+    for (const char *declared :
+         {"autolaunch:", "unix:path=/nonexistent/none;autolaunch:scope=*install-prefix", "AUTOLAUNCH:"})
+    {
+        const ScopedBusAddress address(declared);
+        auto                   bus = MakeSessionBus();
+        CardReservation        reservation(*bus, "Reckless Test");
+        EXPECT_EQ(reservation.Acquire({kNobodysCard}).outcome, Outcome::kNoBus) << declared;
+    }
+    EXPECT_EQ(BusProcesses(), before) << "no bus daemon is ever started by libdbus's autolaunch";
+}
+
+TEST(ReservationWithNoBus, GivesUpWithinASecondOnABusThatTakesTheSocketAndNeverAnswers)
+{
+    // A listening socket nobody reads: the connection is made and Hello is never answered, where libdbus's own helper
+    // would wait 25 s.
+    const std::filesystem::path path     = reckless::test::ProcessScratch() / "mute-bus";
+    const int                   listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    ASSERT_GE(listener, 0);
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    std::snprintf(address.sun_path, sizeof address.sun_path, "%s", path.c_str());
+    ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof address), 0);
+    ASSERT_EQ(listen(listener, 4), 0);
+    const ScopedBusAddress declared("unix:path=" + path.string());
+    auto                   bus = MakeSessionBus();
+    CardReservation        reservation(*bus, "Reckless Test");
+    const auto             start   = std::chrono::steady_clock::now();
+    const Result           result  = reservation.Acquire({kNobodysCard});
+    const double           seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    EXPECT_EQ(result.outcome, Outcome::kNoBus);
+    EXPECT_LT(seconds, 1.5);
+    close(listener);
 }
