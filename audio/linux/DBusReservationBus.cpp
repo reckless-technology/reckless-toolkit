@@ -2,7 +2,9 @@
 // exit-on-disconnect off, the object for each held card served on a thread of its own. See
 // docs/audio/device-reservation.md, decisions 4 to 7.
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <map>
@@ -43,7 +45,13 @@ std::string SessionBusAddress()
 {
     if (const char *declared = std::getenv("DBUS_SESSION_BUS_ADDRESS"); declared != nullptr && *declared != '\0')
     {
-        return declared;
+        // A list may end in `autolaunch:`, which libdbus answers by starting a bus daemon: never (decision 5).
+        std::string lowered = declared;
+        for (char &letter : lowered)
+        {
+            letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+        }
+        return lowered.find("autolaunch:") != std::string::npos ? std::string() : std::string(declared);
     }
     if (const char *runtime = std::getenv("XDG_RUNTIME_DIR"); runtime != nullptr && *runtime != '\0')
     {
@@ -85,6 +93,87 @@ const char *IntrospectionXml()
            "</node>\n";
 }
 
+/** How long the connection to the bus may take, authentication included. */
+constexpr int kConnectTimeoutMilliseconds = 1000;
+
+/** A private connection opened with a time limit: libdbus authenticates inside the open and waits as long as the bus
+    stays silent, which a bus that took the socket and never answers makes for ever. The open runs on a thread of its
+    own; one that does not finish in time is left to, and closes what it opens when it does.
+    @param address     the bus's address
+    @param timeout_ms  how long to wait
+    @return            the connection, or null for none in time */
+dbus::Connection *OpenPrivateWithin(const std::string &address, int timeout_ms)
+{
+    struct Attempt
+    {
+        std::mutex              mutex;               ///< guards the members
+        std::condition_variable done_signal;         ///< signalled when the open has returned
+        bool                    is_done{false};      ///< the open returned
+        bool                    is_abandoned{false}; ///< the caller stopped waiting
+        dbus::Connection       *connection{nullptr}; ///< what it opened
+    };
+
+    const auto attempt = std::make_shared<Attempt>();
+    std::thread([attempt, address] {
+        const dbus::Functions &d = dbus::Library();
+        dbus::Error            error;
+        d.error_init(&error);
+        dbus::Connection *connection = d.connection_open_private(address.c_str(), &error);
+        if (connection == nullptr)
+        {
+            d.error_free(&error);
+        }
+        else
+        {
+            // Hello, which is also where libdbus authenticates and, with a bus that says nothing, waits for ever
+            // whatever timeout the call is given; so it is part of what the time limit covers.
+            d.connection_set_exit_on_disconnect(connection, 0); // libdbus would _exit the program when the bus goes
+            dbus::Message *hello = d.message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                                             "org.freedesktop.DBus", "Hello");
+            dbus::Message *reply =
+                hello == nullptr
+                    ? nullptr
+                    : d.connection_send_with_reply_and_block(connection, hello, kQuestionTimeoutMilliseconds, &error);
+            if (hello != nullptr)
+            {
+                d.message_unref(hello);
+            }
+            const bool is_welcome = reply != nullptr && d.message_get_type(reply) != dbus::kMessageError;
+            if (reply != nullptr)
+            {
+                d.message_unref(reply);
+            }
+            else
+            {
+                d.error_free(&error);
+            }
+            if (!is_welcome)
+            {
+                d.connection_close(connection);
+                d.connection_unref(connection);
+                connection = nullptr;
+            }
+        }
+        const std::lock_guard lock(attempt->mutex);
+        attempt->is_done = true;
+        if (attempt->is_abandoned && connection != nullptr)
+        {
+            d.connection_close(connection);
+            d.connection_unref(connection);
+            connection = nullptr;
+        }
+        attempt->connection = connection;
+        attempt->done_signal.notify_all();
+    }).detach();
+    std::unique_lock lock(attempt->mutex);
+    if (!attempt->done_signal.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return attempt->is_done; }))
+    {
+        attempt->is_abandoned = true;
+        return nullptr;
+    }
+    return attempt->connection;
+}
+
 /** The real bus. */
 class DBusReservationBus final : public ReservationBus
 {
@@ -117,20 +206,9 @@ class DBusReservationBus final : public ReservationBus
         {
             return false;
         }
-        dbus::Error error;
-        d.error_init(&error);
-        dbus::Connection *connection = d.connection_open_private(address.c_str(), &error);
+        dbus::Connection *connection = OpenPrivateWithin(address, kConnectTimeoutMilliseconds);
         if (connection == nullptr)
         {
-            d.error_free(&error);
-            return false;
-        }
-        d.connection_set_exit_on_disconnect(connection, 0); // libdbus would _exit the program when the bus goes
-        if (d.bus_register(connection, &error) == 0)
-        {
-            d.error_free(&error);
-            d.connection_close(connection);
-            d.connection_unref(connection);
             return false;
         }
         connection_ = connection;
@@ -164,40 +242,55 @@ class DBusReservationBus final : public ReservationBus
 
     NameResult RequestName(const std::string &name, bool does_replace) override
     {
-        if (!IsConnected())
-        {
-            return NameResult::kFailed;
-        }
         const dbus::Functions &d = dbus::Library();
-        dbus::Error            error;
-        d.error_init(&error);
-        const std::lock_guard lock(connection_mutex_);
-        const int             result = d.bus_request_name(
-            connection_, name.c_str(), dbus::kNameDoNotQueue | (does_replace ? dbus::kNameReplaceExisting : 0), &error);
-        if (result < 0)
+        dbus::Message *reply = Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                    "RequestName", kQuestionTimeoutMilliseconds, [&](dbus::MessageIterator &arguments) {
+                                        const char         *text = name.c_str();
+                                        const std::uint32_t flags =
+                                            dbus::kNameDoNotQueue | (does_replace ? dbus::kNameReplaceExisting : 0u);
+                                        d.message_iter_append_basic(&arguments, dbus::kTypeString, &text);
+                                        d.message_iter_append_basic(&arguments, dbus::kTypeUint32, &flags);
+                                    });
+        if (reply == nullptr)
         {
-            d.error_free(&error);
             return NameResult::kFailed;
         }
-        return result == dbus::kRequestPrimaryOwner || result == dbus::kRequestAlreadyOwner ? NameResult::kOwner
-                                                                                            : NameResult::kNotOwner;
+        std::uint32_t         result = 0;
+        dbus::MessageIterator iterator;
+        if (d.message_iter_init(reply, &iterator) != 0 && d.message_iter_get_arg_type(&iterator) == dbus::kTypeUint32)
+        {
+            d.message_iter_get_basic(&iterator, &result);
+        }
+        d.message_unref(reply);
+        if (result == 0)
+        {
+            return NameResult::kFailed;
+        }
+        return static_cast<int>(result) == dbus::kRequestPrimaryOwner ||
+                       static_cast<int>(result) == dbus::kRequestAlreadyOwner
+                   ? NameResult::kOwner
+                   : NameResult::kNotOwner;
     }
 
     bool ReleaseName(const std::string &name) override
     {
-        if (!IsConnected())
+        const dbus::Functions &d = dbus::Library();
+        dbus::Message *reply = Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                    "ReleaseName", kQuestionTimeoutMilliseconds, [&](dbus::MessageIterator &arguments) {
+                                        const char *text = name.c_str();
+                                        d.message_iter_append_basic(&arguments, dbus::kTypeString, &text);
+                                    });
+        if (reply == nullptr)
         {
             return false;
         }
-        const dbus::Functions &d = dbus::Library();
-        dbus::Error            error;
-        d.error_init(&error);
-        const std::lock_guard lock(connection_mutex_);
-        const int             result = d.bus_release_name(connection_, name.c_str(), &error);
-        if (result < 0)
+        std::uint32_t         result = 0;
+        dbus::MessageIterator iterator;
+        if (d.message_iter_init(reply, &iterator) != 0 && d.message_iter_get_arg_type(&iterator) == dbus::kTypeUint32)
         {
-            d.error_free(&error);
+            d.message_iter_get_basic(&iterator, &result);
         }
+        d.message_unref(reply);
         return result == 1;
     }
 
