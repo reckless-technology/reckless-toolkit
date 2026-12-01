@@ -312,6 +312,45 @@ vst-plugins rather than here.
 - **jonny-macbook**: nothing of its own, but it answers `mac-pool`, so a macOS job asking for that label may land
   here instead of on mac-0 and must not assume the Mac mini's devices.
 
+## The device reservation's suites
+
+Three suites hold the reservation (docs/audio/device-reservation.md, "Tests"), and **none touches the desktop's session
+bus**: the one that runs `audio_devices` points `DBUS_SESSION_BUS_ADDRESS` at a socket nothing listens on for the whole
+run (`tests/test_audio_devices.cpp`, `NoDesktopBus`), and a case that wants a bus starts a `dbus-daemon` of its own on a
+socket in the process's scratch folder (`tests/devices/PrivateBus.h`) and plays "the other program" on a second
+connection.
+
+- `audio` (`tests/test_card_reservation.cpp`): the protocol's logic on an in-memory bus, and the sentences for a busy PCM
+  from a /proc of the test's own. No device, no daemon: every platform runs it, hosted runners included.
+- `reservation_bus` (`tests/test_reservation_bus.cpp`): the real libdbus code against the private daemon - a free name, a
+  holder that yields, one that refuses, one that never reads its socket (refused within 3 s), a request to release us
+  (answered false), the holder `SIGKILL`ed (its name free within a second) and the daemon killed under us (the
+  process lives, release does not hang, the next acquire says no bus), and no address declared (no bus, and no
+  `dbus-daemon` or `dbus-launch` started). It skips, with the reason, without `dbus-daemon` or libdbus, and **fails**
+  where `RECKLESS_AUDIO_REQUIRE` lists `Reservation`, which CI's Linux job does; `tools/audio-test-devices.sh`
+  installs `dbus-daemon`.
+- `audio_devices`, the `*/ALSA` cases beginning `HoldsTheCardsReservation`, `ReservesNothing`, `IsRefusedWithout` and
+  `TakesTheLoopbackCard`: the loopback card opened with a reservation name, held while open and given back at `Close`
+  and at the system's destruction, refused with the holder's name and the PCM's substream still `closed`, taken from a
+  holder that yields, and a plugin PCM that requests nothing. They skip where the test device is an interface
+  (`RECKLESS_ALSA_DEVICE`).
+
+**By hand, on a PipeWire desktop with a USB interface as the default sink** (nothing in CI has a sound server; the
+design's cases 26 to 29), to run once with the figures written here:
+
+1. Desktop audio playing; open the interface with a reservation name. It opens; `pactl list short sinks` no longer lists
+   it; the stream moved to another sink. Time from `RequestRelease`'s answer to the first successful `snd_pcm_open`.
+2. Close. The sink returns, how long that took, whether it is the default again and whether the stream is back.
+3. `SIGKILL` the program while it holds the card: the sink returns as in 2.
+4. With a JACK server (`jackd -d alsa`) holding the interface: the open is refused with "Jack audio server is using it
+   and would not release it", and the server is undisturbed.
+
+Run so far (2026-11-30, a development machine, Mint 22, PipeWire 1.0.5, WirePlumber 0.4.17, a UMC1820 as the default sink with
+one idle desktop stream and nothing audible): cases 1 and 2 with a silent stream - the first `snd_pcm_open` 4.1 ms
+after WirePlumber's answer; the sink back 30 ms after the name was released **as `...multichannel-output.2`, with the
+default sink and both streams left on the onboard output** (decision 9 and "What this machine showed" in the design).
+Cases 3 and 4 are not run.
+
 ## Running it by hand
 
 Any platform, in the toolkit configured on its own (the `tests` preset, nothing windowed):

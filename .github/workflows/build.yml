@@ -156,7 +156,7 @@ jobs:
             echo "no sound in this kernel: the audio device suites are left out of this run"
             ctest --test-dir build/ci-toolkit --output-on-failure -j "$(nproc)" -LE '^window$'                 -E '^(audio_devices|loopback)$'
           else
-            RECKLESS_AUDIO_REQUIRE=ALSA,JACK                 ctest --test-dir build/ci-toolkit --output-on-failure -j "$(nproc)" -LE '^window$'                 -E '^audio_devices$'
+            RECKLESS_AUDIO_REQUIRE=ALSA,JACK,Reservation ctest --test-dir build/ci-toolkit --output-on-failure -j "$(nproc)" -LE '^window$'                 -E '^audio_devices$'
           fi
       # The device suite on its own, because it opens real devices and runs real streams: a case takes tens of
       # seconds and the suite minutes, and it is RUN_SERIAL, so nothing shares the run with it. Skipped entirely

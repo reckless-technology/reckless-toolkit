@@ -22,6 +22,14 @@
 #include "MidiOutputSender.h"
 #include "RealtimeThreadScope.h"
 
+#if defined(RECKLESS_AUDIO_TEST_RESERVATION)
+#include <alsa/asoundlib.h>
+
+#include "BusyHolder.h"
+#include "CardReservation.h"
+#include "devices/PrivateBus.h"
+#endif
+
 #if defined(RECKLESS_AUDIO_TEST_ALSA_SEQ)
 #include <limits>
 
@@ -2021,6 +2029,242 @@ TEST(MidiInputs, CarryWhatAPersonPlaysOnAKeyboard)
         }
     }
 }
+
+// ---- ALSA: the device reservation, on the loopback card and a bus of the suite's own --------------------------------
+
+#if defined(RECKLESS_AUDIO_TEST_RESERVATION)
+namespace
+{
+/** Points the process's session bus address at a socket nothing listens on for the whole run, so that no case in this
+    suite can reach the desktop's bus - and with it the desktop's sound cards - whatever it asks for. The reservation
+    cases point it at a daemon of their own for their length. */
+class NoDesktopBus final : public ::testing::Environment
+{
+  public:
+    void SetUp() override
+    {
+        setenv("DBUS_SESSION_BUS_ADDRESS", DeadBusAddress().c_str(), 1);
+    }
+};
+
+const ::testing::Environment *const kNoDesktopBus = ::testing::AddGlobalTestEnvironment(new NoDesktopBus);
+
+/** The loopback card's number, -1 where there is none. */
+int LoopbackCard()
+{
+    return snd_card_get_index("Loopback");
+}
+
+/** Whether this process has any of the loopback's playback substreams open: another session's program may be using
+    other substreams of the shared card, so the test asks about itself, not whether the card is idle.
+    @param card  the card's number
+    @return      true when a substream's `owner_pid` is this process */
+bool ThisProcessHasLoopbackOpen(int card)
+{
+    for (int substream = 0; substream < 8; ++substream)
+    {
+        const auto owner = reckless::audio::busy::Field("/proc/asound/card" + std::to_string(card) + "/pcm0p/sub" +
+                                                            std::to_string(substream) + "/status",
+                                                        "owner_pid");
+        if (owner && *owner == std::to_string(getpid()))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+TEST_P(AudioDevices, HoldsTheCardsReservationForAsLongAsItsStreamIsOpen)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "the device reservation is ALSA's";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const int card = LoopbackCard();
+    if (card < 0)
+    {
+        GTEST_SKIP() << "the test device is not the loopback card (RECKLESS_ALSA_DEVICE names an interface)";
+    }
+    PrivateBusDaemon daemon;
+    if (daemon.Address().empty())
+    {
+        GTEST_SKIP() << daemon.Why();
+    }
+    const ScopedBusAddress address(daemon.Address());
+    OtherProgram           observer(daemon.Address(), 998, "Observer", 0, OtherAnswer::kRefuses);
+    const std::string      service = reckless::audio::reservation::ServiceName(card);
+
+    StreamRequest request                = RequestFor(device, false);
+    request.reservation_application_name = "Reckless Test";
+    Recorder recorder(0, device.channels, Recorder::Play::kSilence);
+
+    EXPECT_TRUE(observer.OwnerOf(service).empty());
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    EXPECT_FALSE(observer.OwnerOf(service).empty()) << "the card's name is held while the stream is open";
+    EXPECT_EQ(observer.ReadProperty(service, card, "ApplicationName"), "Reckless Test");
+    EXPECT_TRUE(system_->Format().reserved_from.empty()) << "the card was free: nobody released it";
+    system_->Close();
+    EXPECT_TRUE(observer.OwnerOf(service).empty()) << "and given back at Close";
+
+    // A system destroyed with its stream still open gives the name back too, after its PCMs.
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    EXPECT_FALSE(observer.OwnerOf(service).empty());
+    system_.reset();
+    EXPECT_TRUE(observer.OwnerOf(service).empty());
+    system_ = reckless::audio::MakeAudioSystem(api_);
+}
+
+TEST_P(AudioDevices, ReservesNothingUnlessAskedTo)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "the device reservation is ALSA's";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const int card = LoopbackCard();
+    if (card < 0)
+    {
+        GTEST_SKIP() << "the test device is not the loopback card";
+    }
+    PrivateBusDaemon daemon;
+    if (daemon.Address().empty())
+    {
+        GTEST_SKIP() << daemon.Why();
+    }
+    const ScopedBusAddress address(daemon.Address());
+    OtherProgram           observer(daemon.Address(), 998, "Observer", 0, OtherAnswer::kRefuses);
+
+    StreamRequest request = RequestFor(device, false); // the name left empty: the shipped behavior
+    Recorder      recorder(0, device.channels, Recorder::Play::kSilence);
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    EXPECT_TRUE(observer.OwnerOf(reckless::audio::reservation::ServiceName(card)).empty())
+        << "a stream opened with no application name requests no name from the bus";
+    system_->Close();
+}
+
+TEST_P(AudioDevices, IsRefusedWithoutTheCardBeingOpenedWhenItsHolderWillNotRelease)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "the device reservation is ALSA's";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const int card = LoopbackCard();
+    if (card < 0)
+    {
+        GTEST_SKIP() << "the test device is not the loopback card";
+    }
+    PrivateBusDaemon daemon;
+    if (daemon.Address().empty())
+    {
+        GTEST_SKIP() << daemon.Why();
+    }
+    const ScopedBusAddress address(daemon.Address());
+    StreamRequest          request       = RequestFor(device, false);
+    request.reservation_application_name = "Reckless Test";
+    Recorder recorder(0, device.channels, Recorder::Play::kSilence);
+    {
+        OtherProgram jack(daemon.Address(), card, "Jack audio server", INT32_MAX, OtherAnswer::kRefuses);
+        ASSERT_TRUE(jack.IsOwner());
+        EXPECT_FALSE(system_->Open(request, recorder));
+        EXPECT_EQ(system_->LastError(),
+                  "'" + std::string(device.output) +
+                      "' would not open on ALSA: Jack audio server is using it and would not release it");
+        EXPECT_FALSE(ThisProcessHasLoopbackOpen(card)) << "the PCM was never opened";
+        EXPECT_EQ(jack.Asked(), 1);
+    }
+    {
+        OtherProgram nameless(daemon.Address(), card, "", INT32_MAX, OtherAnswer::kRefuses);
+        ASSERT_TRUE(nameless.IsOwner());
+        EXPECT_FALSE(system_->Open(request, recorder));
+        EXPECT_EQ(system_->LastError(), "'" + std::string(device.output) +
+                                            "' would not open on ALSA: another program has reserved it and would not "
+                                            "release it");
+    }
+    // The holder gone, the same request opens.
+    EXPECT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    system_->Close();
+}
+
+TEST_P(AudioDevices, TakesTheLoopbackCardFromAHolderThatYieldsAndSaysWhoYielded)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "the device reservation is ALSA's";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const int card = LoopbackCard();
+    if (card < 0)
+    {
+        GTEST_SKIP() << "the test device is not the loopback card";
+    }
+    PrivateBusDaemon daemon;
+    if (daemon.Address().empty())
+    {
+        GTEST_SKIP() << daemon.Why();
+    }
+    const ScopedBusAddress address(daemon.Address());
+    OtherProgram           desktop(daemon.Address(), card, "WirePlumber", -20, OtherAnswer::kYieldsIfLower);
+    ASSERT_TRUE(desktop.IsOwner());
+    StreamRequest request                = RequestFor(device, false);
+    request.reservation_application_name = "Reckless Test";
+    Recorder recorder(0, device.channels, Recorder::Play::kSilence);
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    EXPECT_EQ(system_->Format().reserved_from, "WirePlumber");
+    EXPECT_EQ(desktop.Asked(), 1);
+    system_->Close();
+    EXPECT_TRUE(system_->Format().reserved_from.empty());
+}
+
+TEST_P(AudioDevices, ReservesNothingForAPluginPcm)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "the device reservation is ALSA's";
+    }
+    const auto devices = system_->Devices();
+    const int  index = reckless::audio::FindDevice(devices, "Default ALSA Device", reckless::audio::Direction::kOutput);
+    if (index < 0)
+    {
+        GTEST_SKIP() << "ALSA lists no default device here";
+    }
+    PrivateBusDaemon daemon;
+    if (daemon.Address().empty())
+    {
+        GTEST_SKIP() << daemon.Why();
+    }
+    const ScopedBusAddress address(daemon.Address());
+    OtherProgram           observer(daemon.Address(), 998, "Observer", 0, OtherAnswer::kRefuses);
+    StreamRequest          request;
+    request.output_device                = "Default ALSA Device";
+    request.output_count                 = 1;
+    request.sample_rate                  = devices[static_cast<std::size_t>(index)].DefaultSampleRate();
+    request.block_size                   = 256;
+    request.client_name                  = kClient;
+    request.reservation_application_name = "Reckless Test";
+    Recorder recorder(0, 1, Recorder::Play::kSilence);
+    // Opened and closed, never started: a silent client for a moment, nothing played.
+    if (system_->Open(request, recorder))
+    {
+        for (int card = 0; card < 8; ++card)
+        {
+            EXPECT_TRUE(observer.OwnerOf(reckless::audio::reservation::ServiceName(card)).empty())
+                << "a plugin PCM is no card: Audio" << card;
+        }
+        system_->Close();
+    }
+    else
+    {
+        GTEST_SKIP() << "the default device would not open here: " << system_->LastError();
+    }
+}
+#endif
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(AudioDevices);
 INSTANTIATE_TEST_SUITE_P(Apis, AudioDevices, ::testing::ValuesIn(TestedApis()), ApiTestName);

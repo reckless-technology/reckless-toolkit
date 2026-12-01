@@ -1,6 +1,7 @@
 # Device reservation on Linux: asking a sound server for the card
 
-A design, not yet built. On a Linux desktop a sound server - PipeWire today, PulseAudio before it - holds every sound
+Piece 1 (the reservation) and piece 2 (a busy device listed) of this design are built, on the branch
+`466-device-reservation`; what building them found is marked **Built:** where it changed or settled the design. On a Linux desktop a sound server - PipeWire today, PulseAudio before it - holds every sound
 card. A program that opens `hw:<card>` directly finds the card busy whenever the desktop is playing through it, and
 finds it free only by luck when the desktop is silent. The freedesktop device reservation protocol
 (`org.freedesktop.ReserveDevice1`) is how a program asks the sound server to hand one card over and how the server
@@ -94,9 +95,26 @@ sink and a stream playing:
 - `libdbus-1.so.3` is installed (267 installed packages depend on it); `libsystemd.so.0` is installed with no
   development files; the Studio binary links none of libdbus, libsystemd or GIO today.
 
-Not yet measured, and owed by the toolkit piece: how long after WirePlumber answers true the PipeWire daemon has
-actually closed the PCM (decision 9 allows for it), and whether the default sink and its streams return to the card by
-themselves when it comes back.
+**Measured by piece 1** (2026-11-30, the same machine, a development machine: Linux Mint 22, PipeWire 1.0.5, WirePlumber
+0.4.17; a USB interface that was the default sink, held by `pipewire` alone, one idle desktop stream on it and silence on
+its monitor; the card taken with `CardReservation` on the real session bus, the PCM then opened every 2 ms and held 4 s):
+
+- **The PCM closes at once.** WirePlumber's `RequestRelease` answered true 6.0 ms after it was asked; the first
+  `snd_pcm_open` that succeeded came **4.1 ms after the answer**, on its second try (the first, immediately, was
+  `EBUSY`). Decision 9's second is a ceiling a hundred and more times what was seen, one machine and one run.
+- **The sink goes within 30 ms of the name being released and comes back as a new node.** Released at the 4 s mark, the
+  card, its sink and its sources reappeared in 30 ms (`pactl subscribe`: `new` on card, sink and sources, the
+  `new` on the sink at +30 ms). **But the desktop does not come back by itself.** When the card was taken, the
+  default sink moved to the next sink (the onboard analog output), its two streams moved with it, and nothing moved
+  any of it back. The returned sink is named `...multichannel-output.2`, not `...multichannel-output`:
+  WirePlumber 0.4 de-duplicates a node name it has used before. `default.configured.audio.sink` still names the original
+  sink exactly, so it matches nothing. The desktop's sound stays on the onboard output until a person (or `pactl
+  set-default-sink`) puts it back, and a later cycle may name it `.3`. The run's own side effect was undone
+  by hand, with `pw-metadata -n default 0 default.audio.sink ...` (the live default only; the configured one was
+  not touched), after which both streams moved back at once. Studio's Audio card should therefore say the desktop's
+  sound moved and **does not return by itself** - a wording for piece 3 and for the owner's decision 3, which assumed
+  it comes back when Studio closes. Not measured: a second cycle (whether the suffix does count up), and PipeWire
+  1.2 or WirePlumber 0.5 (which keep the name differently).
 
 ## Decisions
 
@@ -144,8 +162,13 @@ open. The session bus is found only where it is declared - `DBUS_SESSION_BUS_ADD
 
 **6. One private connection, exit-on-disconnect off, served by one small thread while a card is held.** The connection
 is the back end's own (`dbus_connection_open_private`), `dbus_connection_set_exit_on_disconnect(connection, false)` is
-called before anything else, and a thread of ordinary priority runs `dbus_connection_read_write_dispatch` with a 200 ms
-wait for as long as a name is held. It answers `RequestRelease` (false), `Properties.Get` and `GetAll`, and
+called before anything else, and a thread of ordinary priority runs `dbus_connection_read_write_dispatch` for as long
+as a name is held. **Built: the wait is 20 ms, not 200, and the thread and the calls take the connection by turns
+(a mutex).** With a 200 ms wait and no lock, a blocking call made from the message thread while the service thread sat
+in its wait (`ReleaseName` at close, a second card's `RequestName`) came back after one, three, even twenty-five
+200 ms periods - measured 0.2 s to 5.4 s for a `ReleaseName` that takes 2 ms alone, on a loaded machine - because libdbus
+lets the thread that is dispatching own the reading. With the lock and a 20 ms wait the same call took 2 to 21 ms in 15
+runs of 15. It answers `RequestRelease` (false), `Properties.Get` and `GetAll`, and
 `Introspect`.
 *Why:* a private connection, because a hosted plugin or a file dialog in the same process may be using libdbus's
 shared one. Exit-on-disconnect, because libdbus's default is to call `_exit` when the bus goes away, which would take
@@ -171,7 +194,8 @@ is opened once.
 *Why:* WirePlumber owns the name and answers true once it has destroyed its device object, but the PCM is open in the
 PipeWire daemon, another process (measured: `owner_pid` is `pipewire`'s), so the close can land a moment after the
 answer. Ardour's helper allows 500 ms on its own yield path. The second is a ceiling to be checked against the measured
-handover on the first machine it runs on, and written here with the figure.
+handover on the first machine it runs on, and written here with the figure. **Built: measured at 4.1 ms** (above), so
+the second is kept as a ceiling and costs nothing when the PCM closes at once.
 
 **10. The reservation is released when the stream closes, when the system is destroyed, and by the bus when the
 process dies.** `Close` closes the PCMs, then calls `ReleaseName`, stops the service thread and closes the connection.
