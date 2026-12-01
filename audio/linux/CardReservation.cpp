@@ -23,10 +23,12 @@ CardReservation::CardReservation(ReservationBus &bus, std::string application_na
 Result CardReservation::Acquire(const std::vector<int> &cards)
 {
     Result all;
+    bool   did_hold_already = false;
     for (const int card : cards)
     {
         if (Holds(card))
         {
+            did_hold_already = true; // kept from an earlier stream: not asked, not displaced again
             continue;
         }
         const Result one = AcquireOne(card);
@@ -49,6 +51,10 @@ Result CardReservation::Acquire(const std::vector<int> &cards)
             all.was_displaced = true;
             all.holder        = one.holder;
         }
+    }
+    if (all.outcome != Outcome::kHeld && did_hold_already && !cards.empty())
+    {
+        all.outcome = Outcome::kHeld; // every card asked for is held from before
     }
     return all;
 }
@@ -93,6 +99,22 @@ void CardReservation::Release()
         bus_.ReleaseName(ServiceName(card));
     }
     held_.clear();
+}
+
+void CardReservation::ReleaseExcept(const std::vector<int> &cards)
+{
+    std::vector<int> kept;
+    for (const int card : held_)
+    {
+        if (std::find(cards.begin(), cards.end(), card) != cards.end())
+        {
+            kept.push_back(card);
+            continue;
+        }
+        bus_.StopServing("Audio" + std::to_string(card));
+        bus_.ReleaseName(ServiceName(card));
+    }
+    held_ = kept;
 }
 
 bool CardReservation::Holds(int card) const

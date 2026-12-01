@@ -266,6 +266,29 @@ TEST(CardReservation, ReleasesEachCardHeldOnceAndAFurtherReleaseDoesNothing)
     EXPECT_EQ(bus.log.size(), calls);
 }
 
+TEST(CardReservation, KeepsCardsAcrossAReopenAndGivesBackOnlyThoseTheNewStreamLeaves)
+{
+    FakeBus bus;
+    bus.others[ServiceName(2)] = {"WirePlumber", true};
+    CardReservation reservation(bus, "Reckless Studio");
+    ASSERT_EQ(reservation.Acquire({2, 3}).outcome, Outcome::kHeld);
+    const std::size_t calls = bus.log.size();
+
+    // The same cards again: held, nobody asked, nothing released, no request made.
+    const Result again = reservation.Acquire({2, 3});
+    EXPECT_EQ(again.outcome, Outcome::kHeld);
+    EXPECT_FALSE(again.was_displaced);
+    EXPECT_EQ(bus.log.size(), calls);
+
+    // A reopen on card 3 alone: card 2 goes back after, card 3 stays.
+    EXPECT_EQ(reservation.Acquire({3}).outcome, Outcome::kHeld);
+    reservation.ReleaseExcept({3});
+    EXPECT_FALSE(reservation.Holds(2));
+    EXPECT_TRUE(reservation.Holds(3));
+    EXPECT_EQ(Count(bus, "release " + ServiceName(2)), 1);
+    EXPECT_EQ(Count(bus, "release " + ServiceName(3)), 0);
+}
+
 TEST(CardReservation, AnswersFalseToEveryonesRequestToReleaseAtAnyPriority)
 {
     for (const std::int32_t priority : {INT32_MIN, -20, 0, 1, 100, INT32_MAX})

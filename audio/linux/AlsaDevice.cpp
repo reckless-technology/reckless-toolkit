@@ -291,7 +291,9 @@ struct OwnPcms
     @return  the registry, one for the program's life */
 OwnPcms &Own()
 {
-    static OwnPcms own;
+    // Leaked on purpose: a program may hold its AudioSystem in a static of its own, whose destructor closes a PCM
+    // and notes it here, and a static destroyed before it would be a destroyed mutex.
+    static OwnPcms &own = *new OwnPcms;
     return own;
 }
 
@@ -500,7 +502,8 @@ std::vector<Listed> Enumerate(bool does_name_holders)
         const std::string &id      = pcm.id;
         const std::string &name    = pcm.name;
         const std::string  key     = id + '\n' + name;
-        const bool         is_busy = pcm.card >= 0 && pcm.busy.Any() && !Own().Holds(pcm.card, pcm.device);
+        const bool         is_ours = pcm.card >= 0 && Own().Holds(pcm.card, pcm.device);
+        const bool         is_busy = pcm.card >= 0 && pcm.busy.Any() && !is_ours;
         Probed             probed;
         {
             const std::lock_guard lock(cache.mutex);
@@ -513,14 +516,15 @@ std::vector<Listed> Enumerate(bool does_name_holders)
         if (probed.inputs == 0 && probed.outputs == 0)
         {
             const std::optional<Probed> found = Probe(id);
-            if (!found && !is_busy)
+            if (!found && !is_busy && !is_ours)
             {
                 continue; // will not open either way and is not in use: no PCM after all
             }
             if (!found)
             {
-                // In use since before the program started: listed from what reads without opening it, and not kept, so
-                // the next listing probes it for real once it is free.
+                // In use since before the program started, or held by this program's own stream (which leaves nothing
+                // to probe with): listed from what reads without opening it, and not kept, so the next listing probes
+                // it for real once it is free. A device this program has open never leaves the list.
                 probed = Probed{};
             }
             else
@@ -533,15 +537,17 @@ std::vector<Listed> Enumerate(bool does_name_holders)
                 probed.input_names  = ChmapNames(pcm.card, pcm.device, SND_PCM_STREAM_CAPTURE, probed.inputs);
                 probed.output_names = ChmapNames(pcm.card, pcm.device, SND_PCM_STREAM_PLAYBACK, probed.outputs);
             }
-            if (found)
+            if (found && !pcm.busy.Any())
             {
+                // Kept only when no direction of the PCM is in use: a probe of a half-busy one carries no channels
+                // for the busy way, and a cache would list that way as absent for the program's life.
                 const std::lock_guard lock(cache.mutex);
                 cache.probed[key] = probed;
             }
         }
-        if (is_busy)
+        if (is_busy || is_ours)
         {
-            FillBusyWays(pcm.card, pcm.device, pcm.busy, probed);
+            FillBusyWays(pcm.card, pcm.device, is_ours ? BusyWays{true, true} : pcm.busy, probed);
         }
         Listed device;
         device.id                         = id;
@@ -601,7 +607,7 @@ const Listed *Find(const std::vector<Listed> &listed, const std::string &name, D
 /** How long a busy open is retried after the card was taken from another holder, and the wait between tries
     (decision 9 of docs/audio/device-reservation.md). */
 constexpr std::chrono::milliseconds kBusyRetry{1000};
-constexpr std::chrono::milliseconds kBusyRetryStep{50}; ///< the wait between two tries
+constexpr std::chrono::milliseconds kBusyRetryStep{5}; ///< the wait between two tries
 
 /** What the reservation did for an open, which the open's retry and its sentences read. */
 struct HeldCard
@@ -676,146 +682,16 @@ class AlsaSystem final : public AudioSystem
 
     bool Open(const StreamRequest &request, AudioCallback &callback) override
     {
-        Close();
+        // The stream is closed but the cards' reservation is kept, so a reopen onto the same cards (a change of rate or
+        // block) is not a release and an acquire: the desktop's sound is not moved off and back for it (decision 10).
+        ClosePcms();
         SetError({});
-        const std::vector<Listed> listed = Enumerate(false);
-        const Listed             *output = Find(listed, request.output_device, Direction::kOutput);
-        if (output == nullptr || request.output_count <= 0)
+        if (OpenStream(request, callback))
         {
-            return Refuse("no output device named '" + request.output_device + "' on ALSA");
+            return true;
         }
-        if (request.first_output < 0 || request.first_output + request.output_count > output->info.output_channels)
-        {
-            return Refuse("'" + output->info.name + "' has " + std::to_string(output->info.output_channels) +
-                          " output channels, and the stream asks for channels " +
-                          std::to_string(request.first_output + 1) + " to " +
-                          std::to_string(request.first_output + request.output_count));
-        }
-        const bool    with_input = !request.input_device.empty() && request.input_count > 0;
-        const Listed *input      = nullptr;
-        if (with_input)
-        {
-            input = Find(listed, request.input_device, Direction::kInput);
-            if (input == nullptr)
-            {
-                return Refuse("no input device named '" + request.input_device + "' on ALSA");
-            }
-            if (request.first_input < 0 || request.first_input + request.input_count > input->info.input_channels)
-            {
-                return Refuse("'" + input->info.name + "' has " + std::to_string(input->info.input_channels) +
-                              " input channels, and the stream asks for channels " +
-                              std::to_string(request.first_input + 1) + " to " +
-                              std::to_string(request.first_input + request.input_count));
-            }
-        }
-
-        HeldCard held;
-        if (!request.reservation_application_name.empty())
-        {
-            // The cards' reservation, before the first snd_pcm_open: a plugin PCM is no card and reserves nothing.
-            std::vector<int> cards;
-            for (const Listed *side : {output, input})
-            {
-                if (side != nullptr && side->card >= 0 &&
-                    std::find(cards.begin(), cards.end(), side->card) == cards.end())
-                {
-                    cards.push_back(side->card);
-                }
-            }
-            if (!cards.empty())
-            {
-                if (!Reserve(cards, request.reservation_application_name, output, input, held))
-                {
-                    return false;
-                }
-                if (held.is_held)
-                {
-                    // A device listed busy was listed from what reads without opening it: with the card ours, probe it
-                    // in full and let the cache take the real channels and rates.
-                    for (const Listed *side : {output, input})
-                    {
-                        if (side != nullptr && side->info.is_busy)
-                        {
-                            RefreshProbe(*side);
-                        }
-                    }
-                }
-            }
-        }
-        const int   rate  = request.sample_rate > 0 ? request.sample_rate : output->info.DefaultSampleRate();
-        const int   asked = request.block_size > 0 ? request.block_size : 512;
-        std::string why;
-        out_.first = request.first_output;
-        out_.count = request.output_count;
-        // The product's periods, where it asks for some (StreamRequest::periods), else the back end's own.
-        const unsigned int periods =
-            request.periods > 0 ? std::max(kFewestPeriods, static_cast<unsigned int>(request.periods)) : kPeriods;
-        if (!OpenSide(out_, *output, SND_PCM_STREAM_PLAYBACK, rate, asked, periods, held, why))
-        {
-            Close();
-            return Refuse("'" + output->info.name + "' would not open for output on ALSA: " + why);
-        }
-        block_ = out_.period; // the output's period is the callback's block; the input is read a block at a time
-        if (input != nullptr)
-        {
-            in_.first = request.first_input;
-            in_.count = request.input_count;
-            if (!OpenSide(in_, *input, SND_PCM_STREAM_CAPTURE, rate, block_, kPeriods, held, why))
-            {
-                Close();
-                return Refuse("'" + input->info.name + "' would not open for input on ALSA: " + why);
-            }
-            // One card's two directions started, stopped and prepared as one, so neither runs a moment without the
-            // other; two cards' cannot be, and run each on its own clock.
-            linked_ = snd_pcm_link(in_.pcm, out_.pcm) == 0;
-        }
-
-        wake_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-        if (wake_ < 0)
-        {
-            Close();
-            return Refuse("the stream's thread could not be given a way to be woken: " +
-                          std::string(std::strerror(errno)));
-        }
-        const auto block = static_cast<std::size_t>(block_);
-        input_storage_.assign(static_cast<std::size_t>(std::max(in_.count, 1)) * block, 0.0f);
-        output_storage_.assign(static_cast<std::size_t>(out_.count) * block, 0.0f);
-        inputs_.assign(static_cast<std::size_t>(std::max(in_.count, 1)), nullptr);
-        outputs_.assign(static_cast<std::size_t>(out_.count), nullptr);
-        // Each channel's frames where the channel before's end, the layout every API's callback hands the engine.
-        for (std::size_t c = 0; c < static_cast<std::size_t>(in_.count); ++c)
-        {
-            inputs_[c] = input_storage_.data() + c * block;
-        }
-        for (std::size_t c = 0; c < static_cast<std::size_t>(out_.count); ++c)
-        {
-            outputs_[c] = output_storage_.data() + c * block;
-        }
-        input_part_.assign(inputs_.size(), nullptr);
-        output_part_.assign(outputs_.size(), nullptr);
-        descriptors_.assign(static_cast<std::size_t>(1 + out_.descriptors + in_.descriptors), pollfd{});
-
-        format_.sample_rate     = rate;
-        format_.block_size      = block_;
-        format_.input_channels  = in_.count;
-        format_.output_channels = out_.count;
-        // A block written lands behind what the output already holds, its buffer less the period just played; a
-        // block read is the input's latest. A frame read therefore comes back a block (the input's) plus the buffer
-        // less a block (the output's) later: the buffer in all, of which StreamFormat's latency beyond the block is
-        // the buffer less the two blocks each way - none at the fewest periods. Counting the output's block a second
-        // time had a UMC1820's cable come back a block sooner than reported, at every rate and block.
-        format_.reported_latency = std::max(out_.buffer - 2 * block_, 0);
-        // All of it is the playback side's, the buffer behind what the output already holds; a capture side's room
-        // costs no latency (kInputFrames) and its driver's own delay is not something ALSA reports here, so the input's
-        // share is 0 - not told, rather than none - and the two still add up to the sum.
-        format_.input_latency_frames  = 0;
-        format_.output_latency_frames = format_.reported_latency;
-        format_.periods               = out_.buffer / std::max(block_, 1);
-        format_.reserved_from         = held.released_by;
-        callback_.store(&callback, std::memory_order_release);
-        failed_.store(false, std::memory_order_relaxed);
-        open_ = true;
-        return true;
+        Close();
+        return false;
     }
 
     bool Start() override
@@ -869,23 +745,8 @@ class AlsaSystem final : public AudioSystem
 
     void Close() override
     {
-        Stop();
-        if (linked_)
-        {
-            snd_pcm_unlink(in_.pcm);
-            linked_ = false;
-        }
-        in_.Close();
-        out_.Close();
+        ClosePcms();
         ReleaseCards(); // the devices first, then the names (the specification's order, decision 10)
-        if (wake_ >= 0)
-        {
-            close(wake_);
-            wake_ = -1;
-        }
-        open_   = false;
-        format_ = {};
-        callback_.store(nullptr, std::memory_order_release);
     }
 
     bool IsOpen() const override
@@ -1092,6 +953,186 @@ class AlsaSystem final : public AudioSystem
         return true;
     }
 
+    /** The stream opened, as Open's contract says, on the PCMs ClosePcms left closed.
+        @param request   the devices, channels, rate and block
+        @param callback  what runs the stream
+        @return          true when it opened */
+    bool OpenStream(const StreamRequest &request, AudioCallback &callback)
+    {
+        const std::vector<Listed> listed = Enumerate(false);
+        const Listed             *output = Find(listed, request.output_device, Direction::kOutput);
+        if (output == nullptr || request.output_count <= 0)
+        {
+            return Refuse("no output device named '" + request.output_device + "' on ALSA");
+        }
+        if (request.first_output < 0 || request.first_output + request.output_count > output->info.output_channels)
+        {
+            return Refuse("'" + output->info.name + "' has " + std::to_string(output->info.output_channels) +
+                          " output channels, and the stream asks for channels " +
+                          std::to_string(request.first_output + 1) + " to " +
+                          std::to_string(request.first_output + request.output_count));
+        }
+        const bool    with_input = !request.input_device.empty() && request.input_count > 0;
+        const Listed *input      = nullptr;
+        if (with_input)
+        {
+            input = Find(listed, request.input_device, Direction::kInput);
+            if (input == nullptr)
+            {
+                return Refuse("no input device named '" + request.input_device + "' on ALSA");
+            }
+            if (request.first_input < 0 || request.first_input + request.input_count > input->info.input_channels)
+            {
+                return Refuse("'" + input->info.name + "' has " + std::to_string(input->info.input_channels) +
+                              " input channels, and the stream asks for channels " +
+                              std::to_string(request.first_input + 1) + " to " +
+                              std::to_string(request.first_input + request.input_count));
+            }
+        }
+
+        HeldCard         held;
+        std::vector<int> cards;
+        if (request.reservation_application_name.empty())
+        {
+            ReleaseCards(); // a stream that asks for none gives back what an earlier one kept
+        }
+        else
+        {
+            // The cards' reservation, before the first snd_pcm_open: a plugin PCM is no card and reserves nothing.
+            for (const Listed *side : {output, input})
+            {
+                if (side != nullptr && side->card >= 0 &&
+                    std::find(cards.begin(), cards.end(), side->card) == cards.end())
+                {
+                    cards.push_back(side->card);
+                }
+            }
+            if (cards.empty())
+            {
+                ReleaseCards();
+            }
+            else
+            {
+                if (!Reserve(cards, request.reservation_application_name, output, input, held))
+                {
+                    return false;
+                }
+                if (held.is_held)
+                {
+                    // A device listed busy was listed from what reads without opening it: with the card ours, probe it
+                    // in full and let the cache take the real channels and rates.
+                    for (const Listed *side : {output, input})
+                    {
+                        if (side != nullptr && side->info.is_busy)
+                        {
+                            RefreshProbe(*side);
+                        }
+                    }
+                }
+            }
+        }
+        const int   rate  = request.sample_rate > 0 ? request.sample_rate : output->info.DefaultSampleRate();
+        const int   asked = request.block_size > 0 ? request.block_size : 512;
+        std::string why;
+        out_.first = request.first_output;
+        out_.count = request.output_count;
+        // The product's periods, where it asks for some (StreamRequest::periods), else the back end's own.
+        const unsigned int periods =
+            request.periods > 0 ? std::max(kFewestPeriods, static_cast<unsigned int>(request.periods)) : kPeriods;
+        if (!OpenSide(out_, *output, SND_PCM_STREAM_PLAYBACK, rate, asked, periods, held, why))
+        {
+            Close();
+            return Refuse("'" + output->info.name + "' would not open for output on ALSA: " + why);
+        }
+        block_ = out_.period; // the output's period is the callback's block; the input is read a block at a time
+        if (input != nullptr)
+        {
+            in_.first = request.first_input;
+            in_.count = request.input_count;
+            if (!OpenSide(in_, *input, SND_PCM_STREAM_CAPTURE, rate, block_, kPeriods, held, why))
+            {
+                Close();
+                return Refuse("'" + input->info.name + "' would not open for input on ALSA: " + why);
+            }
+            // One card's two directions started, stopped and prepared as one, so neither runs a moment without the
+            // other; two cards' cannot be, and run each on its own clock.
+            linked_ = snd_pcm_link(in_.pcm, out_.pcm) == 0;
+        }
+
+        wake_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+        if (wake_ < 0)
+        {
+            Close();
+            return Refuse("the stream's thread could not be given a way to be woken: " +
+                          std::string(std::strerror(errno)));
+        }
+        const auto block = static_cast<std::size_t>(block_);
+        input_storage_.assign(static_cast<std::size_t>(std::max(in_.count, 1)) * block, 0.0f);
+        output_storage_.assign(static_cast<std::size_t>(out_.count) * block, 0.0f);
+        inputs_.assign(static_cast<std::size_t>(std::max(in_.count, 1)), nullptr);
+        outputs_.assign(static_cast<std::size_t>(out_.count), nullptr);
+        // Each channel's frames where the channel before's end, the layout every API's callback hands the engine.
+        for (std::size_t c = 0; c < static_cast<std::size_t>(in_.count); ++c)
+        {
+            inputs_[c] = input_storage_.data() + c * block;
+        }
+        for (std::size_t c = 0; c < static_cast<std::size_t>(out_.count); ++c)
+        {
+            outputs_[c] = output_storage_.data() + c * block;
+        }
+        input_part_.assign(inputs_.size(), nullptr);
+        output_part_.assign(outputs_.size(), nullptr);
+        descriptors_.assign(static_cast<std::size_t>(1 + out_.descriptors + in_.descriptors), pollfd{});
+
+        format_.sample_rate     = rate;
+        format_.block_size      = block_;
+        format_.input_channels  = in_.count;
+        format_.output_channels = out_.count;
+        // A block written lands behind what the output already holds, its buffer less the period just played; a
+        // block read is the input's latest. A frame read therefore comes back a block (the input's) plus the buffer
+        // less a block (the output's) later: the buffer in all, of which StreamFormat's latency beyond the block is
+        // the buffer less the two blocks each way - none at the fewest periods. Counting the output's block a second
+        // time had a UMC1820's cable come back a block sooner than reported, at every rate and block.
+        format_.reported_latency = std::max(out_.buffer - 2 * block_, 0);
+        // All of it is the playback side's, the buffer behind what the output already holds; a capture side's room
+        // costs no latency (kInputFrames) and its driver's own delay is not something ALSA reports here, so the input's
+        // share is 0 - not told, rather than none - and the two still add up to the sum.
+        format_.input_latency_frames  = 0;
+        format_.output_latency_frames = format_.reported_latency;
+        format_.periods               = out_.buffer / std::max(block_, 1);
+        format_.reserved_from         = held.released_by;
+        if (reservation_ != nullptr)
+        {
+            reservation_->ReleaseExcept(
+                cards); // after the new PCMs are open: only the cards this stream no longer uses
+        }
+        callback_.store(&callback, std::memory_order_release);
+        failed_.store(false, std::memory_order_relaxed);
+        open_ = true;
+        return true;
+    }
+
+    /** The stream stopped and its PCMs closed, the reservation kept. */
+    void ClosePcms()
+    {
+        Stop();
+        if (linked_)
+        {
+            snd_pcm_unlink(in_.pcm);
+            linked_ = false;
+        }
+        in_.Close();
+        out_.Close();
+        if (wake_ >= 0)
+        {
+            close(wake_);
+            wake_ = -1;
+        }
+        open_   = false;
+        format_ = {};
+        callback_.store(nullptr, std::memory_order_release);
+    }
+
     /** The cards of `cards` taken for this stream through the session bus, or the open refused.
         @param cards             the card numbers
         @param application_name  what the objects served say
@@ -1102,8 +1143,13 @@ class AlsaSystem final : public AudioSystem
     bool Reserve(const std::vector<int> &cards, const std::string &application_name, const Listed *output,
                  const Listed *input, HeldCard &held)
     {
-        bus_                             = reservation::MakeSessionBus();
-        reservation_                     = std::make_unique<reservation::CardReservation>(*bus_, application_name);
+        if (reservation_ == nullptr || kept_application_name_ != application_name)
+        {
+            ReleaseCards(); // a first reservation, or another name's: made afresh; the same name's is kept as it is
+            bus_                   = reservation::MakeSessionBus();
+            reservation_           = std::make_unique<reservation::CardReservation>(*bus_, application_name);
+            kept_application_name_ = application_name;
+        }
         const reservation::Result result = reservation_->Acquire(cards);
         if (result.outcome == reservation::Outcome::kNoBus)
         {
@@ -1123,7 +1169,11 @@ class AlsaSystem final : public AudioSystem
         }
         held.is_held       = true;
         held.was_displaced = result.was_displaced;
-        held.released_by   = result.was_displaced ? result.holder : std::string();
+        if (result.was_displaced)
+        {
+            released_by_ = result.holder;
+        }
+        held.released_by = released_by_; // kept with the cards through a reopen
         return true;
     }
 
@@ -1131,10 +1181,26 @@ class AlsaSystem final : public AudioSystem
         @param device  the device */
     static void RefreshProbe(const Listed &device)
     {
-        std::optional<Probed> found = Probe(device.id);
-        if (!found)
+        // The holder closes its PCM a moment after it answers (4 ms measured, decision 9), so the probe is tried
+        // again until the PCM opens both ways the device has, within the same second the open's own retry allows. A
+        // probe that stays partial is never kept: inputs = 0 cached would list the input as absent for good.
+        const auto            deadline = std::chrono::steady_clock::now() + kBusyRetry;
+        std::optional<Probed> found;
+        for (;;)
         {
-            return;
+            found                  = Probe(device.id);
+            const bool is_complete = found && (device.info.output_channels == 0 || found->outputs > 0) &&
+                                     (device.info.input_channels == 0 || found->inputs > 0);
+            if (is_complete)
+            {
+                break;
+            }
+            found.reset();
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                return;
+            }
+            std::this_thread::sleep_for(kBusyRetryStep);
         }
         if (device.card >= 0)
         {
@@ -1159,6 +1225,8 @@ class AlsaSystem final : public AudioSystem
         }
         reservation_.reset();
         bus_.reset();
+        kept_application_name_.clear();
+        released_by_.clear();
     }
 
     /** Why an open failed, kept for LastError.
@@ -1558,11 +1626,13 @@ class AlsaSystem final : public AudioSystem
     std::vector<pollfd>        descriptors_;         ///< what a wait polls: the wake and the sides' descriptors
     bool                       pending_xrun_{false}; ///< an xrun to tell the next callback of
     bool                       has_called_{false};   ///< true once the callback has run since the Start
-    std::unique_ptr<reservation::ReservationBus>  bus_;               ///< the session bus while a reservation is wanted
-    std::unique_ptr<reservation::CardReservation> reservation_;       ///< the cards held, on `bus_`; null with none
-    StreamFormat                                  format_;            ///< what the stream opened as
-    bool                                          open_{false};       ///< true from a successful Open until Close
-    std::atomic<AudioCallback *>                  callback_{nullptr}; ///< what runs the stream; null while closed
+    std::unique_ptr<reservation::ReservationBus>  bus_; ///< the session bus while a reservation is wanted
+    std::string                                   kept_application_name_; ///< the name `reservation_` was made under
+    std::string                                   released_by_;           ///< who released a card, kept across a reopen
+    std::unique_ptr<reservation::CardReservation> reservation_;           ///< the cards held, on `bus_`; null with none
+    StreamFormat                                  format_;                ///< what the stream opened as
+    bool                                          open_{false};           ///< true from a successful Open until Close
+    std::atomic<AudioCallback *>                  callback_{nullptr};     ///< what runs the stream; null while closed
     std::atomic<bool>                             running_{false}; ///< true from Start until Stop; false writes silence
     std::atomic<bool>                             stop_{false};    ///< true tells the stream's thread to end
     std::atomic<bool>                             failed_{false};  ///< true once the stream's failure has been told
@@ -1597,6 +1667,13 @@ std::string Library()
     return std::string("ALSA ") + snd_asoundlib_version();
 }
 } // namespace
+
+void ForgetAlsaProbes()
+{
+    ProbeCache           &cache = Probes();
+    const std::lock_guard lock(cache.mutex);
+    cache.probed.clear();
+}
 
 const AudioBackend &AlsaBackend()
 {

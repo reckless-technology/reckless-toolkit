@@ -64,7 +64,8 @@ class CardReservation
         @param application_name  what the objects served say `ApplicationName` is: "Reckless Studio" */
     CardReservation(ReservationBus &bus, std::string application_name);
 
-    /** Every card in `cards` taken, or none: a card taken before one that is refused is given back (decision 8).
+    /** Every card in `cards` taken, or none: a card taken before one that is refused is given back (decision 8). A
+        card already held is neither asked for nor displaced again, and counts as taken.
         @param cards  the card numbers, each once
         @return       held with the first displaced holder's name; refused with the refuser's; no bus with nothing held
      */
@@ -73,6 +74,11 @@ class CardReservation
     /** Every card held given back, the objects no longer served; nothing to do with none held. The bus stays connected
         (the caller closes it, after the devices). */
     void Release();
+
+    /** Every card held that is not in `cards` given back, the others kept: a stream reopened on the same cards keeps
+        them through the reopen, and gives back only those the new stream does not use.
+        @param cards  the card numbers the stream uses */
+    void ReleaseExcept(const std::vector<int> &cards);
 
     /** Whether a card is held.
         @param card  the card's number
