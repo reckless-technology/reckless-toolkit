@@ -134,9 +134,27 @@ class CaseWatchdog final : public ::testing::EmptyTestEventListener
             {
                 std::fprintf(stderr, "[  TIMEOUT ] %s ran past its limit of %d s: the run is ended\n", name_.c_str(),
                              static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(kCaseLimit).count()));
+                DumpThreads();
                 std::fflush(stderr);
                 std::_Exit(124);
             }
+        }
+    }
+
+    /** What each of this process's threads is doing, from /proc: its name, the system call it sits in and where in the
+        kernel it waits - enough to tell a wait on a socket from one on a lock. */
+    static void DumpThreads()
+    {
+        for (const auto &task : std::filesystem::directory_iterator("/proc/self/task"))
+        {
+            const auto line = [&](const char *file) {
+                std::ifstream in(task.path() / file);
+                std::string   text;
+                std::getline(in, text);
+                return text;
+            };
+            std::fprintf(stderr, "  thread %s %s: syscall %s, waiting in %s\n", task.path().filename().c_str(),
+                         line("comm").c_str(), line("syscall").c_str(), line("wchan").c_str());
         }
     }
 
