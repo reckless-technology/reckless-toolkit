@@ -37,7 +37,7 @@ inline constexpr unsigned kDivide   = 0x6F; ///< VK_DIVIDE
     @param is_extended  the message's extended-key flag (lparam bit 24)
     @param navigation   set to the moving key the press is with Num Lock off (kLeft for the 4), kNone for any other
     @return             the character the key is marked with ('0' to '9', '.', '+', '-', '*', '/'), or 0 for no
-                        keypad key; for Enter, '\r' */
+                        keypad key; for Enter, a carriage return */
 inline char32_t KeypadCharacterOfVirtualKey(unsigned vk, bool is_extended, ShortcutKey &navigation) noexcept
 {
     navigation = ShortcutKey::kNone;
