@@ -1,9 +1,12 @@
 #pragma once
 
-#include "MenuBar.h"
+#include "Shortcut.h"
 
 namespace reckless::app
 {
+using view::Shortcut;
+using view::ShortcutKey;
+
 /** The character a numeric keypad key is marked with, by the key code a Mac's keyboard sends (the kVK_ANSI_Keypad
     codes of Carbon's Events.h, by value so that this plain function builds and is tested on every platform): the
     digits, the decimal point, the four operators and the equals sign, and 'C' for Clear. Enter is code 76
@@ -78,5 +81,59 @@ inline bool NameKeypadOrInsert(unsigned key_code, Shortcut &stroke) noexcept
     stroke.character = marked;
     stroke.keypad    = true;
     return true;
+}
+
+/** The shortcut a key code names, as the platform's own table: the keypad's keys, its Enter and Insert's place
+    (NameKeypadOrInsert), the editing and moving keys and the function keys by name, and any other key by the character
+    it types with no modifier applied, which only the event can say.
+    @param key_code  NSEvent's keyCode
+    @param typed     the character the event types with no modifier applied (charactersByApplyingModifiers:0), when it
+                     is exactly one UTF-16 unit; 0 for none
+    @param stroke    the stroke to name, its modifiers already set; a key that names none leaves it empty
+    @return          the stroke */
+inline Shortcut KeyCodeStroke(unsigned key_code, char32_t typed, Shortcut stroke) noexcept
+{
+    if (NameKeypadOrInsert(key_code, stroke))
+    {
+        return stroke;
+    }
+
+    struct Named
+    {
+        unsigned    code;
+        ShortcutKey key;
+    };
+
+    static constexpr Named kNamed[] = {
+        {53, ShortcutKey::kEscape},  {36, ShortcutKey::kReturn},    {48, ShortcutKey::kTab},
+        {49, ShortcutKey::kSpace},   {51, ShortcutKey::kBackspace}, {117, ShortcutKey::kDelete},
+        {123, ShortcutKey::kLeft},   {124, ShortcutKey::kRight},    {125, ShortcutKey::kDown},
+        {126, ShortcutKey::kUp},     {115, ShortcutKey::kHome},     {119, ShortcutKey::kEnd},
+        {116, ShortcutKey::kPageUp}, {121, ShortcutKey::kPageDown},
+    };
+    for (const Named &named : kNamed)
+    {
+        if (named.code == key_code)
+        {
+            stroke.key = named.key;
+            return stroke;
+        }
+    }
+    // The function keys' codes, F1 to F12, as the keyboard sends them.
+    static constexpr unsigned kFunctionCodes[] = {122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111};
+    for (int i = 0; i < 12; ++i)
+    {
+        if (key_code == kFunctionCodes[i])
+        {
+            stroke.key = static_cast<ShortcutKey>(static_cast<int>(ShortcutKey::kF1) + i);
+            return stroke;
+        }
+    }
+    if (typed >= 32 && typed < 0xF700)
+    {
+        stroke.key       = ShortcutKey::kCharacter;
+        stroke.character = Shortcut::Lowered(typed);
+    }
+    return stroke;
 }
 } // namespace reckless::app

@@ -34,6 +34,7 @@
 
 #include "ClipboardMac.h"
 #include "GpuPresenterMac.h"
+#include "KeyCodeShortcut.h"
 #include "LocalFileOpening.h"
 #include "SkiaCanvas.h"
 #include "Window.h"
@@ -510,6 +511,13 @@ class MacSurface : public view::Host
     void RequestKeyboardFocus(view::View *view) override
     {
         router_.Focus(view);
+    }
+
+    /** The router takes every key with a stroke first while a capture is set (Host::SetKeyCapture).
+        @param taker  takes each such key first; empty to end */
+    void SetKeyCapture(std::function<bool(const view::KeyEvent &key)> taker) override
+    {
+        router_.SetKeyCapture(std::move(taker));
     }
 
     void KeyboardFocusChanged(bool a_view_has_it) override
@@ -2072,6 +2080,18 @@ reckless::view::KeyEvent KeyOf(NSEvent *event)
     using reckless::view::Key;
     reckless::view::KeyEvent key;
     key.modifiers = MacSurface::ModifiersOf([event modifierFlags]);
+    {
+        // The stroke as the menu shortcuts name it: Command as the primary modifier, Control as itself.
+        const NSEventModifierFlags flags = [event modifierFlags];
+        reckless::view::Shortcut   modifiers;
+        modifiers.control        = (flags & NSEventModifierFlagControl) != 0;
+        modifiers.primary        = (flags & NSEventModifierFlagCommand) != 0;
+        modifiers.shift          = (flags & NSEventModifierFlagShift) != 0;
+        modifiers.alt            = (flags & NSEventModifierFlagOption) != 0;
+        NSString      *typed     = [event charactersByApplyingModifiers:0];
+        const char32_t character = typed.length == 1 ? static_cast<char32_t>([typed characterAtIndex:0]) : char32_t{0};
+        key.stroke               = reckless::app::KeyCodeStroke([event keyCode], character, modifiers);
+    }
     if (const Key named = NamedKeyOfMacKeyCode([event keyCode]); named != Key::kNone)
     {
         key.key = named;

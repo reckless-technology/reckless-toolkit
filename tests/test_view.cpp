@@ -522,6 +522,50 @@ TEST(View, APressGivesTheKeyboardToTheFirstViewThatWantsItAndKeysGoThere)
     EXPECT_FALSE(s.router.Key({view::Key::kEscape, 0, {}})) << "with no view holding it, a key is not taken";
 }
 
+TEST(View, AKeyCaptureTakesEveryKeyWithAStrokeBeforeTheViewAndEndsWhenCleared)
+{
+    Scene s;
+    s.right.GrabKeyboardFocus();
+    ASSERT_EQ(s.router.focused(), &s.right);
+    view::KeyEvent space{view::Key::kCharacter, U' ', {}};
+    space.stroke = view::Shortcut::Plain(view::ShortcutKey::kSpace);
+    view::KeyEvent typed{view::Key::kCharacter, U'!', {true, false, false, false}};
+    typed.stroke = view::Shortcut::Plain(U'1', true);
+
+    std::vector<view::KeyEvent> taken;
+    EXPECT_FALSE(s.router.IsCapturingKeys());
+    s.router.SetKeyCapture([&](const view::KeyEvent &key) {
+        taken.push_back(key);
+        return true;
+    });
+    EXPECT_TRUE(s.router.IsCapturingKeys());
+    const std::size_t before = s.right.log.size();
+    EXPECT_TRUE(s.router.Key(space));
+    EXPECT_TRUE(s.router.Key(typed));
+    ASSERT_EQ(taken.size(), 2u);
+    EXPECT_EQ(taken[1].stroke.character, U'1') << "the unshifted key, whatever it typed";
+    EXPECT_TRUE(taken[1].stroke.shift);
+    EXPECT_EQ(s.right.log.size(), before) << "the view heard neither";
+
+    // A key that names no key (a modifier alone) is not the capture's; and a taker that declines lets the key on.
+    EXPECT_TRUE(s.router.Key({view::Key::kCharacter, U'x', {}})) << "no stroke: to the view as always";
+    EXPECT_EQ(taken.size(), 2u);
+    s.router.SetKeyCapture([](const view::KeyEvent &) { return false; });
+    EXPECT_TRUE(s.router.Key(space)) << "declined, so the view has it";
+
+    // The taker may end the capture as it runs: the first stroke is the answer.
+    int told = 0;
+    s.router.SetKeyCapture([&](const view::KeyEvent &) {
+        ++told;
+        s.router.SetKeyCapture({});
+        return true;
+    });
+    EXPECT_TRUE(s.router.Key(space));
+    EXPECT_TRUE(s.router.Key(space)) << "the view again";
+    EXPECT_EQ(told, 1);
+    EXPECT_FALSE(s.router.IsCapturingKeys());
+}
+
 TEST(View, AViewCanTakeTheKeyboardItself)
 {
     Scene s;

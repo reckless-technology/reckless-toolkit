@@ -59,6 +59,7 @@
 #include "ClipboardWin.h"
 #include "GpuPresenterWin.h"
 #include "HandedKeys.h"
+#include "VirtualKeyShortcut.h"
 
 namespace reckless::window
 {
@@ -136,6 +137,21 @@ view::Modifiers CurrentModifiers() noexcept
 {
     return {GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_MENU) < 0,
             GetKeyState(VK_CONTROL) < 0};
+}
+
+/** The stroke a key-down message names, as the menu shortcuts name one (app::VirtualKeyStroke): the modifiers as the
+    thread's input reads them.
+    @param vk      the virtual-key code, the message's wparam
+    @param lparam  the message's flags, the extended-key flag in bit 24
+    @return        the stroke; empty for a key that names none */
+view::Shortcut StrokeOfKeyDown(WPARAM vk, LPARAM lparam)
+{
+    view::Shortcut modifiers;
+    modifiers.primary = GetKeyState(VK_CONTROL) < 0;
+    modifiers.shift   = GetKeyState(VK_SHIFT) < 0;
+    modifiers.alt     = GetKeyState(VK_MENU) < 0;
+    return app::VirtualKeyStroke(static_cast<unsigned>(vk), (lparam & (1 << 24)) != 0,
+                                 MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_CHAR), modifiers);
 }
 
 /** Text in the platform's wide form.
@@ -1145,6 +1161,13 @@ class WinSurface : public view::Host
         router_.Focus(view);
     }
 
+    /** The router takes every key with a stroke first while a capture is set (Host::SetKeyCapture).
+        @param taker  takes each such key first; empty to end */
+    void SetKeyCapture(std::function<bool(const view::KeyEvent &key)> taker) override
+    {
+        router_.SetKeyCapture(std::move(taker));
+    }
+
     void KeyboardFocusChanged(bool a_view_has_it) override
     {
         if (hwnd_ == nullptr)
@@ -1373,7 +1396,27 @@ class WinSurface : public view::Host
             {
                 key = FunctionKey(wparam);
             }
-            if (key != view::Key::kNone && router_.Key({key, 0, modifiers}))
+            const view::Shortcut stroke = StrokeOfKeyDown(wparam, lparam);
+            is_char_taken_              = false;
+            last_stroke_                = stroke;
+            if (router_.IsCapturingKeys() && !stroke.empty())
+            {
+                // A capture has every key, Space and the letters too, which would reach the views only as the
+                // character message that follows; that message is the capture's as well.
+                view::KeyEvent captured{key, 0, modifiers, stroke};
+                if (key == view::Key::kNone && stroke.key == view::ShortcutKey::kCharacter)
+                {
+                    captured.key       = view::Key::kCharacter;
+                    captured.character = stroke.character;
+                }
+                if (router_.Key(captured))
+                {
+                    is_char_taken_ =
+                        stroke.key == view::ShortcutKey::kCharacter || stroke.key == view::ShortcutKey::kSpace;
+                    return 0;
+                }
+            }
+            if (key != view::Key::kNone && router_.Key({key, 0, modifiers, stroke}))
             {
                 return 0;
             }
@@ -1381,7 +1424,7 @@ class WinSurface : public view::Host
             // its WM_CHAR is a control character, which no view reads. Not with Alt, where Ctrl+Alt may be AltGr
             // typing a character of its own, which WM_CHAR brings.
             if (key == view::Key::kNone && modifiers.command && !modifiers.alt && wparam >= 'A' && wparam <= 'Z' &&
-                router_.Key({view::Key::kCharacter, static_cast<char32_t>(U'a' + (wparam - 'A')), modifiers}))
+                router_.Key({view::Key::kCharacter, static_cast<char32_t>(U'a' + (wparam - 'A')), modifiers, stroke}))
             {
                 return 0;
             }
@@ -1391,8 +1434,21 @@ class WinSurface : public view::Host
             }
             break;
         }
-        case WM_CHAR:
-            if (wparam >= 32 && router_.Key({view::Key::kCharacter, static_cast<char32_t>(wparam), CurrentModifiers()}))
+        case WM_CHAR: {
+            if (is_char_taken_)
+            {
+                is_char_taken_ = false; // the key down was a capture's, and so is the character it typed
+                return 0;
+            }
+            // The character is typed by the key that went down last: its stroke is the character's, the key unshifted.
+            view::Shortcut stroke;
+            if (last_stroke_.key == view::ShortcutKey::kCharacter || last_stroke_.key == view::ShortcutKey::kSpace)
+            {
+                stroke = last_stroke_;
+            }
+            last_stroke_ = {};
+            if (wparam >= 32 &&
+                router_.Key({view::Key::kCharacter, static_cast<char32_t>(wparam), CurrentModifiers(), stroke}))
             {
                 return 0;
             }
@@ -1402,6 +1458,7 @@ class WinSurface : public view::Host
                 return 0;
             }
             break;
+        }
         case WM_SYSCOMMAND:
             // A key with Alt's menu, which Windows' WM_SYSCHAR sends the window with the focus - this one - and not
             // the window whose bar it is: handed on to that window, which looks through its bar as it does for a key
@@ -1895,14 +1952,20 @@ class WinSurface : public view::Host
     UINT_PTR                     next_after_timer_{kAfterTimerFirst}; ///< the next timer id CallAfter uses.
     std::deque<PendingDialog>    dialogs_; ///< the file dialogs asked for, one opened per kChooseFileMessage.
     std::shared_ptr<SurfaceLife> life_{std::make_shared<SurfaceLife>()}; ///< what a file dialog's caller reads.
-    std::vector<WinPopup *>      popups_;                       ///< the popups opened over it, which go with it
-    bool                         released_{false};              ///< true once the surface has let go.
-    bool                         registered_{false};            ///< true while this window counts in window_count.
-    bool                         pressed_{false};               ///< a press is down, the mouse captured.
-    bool                         tracking_{false};              ///< a WM_MOUSELEAVE is asked for.
-    bool                         focus_taken_{false};           ///< the keyboard focus was taken for a view.
-    HWND                         previous_focus_{nullptr};      ///< the window that had the focus before it was taken.
-    view::Cursor                 cursor_{view::Cursor::kArrow}; ///< the cursor the views last asked for.
+    std::vector<WinPopup *>      popups_;            ///< the popups opened over it, which go with it
+    bool                         released_{false};   ///< true once the surface has let go.
+    bool                         registered_{false}; ///< true while this window counts in window_count.
+    bool                         pressed_{false};    ///< a press is down, the mouse captured.
+    /** The stroke of the key down last, which the character message after it is typed by (the views' KeyEvent::stroke
+        for the character). */
+    view::Shortcut last_stroke_{};
+    /** The key down was taken by a capture of keys (Host::SetKeyCapture) and its character message is not for the
+        views. */
+    bool         is_char_taken_{false};
+    bool         tracking_{false};              ///< a WM_MOUSELEAVE is asked for.
+    bool         focus_taken_{false};           ///< the keyboard focus was taken for a view.
+    HWND         previous_focus_{nullptr};      ///< the window that had the focus before it was taken.
+    view::Cursor cursor_{view::Cursor::kArrow}; ///< the cursor the views last asked for.
 };
 
 namespace

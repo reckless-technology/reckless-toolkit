@@ -54,6 +54,7 @@
 
 // XKBlib.h after Xlib.h, which it needs for Display and the rest: detectable auto-repeat, which a window asks for when
 // it is asked for raw keys.
+#include "KeySymShortcut.h"
 #include <X11/XKBlib.h>
 
 #include "DisplayClockLinux.h"
@@ -180,6 +181,7 @@ view::KeyEvent KeyOf(XKeyEvent &event)
     const int      length = XLookupString(&event, text, sizeof(text), &symbol, nullptr);
     view::KeyEvent key;
     key.modifiers = ModifiersOf(event.state);
+    key.stroke    = app::ShortcutOfKeySym(XLookupKeysym(&event, 0), event.state);
     if (const view::Key named = NamedKeyOfKeySym(symbol); named != view::Key::kNone)
     {
         key.key = named;
@@ -658,6 +660,13 @@ class LinuxSurface : public view::Host
     void RequestKeyboardFocus(view::View *view) override
     {
         router_.Focus(view);
+    }
+
+    /** The router takes every key with a stroke first while a capture is set (Host::SetKeyCapture).
+        @param taker  takes each such key first; empty to end */
+    void SetKeyCapture(std::function<bool(const view::KeyEvent &key)> taker) override
+    {
+        router_.SetKeyCapture(std::move(taker));
     }
 
     void KeyboardFocusChanged(bool a_view_has_it) override

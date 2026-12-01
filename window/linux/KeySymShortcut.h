@@ -1,6 +1,6 @@
 #pragma once
 
-#include "MenuBar.h"
+#include "Shortcut.h"
 
 // X's headers last: they define macros (None, Bool, Status, Always) that would reach into the headers above.
 #include <X11/X.h>
@@ -8,6 +8,9 @@
 
 namespace reckless::app
 {
+using view::Shortcut;
+using view::ShortcutKey;
+
 /** The character a numeric keypad key is marked with, by its key symbol, whatever Num Lock says: the digits, the
     decimal point, the four operators, and the moving symbols the digits' keys send with Num Lock off (X sends the
     moving symbol at the key's first level, so it is the one an unshifted lookup sees).

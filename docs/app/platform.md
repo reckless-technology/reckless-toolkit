@@ -88,9 +88,9 @@ is marked with (`0` to `9`, `.`, `+`, `-`, `*`, `/`) or `ShortcutKey::kReturn` f
 whatever Num Lock says. `ShortcutKey::kInsert` is the Insert key on every platform (a Mac's extended keyboard has Help
 in its place, which is what it names; a laptop has none). The tables are plain functions, tested on every platform:
 `ShortcutOfKeySym` for X11 (`XK_KP_*`, with the moving symbols the digits send with Num Lock off),
-`NameKeypadOrInsert` in [win/VirtualKeyShortcut.h](../../app/win/VirtualKeyShortcut.h) (`VK_NUMPAD0` to `VK_NUMPAD9`,
+`NameKeypadOrInsert` in [win/VirtualKeyShortcut.h](../../window/win/VirtualKeyShortcut.h) (`VK_NUMPAD0` to `VK_NUMPAD9`,
 `VK_DECIMAL`, `VK_MULTIPLY`, `VK_ADD`, `VK_SUBTRACT`, `VK_DIVIDE`, Return with the extended-key flag, and the moving keys
-without it) and in [mac/KeyCodeShortcut.h](../../app/mac/KeyCodeShortcut.h) (the `kVK_ANSI_Keypad*` key codes).
+without it) and in [mac/KeyCodeShortcut.h](../../window/mac/KeyCodeShortcut.h) (the `kVK_ANSI_Keypad*` key codes).
 
 **No existing shortcut changes.** A shortcut with `keypad` false matches the key from either block, as `Primary('+')`
 has matched the keypad's plus; a shortcut with `keypad` true matches the keypad only, and where both would match the
@@ -103,6 +103,33 @@ Mac the menu item's key equivalent carries the numeric-pad flag.
 Held in `tests/test_keypad_keys.cpp` (the Windows and macOS tables, matching, precedence, text) and
 `AppLinuxKeys.KeypadKeysAreTheirCharactersFlaggedAsTheKeypads` in `tests/test_app_platform.cpp` (X11, on Linux). The
 Windows and macOS mappings are table-tested only: neither platform's event path was run when this was written.
+
+### The unshifted stroke and the key capture
+
+`Shortcut` (and `ShortcutKey`) live in [view/Shortcut.h](../../view/Shortcut.h), in `reckless::view`, so that a view can
+read one without the app layer; `reckless::app` re-exports both. **`view::KeyEvent::stroke`** is the key down as the
+menu shortcuts name it: the key by name, or the character it types with no modifier applied (a letter in lower
+case; Shift+1 is `1`, not `!`), with `keypad`, `navigation` and the modifiers (`primary` is Command on a Mac and
+Control elsewhere). A window fills it for every key down that names a key, Space and the letters included, which
+`KeyEvent::key` gives as the character typed and which a modifier can turn into a control character; it stays empty
+(`Shortcut::empty`) for a modifier alone and for events a test builds without one, so **no existing view or
+consumer sees a change** unless it reads the field. The tables that name a key are the platforms' plain functions,
+held with the keypad's in [linux/KeySymShortcut.h](../../window/linux/KeySymShortcut.h) (`ShortcutOfKeySym`),
+[win/VirtualKeyShortcut.h](../../window/win/VirtualKeyShortcut.h) (`VirtualKeyStroke`) and
+[mac/KeyCodeShortcut.h](../../window/mac/KeyCodeShortcut.h) (`KeyCodeStroke`): the window and the app layer use the same
+ones, and they are tested on every platform.
+
+**`view::Host::SetKeyCapture(taker)`** is for a card that records "press the shortcut you want". From the call
+until it is cleared (`SetKeyCapture({})`), every key down with a stroke is offered to `taker` before any view of the
+tree and before the window's menu shortcuts have it; `taker` answers true to use the key. It may end the capture as it
+runs, which is how the first stroke becomes the answer. A text field with the keyboard never sees the Space or the
+letter, and on Windows the character message that follows a captured key is the capture's too. The capturing view takes
+the keyboard first (`View::RequestKeyboardFocus`), since a window delivers keys only while a view holds it. Keys the system
+keeps (a Mac's Command-Q, Alt+Tab) are not the app's to take. A host that does not implement it ignores the call.
+
+Held in `tests/test_view.cpp` (the router), `tests/test_keypad_keys.cpp` (the Windows and macOS stroke tables) and
+`ChildWindow.AViewIsGivenTheUnshiftedStrokeAndAKeyCaptureTakesTheKeysBeforeIt` (X11, a real child window). The
+Windows and macOS window paths were not run when this was written.
 
 | Platform | The bar | The shortcuts |
 |---|---|---|

@@ -200,3 +200,69 @@ TEST(KeypadKeysText, AKeypadShortcutIsWrittenWithNumAndInsertWithIns)
     EXPECT_EQ(reckless::app::ShortcutText(Shortcut::Plain(ShortcutKey::kInsert), false), "Ins");
     EXPECT_EQ(reckless::app::ShortcutText(Shortcut::Plain(ShortcutKey::kF12), false), "F12") << "F keys are unmoved";
 }
+
+namespace
+{
+Shortcut WinKey(unsigned vk, unsigned typed = 0, bool is_extended = false, bool shift = false)
+{
+    Shortcut modifiers;
+    modifiers.shift = shift;
+    return reckless::app::VirtualKeyStroke(vk, is_extended, typed, modifiers);
+}
+
+Shortcut MacKey(unsigned key_code, char32_t typed = 0, bool command = false)
+{
+    Shortcut modifiers;
+    modifiers.primary = command;
+    return reckless::app::KeyCodeStroke(key_code, typed, modifiers);
+}
+} // namespace
+
+TEST(KeyStrokeWindows, EveryKindOfKeyIsNamedAsTheMenuShortcutsNameIt)
+{
+    EXPECT_EQ(WinKey('A', 'A', false, true).character, U'a') << "a letter in lower case, with Shift kept as a modifier";
+    EXPECT_TRUE(WinKey('A', 'A', false, true).shift);
+    EXPECT_EQ(WinKey('1', '1', false, true).character, U'1') << "Shift+1 is the 1 key, not an exclamation mark";
+    EXPECT_EQ(WinKey(0x20).key, ShortcutKey::kSpace);
+    EXPECT_EQ(WinKey(0x1B).key, ShortcutKey::kEscape);
+    EXPECT_EQ(WinKey(0x0D).key, ShortcutKey::kReturn);
+    EXPECT_FALSE(WinKey(0x0D).keypad);
+    EXPECT_TRUE(WinKey(0x0D, 0, true).keypad) << "the extended Return is the keypad's Enter";
+    EXPECT_EQ(WinKey(0x09).key, ShortcutKey::kTab);
+    EXPECT_EQ(WinKey(0x08).key, ShortcutKey::kBackspace);
+    EXPECT_EQ(WinKey(0x2E, 0, true).key, ShortcutKey::kDelete);
+    EXPECT_EQ(WinKey(0x25, 0, true).key, ShortcutKey::kLeft);
+    EXPECT_EQ(WinKey(0x21, 0, true).key, ShortcutKey::kPageUp);
+    EXPECT_EQ(WinKey(0x22, 0, true).key, ShortcutKey::kPageDown);
+    EXPECT_EQ(WinKey(0x2D, 0, true).key, ShortcutKey::kInsert);
+    EXPECT_EQ(WinKey(0x70).key, ShortcutKey::kF1);
+    EXPECT_EQ(WinKey(0x7B).key, ShortcutKey::kF12);
+    EXPECT_EQ(WinKey(0x60).character, U'0') << "a keypad digit keeps its character";
+    EXPECT_TRUE(WinKey(0x60).keypad);
+    EXPECT_EQ(WinKey(0xBB, U'=').character, U'=') << "punctuation by the character the key types unshifted";
+    EXPECT_TRUE(WinKey(0xBB, 0x80000000u | U'`').empty()) << "a dead key names none";
+    EXPECT_TRUE(WinKey(0x10).empty()) << "Shift alone names none";
+}
+
+TEST(KeyStrokeMac, EveryKindOfKeyIsNamedAsTheMenuShortcutsNameIt)
+{
+    EXPECT_EQ(MacKey(0, U'A').character, U'a') << "the layout's own character, lowered";
+    EXPECT_TRUE(MacKey(0, U'a', true).primary) << "Command is the primary modifier";
+    EXPECT_EQ(MacKey(49).key, ShortcutKey::kSpace);
+    EXPECT_EQ(MacKey(53).key, ShortcutKey::kEscape);
+    EXPECT_EQ(MacKey(36).key, ShortcutKey::kReturn);
+    EXPECT_FALSE(MacKey(36).keypad);
+    EXPECT_TRUE(MacKey(76).keypad) << "the keypad's Enter";
+    EXPECT_EQ(MacKey(51).key, ShortcutKey::kBackspace);
+    EXPECT_EQ(MacKey(117).key, ShortcutKey::kDelete);
+    EXPECT_EQ(MacKey(123).key, ShortcutKey::kLeft);
+    EXPECT_EQ(MacKey(126).key, ShortcutKey::kUp);
+    EXPECT_EQ(MacKey(121).key, ShortcutKey::kPageDown);
+    EXPECT_EQ(MacKey(114).key, ShortcutKey::kInsert) << "Help's place";
+    EXPECT_EQ(MacKey(122).key, ShortcutKey::kF1);
+    EXPECT_EQ(MacKey(111).key, ShortcutKey::kF12);
+    EXPECT_EQ(MacKey(82).character, U'0') << "a keypad digit";
+    EXPECT_TRUE(MacKey(82).keypad);
+    EXPECT_TRUE(MacKey(0xFF, 0xF700).empty()) << "a private-use character is no key";
+    EXPECT_TRUE(MacKey(0xFF).empty());
+}

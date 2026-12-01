@@ -914,6 +914,113 @@ TEST(ChildWindow, AMiddlePressTheWheelWithItsModifiersAndTheFunctionKeysReachAVi
     XCloseDisplay(display);
 }
 
+namespace
+{
+/** A view that wants the keyboard and writes down the stroke of each key it is given. */
+class StrokeProbe final : public reckless::view::View
+{
+  public:
+    std::vector<std::string> log;
+
+    bool WantsKeyboardFocus() const override
+    {
+        return true;
+    }
+
+    bool KeyPressed(const reckless::view::KeyEvent &key) override
+    {
+        log.push_back(Describe(key));
+        return true;
+    }
+
+    /** A key as "stroke <character or key number> shift keypad".
+        @param key  the key
+        @return     the text */
+    static std::string Describe(const reckless::view::KeyEvent &key)
+    {
+        using reckless::view::ShortcutKey;
+        std::string text = "stroke ";
+        text += key.stroke.key == ShortcutKey::kCharacter ? std::string(1, static_cast<char>(key.stroke.character))
+                                                          : std::to_string(static_cast<int>(key.stroke.key));
+        text += key.stroke.shift ? " shift" : "";
+        text += key.stroke.keypad ? " keypad" : "";
+        return text;
+    }
+};
+} // namespace
+
+TEST(ChildWindow, AViewIsGivenTheUnshiftedStrokeAndAKeyCaptureTakesTheKeysBeforeIt)
+{
+    reckless::test::TestHostWindow top(240, 160);
+    if (!top.Valid())
+    {
+        if (reckless::test::WindowRequired())
+        {
+            FAIL() << "the run promises a window and there is no display";
+        }
+        GTEST_SKIP() << "no display";
+    }
+    top.Show(true);
+    reckless::view::View root;
+    StrokeProbe          probe;
+    root.SetBounds({240, 160});
+    probe.SetBounds({0, 0, 240, 160});
+    root.AddChild(probe);
+    auto        loop  = std::make_unique<TurnedLoop>();
+    TurnedLoop &turns = *loop;
+    auto        child = reckless::window::CreateChildWindow(top.Parent(), root, 240, 160, 1.0f, std::move(loop));
+    ASSERT_NE(child, nullptr);
+    turns.Turn();
+    root.host()->RequestKeyboardFocus(&probe);
+
+    Display *display = XOpenDisplay(nullptr);
+    ASSERT_NE(display, nullptr);
+    const auto toplevel  = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(top.Parent()));
+    ::Window   tree_root = 0, tree_parent = 0, *children = nullptr;
+    unsigned   count = 0;
+    ASSERT_NE(XQueryTree(display, toplevel, &tree_root, &tree_parent, &children, &count), 0);
+    ASSERT_EQ(count, 1u);
+    const ::Window window = children[0];
+    XFree(children);
+    const auto press = [&](KeySym symbol, unsigned state) {
+        XEvent key{};
+        key.xkey.type        = KeyPress;
+        key.xkey.display     = display;
+        key.xkey.window      = window;
+        key.xkey.root        = DefaultRootWindow(display);
+        key.xkey.keycode     = XKeysymToKeycode(display, symbol);
+        key.xkey.state       = state;
+        key.xkey.same_screen = True;
+        XSendEvent(display, window, False, KeyPressMask, &key);
+        XFlush(display);
+        for (int i = 0; i < 20; ++i)
+        {
+            turns.Turn();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    };
+    press(XK_a, ShiftMask);
+    press(XK_space, 0);
+    press(XK_KP_7, 0);
+    EXPECT_EQ(probe.log, (std::vector<std::string>{"stroke a shift", "stroke 5", "stroke 7 keypad"}))
+        << "the key unshifted whatever it typed, the space bar by name, the keypad as the keypad's";
+
+    probe.log.clear();
+    std::vector<std::string> captured;
+    root.host()->SetKeyCapture([&](const reckless::view::KeyEvent &key) {
+        captured.push_back(StrokeProbe::Describe(key));
+        return true;
+    });
+    press(XK_space, 0);
+    press(XK_a, 0);
+    root.host()->SetKeyCapture({});
+    press(XK_a, 0);
+    EXPECT_EQ(captured, (std::vector<std::string>{"stroke 5", "stroke a"})) << "Space and a letter are the capture's";
+    EXPECT_EQ(probe.log, (std::vector<std::string>{"stroke a"})) << "and the view has keys again once it ends";
+    child.reset();
+    XCloseDisplay(display);
+}
+
 TEST(ChildWindow, ADialogForSeveralFilesOrAFolderAsksTheDesktopsDialogForThemAndAnswersEveryPath)
 {
     // The desktop's dialog is zenity or kdialog, run as a process: this suite puts a zenity of its own first on the
