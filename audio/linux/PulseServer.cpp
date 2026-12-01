@@ -193,7 +193,8 @@ class PulseServer final : public SoundServer
     }
 
     /** libpulse's `set_default_sink` writes the configured default, so the live one is set through PipeWire's
-        `pw-metadata`, which writes the one key and nothing else; where it is not installed, nothing is set. */
+        `pw-metadata`, which writes the one key and nothing else; where it is not installed, nothing is set.
+        @param node  the node to make the live default sink or source */
     void SetLiveDefault(const Node &node) override
     {
         const std::string          key   = LiveDefaultKey(node.is_sink);
