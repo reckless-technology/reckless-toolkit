@@ -23,6 +23,10 @@
 #include "RealtimeThreadScope.h"
 
 #if defined(RECKLESS_AUDIO_TEST_RESERVATION)
+#include <csignal>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <alsa/asoundlib.h>
 
 #include "BusyHolder.h"
@@ -2263,6 +2267,103 @@ TEST_P(AudioDevices, ReservesNothingForAPluginPcm)
     {
         GTEST_SKIP() << "the default device would not open here: " << system_->LastError();
     }
+}
+
+TEST_P(AudioDevices, ListsALoopbackDeviceHeldByAnotherProcessAsBusyWithItsChannelsAndItsHolder)
+{
+    if (api_ != "ALSA")
+    {
+        GTEST_SKIP() << "a busy device is listed by ALSA's back end";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const int card = LoopbackCard();
+    if (card < 0)
+    {
+        GTEST_SKIP() << "the test device is not the loopback card";
+    }
+    using reckless::audio::Direction;
+    const auto find = [this] {
+        const std::vector<DeviceInfo> devices = system_->Devices();
+        const int index = reckless::audio::FindDevice(devices, AlsaRig::kPlayback, Direction::kOutput);
+        return index < 0 ? DeviceInfo{} : devices[static_cast<std::size_t>(index)];
+    };
+    const DeviceInfo free_listing = find();
+    ASSERT_EQ(free_listing.name, AlsaRig::kPlayback);
+    if (free_listing.is_busy)
+    {
+        GTEST_SKIP() << "another program has the loopback's first device open (" << free_listing.busy_holder
+                     << "): the shared card is not free to be held by this case";
+    }
+    EXPECT_TRUE(free_listing.busy_holder.empty());
+
+    // Every substream of device 0's playback held open by a child process, as a desktop's stream would hold a card's.
+    int ready[2];
+    ASSERT_EQ(pipe(ready), 0);
+    const pid_t child = fork();
+    if (child == 0)
+    {
+        std::vector<snd_pcm_t *> held;
+        for (int substream = 0; substream < 8; ++substream)
+        {
+            snd_pcm_t        *pcm  = nullptr;
+            const std::string name = "hw:" + std::to_string(card) + ",0," + std::to_string(substream);
+            if (snd_pcm_open(&pcm, name.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) != 0)
+            {
+                continue; // another program's
+            }
+            held.push_back(pcm);
+        }
+        const char mark = static_cast<char>(held.size()); // how many it holds: 8 on a card nobody else uses
+        [[maybe_unused]] const ssize_t written = write(ready[1], &mark, 1);
+        pause();
+        _exit(0);
+    }
+    ASSERT_GT(child, 0);
+    char mark = 0;
+    ASSERT_EQ(read(ready[0], &mark, 1), 1);
+    // The loopback card is shared with whatever else runs on the machine: a child that holds the substreams the others
+    // do not still makes the device busy, but the holder named is then whichever process has the first of them.
+    const bool        is_whole   = mark == 8;
+    const std::string child_name = reckless::audio::busy::FirstLine("/proc/" + std::to_string(child) + "/comm");
+    const auto        let_go     = [&] {
+        kill(child, SIGKILL);
+        waitpid(child, nullptr, 0);
+        close(ready[0]);
+        close(ready[1]);
+    };
+    if (mark == 0)
+    {
+        let_go();
+        GTEST_SKIP() << "the child could open no substream of the loopback: another program has them all";
+    }
+    const DeviceInfo busy_listing = find();
+    if (!busy_listing.is_busy && !is_whole)
+    {
+        let_go();
+        GTEST_SKIP() << "another program holds some of the loopback's substreams and the child could not hold the rest";
+    }
+    EXPECT_EQ(busy_listing.name, AlsaRig::kPlayback) << "a busy device stays listed, and so selectable";
+    EXPECT_TRUE(busy_listing.is_busy);
+    EXPECT_FALSE(busy_listing.busy_holder.empty());
+    if (is_whole)
+    {
+        EXPECT_EQ(busy_listing.busy_holder, child_name);
+    }
+    EXPECT_EQ(busy_listing.output_channels, free_listing.output_channels) << "its channels as when it was free";
+    EXPECT_EQ(busy_listing.sample_rates, free_listing.sample_rates);
+
+    let_go();
+    const DeviceInfo after = find();
+    EXPECT_FALSE(after.is_busy) << "read fresh at every listing: free again once the child is gone";
+    EXPECT_TRUE(after.busy_holder.empty());
+
+    // This process's own stream on it is no one else's: not busy to itself.
+    StreamRequest request = RequestFor(device, false);
+    Recorder      recorder(0, device.channels, Recorder::Play::kSilence);
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    EXPECT_FALSE(find().is_busy);
+    system_->Close();
 }
 #endif
 

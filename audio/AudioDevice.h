@@ -63,6 +63,16 @@ struct DeviceInfo
         the older fields so a positional initializer of those still means what it did. */
     bool is_usb{false};
 
+    /** True when another process has the device open now and the back end can tell (ALSA, from the card's control
+        interface, read fresh at every listing without opening the PCM). It describes and disables nothing: a busy
+       device is still a choice, and opening it with a reservation asked for is the normal case on a desktop. */
+    bool is_busy{false};
+
+    /** Who has it open, as the system names them, or empty where it does not say: the holder's reservation
+        `ApplicationName` ("Jack audio server") where that holder is the process that has the device open, else the
+        process's own name ("pipewire"). Meaningful with `is_busy`. */
+    std::string busy_holder;
+
     /** The name of one input channel.
         @param channel  the channel, counted from 0
         @return         its name, empty where the back end has none or the channel is not there; a view into this */

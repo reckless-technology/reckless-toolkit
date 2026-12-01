@@ -453,6 +453,20 @@ and no bus, no library or no answer leaves the open as it always was. `StreamFor
 that yielded. [device-reservation.md](device-reservation.md) is the design, with the decisions, the sentences and what
 was measured.
 
+## A device in use is listed, as busy
+
+ALSA's `Devices()` used to drop a PCM that would not open ("in use since before the program started"), so a card the
+desktop was playing through, or a second program held, vanished from a settings card. It is listed now:
+`DeviceInfo::is_busy` is read fresh at every listing from the card's control interface (no substream available, nothing
+opened), false for a PCM this process has open itself, and the channels come from the driver's largest declared channel
+map, else the running substream's `hw_params`; the rates are left empty, which a listing reads as "takes any".
+`busy_holder` is the holder's reservation `ApplicationName` where the holder of the card's reservation is the process that
+has the PCM open ("Jack audio server"), else that process's name from `/proc` ("pipewire"). A busy device is still a
+choice: `is_busy` describes and disables nothing. A listing only reads - it never takes a reservation - but it asks the
+session bus (one read-only connection, three questions) for the holder's name, and only for a device that is busy.
+When a reserved open succeeds on a device that was listed busy, the device is probed in full and the cache takes its real
+channels and rates.
+
 ## Adding a back end
 
 - A file under `audio/` (or `audio/linux/`, `audio/win/`) implementing `AudioSystem`, with a header exposing only

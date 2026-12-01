@@ -225,7 +225,9 @@ substream it is listed from what reads without opening it:
   server"), else that process's name from `/proc/<pid>/comm` ("pipewire"), else empty.
 
 When a reserved open succeeds on a device that was listed busy, it is probed in full at that moment - after the name
-is held, before the stream's own open - and the cache takes the real channels and rates.
+is held, before the stream's own open - and the cache takes the real channels and rates. **Built (piece 2):** a listing
+made for an open asks the bus nothing (`Enumerate(false)`); only `Devices()` names holders. A busy device's listing is
+not cached, so it is probed for real the first time it is listed free.
 *Why:* a device that vanishes reads as a fault in the interface or the cable; "in use by pipewire" is the truth and
 tells the person what to do. The holder rule keeps the two cases apart: PipeWire's name is owned by `wireplumber`
 while `pipewire` has the PCM, and "WirePlumber" means nothing to somebody who knows it as PipeWire. A product that
