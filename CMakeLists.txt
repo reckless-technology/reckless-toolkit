@@ -41,6 +41,9 @@ set(RECKLESS_TOOLKIT_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL "The toolk
 if(PROJECT_IS_TOP_LEVEL)
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    # Strict ISO (-std=c++20, not gnu++20), so -Wpedantic sees every extension the code leans on.
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    set(CMAKE_C_EXTENSIONS OFF)
     if(MSVC)
         # The static runtime, as every binary built on the toolkit links it, so a plug-in loads in any host.
         set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -88,17 +91,19 @@ include(ToolkitPins)
 include(RecklessEmbed)  # reckless_embed, reckless_embedded_bytes, reckless_module_assets: files inside a binary
 include(RecklessBundle) # reckless_bundle_icon and the rest: what a bundle carries beside its module
 
-# The strict warning set on every compiler, for every target the toolkit (and a product) owns. Deliberately not errors:
-# a new compiler release must not break the build. The code is kept warning-free on gcc, clang and MSVC. The flags
-# follow the compiler's command line, not its make: MSVC is true for cl and for clang-cl, which takes cl's spelling and
-# reads -Wall as clang's -Weverything, and false for clang++ on Windows, which takes the GNU spelling. A product that
+# The strict warning set on every compiler, for every target the toolkit (and a product) owns, and every warning an
+# error: the code is kept warning-free on gcc, clang, MSVC and clang-cl, and a warning that appears is fixed where it
+# is, not tolerated. The flags follow the compiler's command line, not its make: MSVC is true for cl and for clang-cl,
+# which takes cl's spelling (/WX) and reads -Wall as clang's -Weverything, and false for clang++ on Windows, which
+# takes the GNU spelling. The set is on this target and not on CMAKE_CXX_FLAGS because third-party code (the fetched
+# dependencies and GoogleTest, which does not compile under a global -Wpedantic) keeps its own flags. A product that
 # defines the target first keeps its own.
 if(NOT TARGET reckless_warnings)
     add_library(reckless_warnings INTERFACE)
     if(MSVC)
-        target_compile_options(reckless_warnings INTERFACE /W4 /permissive-)
+        target_compile_options(reckless_warnings INTERFACE /W4 /WX /permissive-)
     else()
-        target_compile_options(reckless_warnings INTERFACE -Wall -Wextra -Wpedantic)
+        target_compile_options(reckless_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
     endif()
 endif()
 
