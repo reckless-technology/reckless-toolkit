@@ -30,7 +30,7 @@ hardware a CI runner lacks. The decision, each back end, and what was settled by
 
 ## The license files
 
-The toolkit is public, free software under the GNU General Public License version 3 or later - copyright Jonny
+The toolkit is public, free software under the GNU General Public License, version 3 only - copyright Jonny
 Reckless. Three files carry that, and each holds one thing only: `COPYRIGHT` the copyright, the grant and what the
 license does not cover, `LICENSE` the Free Software Foundation's text **byte for byte and nothing else** - a word of
 our own above it and GitHub stops recognizing the license, reporting `NOASSERTION` instead of `GPL-3.0`, which is what
