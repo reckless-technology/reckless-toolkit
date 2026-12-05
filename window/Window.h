@@ -208,7 +208,7 @@ class ChildWindow
     }
 
     /** What the window has painted since it was made, kept in both modes so an owner measures before and after with
-        the same numbers. All zero where the window does not count yet (a platform whose surface has not taken the list).
+        the same numbers. All zero from a window that keeps no counts.
         @return  the counts */
     virtual RedrawCounts RedrawCountsNow() const
     {
