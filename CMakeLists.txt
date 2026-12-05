@@ -91,19 +91,33 @@ include(ToolkitPins)
 include(RecklessEmbed)  # reckless_embed, reckless_embedded_bytes, reckless_module_assets: files inside a binary
 include(RecklessBundle) # reckless_bundle_icon and the rest: what a bundle carries beside its module
 
-# The strict warning set on every compiler, for every target the toolkit (and a product) owns, and every warning an
-# error: the code is kept warning-free on gcc, clang, MSVC and clang-cl, and a warning that appears is fixed where it
-# is, not tolerated. The flags follow the compiler's command line, not its make: MSVC is true for cl and for clang-cl,
-# which takes cl's spelling (/WX) and reads -Wall as clang's -Weverything, and false for clang++ on Windows, which
-# takes the GNU spelling. The set is on this target and not on CMAKE_CXX_FLAGS because third-party code (the fetched
-# dependencies and GoogleTest, which does not compile under a global -Wpedantic) keeps its own flags. A product that
-# defines the target first keeps its own.
+# Every warning in the toolkit's own builds is an error, so a warning is fixed where it appears and never sits unread in
+# a CI log. That is for the toolkit built as itself (its tests and its CI), where its own pinned compilers raise the
+# warnings and a developer fixes them. Consumed as a subtree by a product, the toolkit's code meets that product's
+# compiler, which a new release can make warn about code that was clean the day before, and a product's build must not
+# break for a line of the toolkit it did not write: there the warnings stay on and the errors are off, and the
+# toolkit's own CI catches the warning on its own build.
+option(RECKLESS_TOOLKIT_WARNINGS_AS_ERRORS "Make every warning in the toolkit's own targets an error"
+       ${PROJECT_IS_TOP_LEVEL})
+
+# The strict warning set on every compiler, for every target the toolkit (and a product) owns: the code is kept
+# warning-free on gcc, clang, MSVC and clang-cl. The flags follow the compiler's command line, not its make: MSVC is
+# true for cl and for clang-cl, which takes cl's spelling (/WX) and reads -Wall as clang's -Weverything, and false for
+# clang++ on Windows, which takes the GNU spelling. The set is on this target and not on CMAKE_CXX_FLAGS because
+# third-party code (the fetched dependencies and GoogleTest, which does not compile under a global -Wpedantic) keeps
+# its own flags. A product that defines the target first keeps its own.
 if(NOT TARGET reckless_warnings)
     add_library(reckless_warnings INTERFACE)
     if(MSVC)
-        target_compile_options(reckless_warnings INTERFACE /W4 /WX /permissive-)
+        target_compile_options(reckless_warnings INTERFACE /W4 /permissive-)
+        if(RECKLESS_TOOLKIT_WARNINGS_AS_ERRORS)
+            target_compile_options(reckless_warnings INTERFACE /WX)
+        endif()
     else()
-        target_compile_options(reckless_warnings INTERFACE -Wall -Wextra -Wpedantic -Werror)
+        target_compile_options(reckless_warnings INTERFACE -Wall -Wextra -Wpedantic)
+        if(RECKLESS_TOOLKIT_WARNINGS_AS_ERRORS)
+            target_compile_options(reckless_warnings INTERFACE -Werror)
+        endif()
     endif()
 endif()
 

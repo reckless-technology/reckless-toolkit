@@ -101,6 +101,7 @@ is the check `main` requires.
 | Option | Default | What it does |
 |---|---|---|
 | `RECKLESS_TOOLKIT_BUILD_TESTS` | ON | The toolkit's suites, and GoogleTest, which a product's suites use too. |
+| `RECKLESS_TOOLKIT_WARNINGS_AS_ERRORS` | ON on its own, OFF in a product | Every warning in the toolkit's own targets (`reckless_warnings`) is an error: `-Werror`, `/WX`. Off as a subtree, so a product's newer compiler cannot break its build; the toolkit's CI builds with it on. |
 | `RECKLESS_TOOLKIT_GUI` | ON | The windowed parts: Skia (fetched), `reckless_gfx_skia`, the child window and the app platform. Off, nothing of Skia is fetched. |
 | `RECKLESS_BUILD_AUDIO` | ON | The audio device layer - the toolkit's own back ends on each platform's API - and its suites. |
 | `RECKLESS_BUILD_INPUT` | ON on its own, OFF in a product | The controller layer's back ends - evdev, XInput and HID, IOKit's HID manager - and their suite; its headers and their suite are built either way ([docs/input/gamepads.md](docs/input/gamepads.md)). |
