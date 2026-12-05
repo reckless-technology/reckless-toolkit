@@ -165,6 +165,13 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     target_link_libraries(reckless_retained_picture_test PRIVATE reckless_gfx_skia reckless_window_headers
                                                                  reckless_warnings GTest::gtest_main)
     add_test(NAME retained_picture COMMAND reckless_retained_picture_test)
+
+    # A window's own check of the views' requests (window/RedrawCheck.h), with no window: what it counts, what it keeps
+    # between the frames it checks at, and what starts it again.
+    add_executable(reckless_redraw_check_test tests/test_redraw_check.cpp)
+    target_link_libraries(reckless_redraw_check_test PRIVATE reckless_gfx_skia reckless_window_headers reckless_warnings
+                                                             GTest::gtest_main)
+    add_test(NAME redraw_check COMMAND reckless_redraw_check_test)
 endif()
 
 # The child window that shows a panel in a host's window on Skia (window/: an NSView on macOS, an HWND on Windows, an
