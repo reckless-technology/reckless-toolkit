@@ -19,7 +19,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +37,7 @@
 #include "GpuPresenterMac.h"
 #include "KeyCodeShortcut.h"
 #include "LocalFileOpening.h"
+#include "RedrawCheck.h"
 #include "RegionPaint.h"
 #include "SkiaCanvas.h"
 #include "Window.h"
@@ -412,11 +412,6 @@ NSString *ExtensionOf(const std::string &pattern)
     definition, RECKLESS_MAC_CLIPS_TO_RECTS_BEING_DRAWN=1, and so the answer is one line to change. */
 constexpr bool kDoesClipToRectsBeingDrawn = RECKLESS_MAC_CLIPS_TO_RECTS_BEING_DRAWN != 0;
 
-/** Where a request stops being kept for the window's own check: more than this many since the last check means the
-    check has not been reached for a long while (a hidden window), so the requests are let go and the next check only
-    keeps a raster. */
-constexpr std::size_t kMostRequestsKept = 4096;
-
 /** A view tree drawn in an NSView: the raster, the drawing, the mouse, keys and drops to a router, and the host the
     tree lives in. The child window and every popup are one. */
 class MacSurface : public view::Host
@@ -478,13 +473,11 @@ class MacSurface : public view::Host
             // whole that is drawn as it shows (DirtyWholeRaster), so the list is then given up.
             region_.SetBounds(RootArea());
             region_.Add(area);
-            if (check_every_ > 0)
+            if (check_.Every() > 0)
             {
-                asked_.push_back(area);
-                if (asked_.size() > kMostRequestsKept)
-                {
-                    ForgetBaseline();
-                }
+                const CGFloat backing =
+                    [[view_ window] backingScaleFactor] > 0 ? [[view_ window] backingScaleFactor] : 2.0;
+                check_.Asked(DevicePixels(area, static_cast<float>(backing) * scale_));
             }
         }
         if (!gate_.MayDraw())
@@ -816,7 +809,7 @@ class MacSurface : public view::Host
         {
             surface_      = SkSurfaces::Raster(SkImageInfo::Make(pw, ph, kBGRA_8888_SkColorType, kPremul_SkAlphaType));
             is_new_raster = true;
-            ForgetBaseline(); // a raster the size changed for is a paint of the window's own
+            check_.Restart(); // a raster the size changed for is a paint of the window's own
         }
         SkCanvas   *sk    = surface_->getCanvas();
         const float total = static_cast<float>(backing) * scale_;
@@ -907,10 +900,7 @@ class MacSurface : public view::Host
         CGImageRelease(image);
         CGDataProviderRelease(provider);
         CGColorSpaceRelease(space);
-        if (check_every_ > 0)
-        {
-            CheckRequests(pw, ph, total);
-        }
+        check_.AfterPaint(root_, total, pw, ph, counts_);
     }
 
     /** How the window keeps what is to be painted again (ChildWindow::SetRedraw): the environment's word applied to
@@ -922,19 +912,19 @@ class MacSurface : public view::Host
     {
         const RedrawRequest chosen = ChosenRedraw(request, core::EnvironmentVariable(kRedrawEnvironmentVariable),
                                                   core::EnvironmentVariable(kRedrawCheckEnvironmentVariable));
-        if (chosen.redraw == redraw_ && chosen.check_every == check_every_)
+        if (chosen.redraw == redraw_ && chosen.check_every == check_.Every())
         {
             return false;
         }
-        redraw_        = chosen.redraw;
-        check_every_   = chosen.check_every;
+        redraw_ = chosen.redraw;
+        check_.SetEvery(chosen.check_every);
         const int most = redraw_ == Redraw::kRectangles ? DirtyRegion::kMostRectangles : 1;
         region_.SetMostRectangles(most);
         gpu_region_.SetMostRectangles(most);
         (void)region_.Take();
         (void)gpu_region_.Take();
         gpu_dirty_ = {};
-        ForgetBaseline();
+        check_.Restart();
         return true;
     }
 
@@ -950,7 +940,7 @@ class MacSurface : public view::Host
         caller asks AppKit to draw the whole view. Nothing is kept by a window that has not asked. */
     void DirtyWholeRaster()
     {
-        ForgetBaseline();
+        check_.Restart();
         if (redraw_ == Redraw::kRectangles)
         {
             region_.SetBounds(RootArea());
@@ -1076,18 +1066,12 @@ class MacSurface : public view::Host
 
     // What the window keeps to paint again (SetRedraw), in the root's coordinates: **nothing until it is asked**.
     Redraw      redraw_{Redraw::kBoundingRectangle}; ///< how the window keeps it
-    int         check_every_{0};       ///< every how many painted frames the requests are checked; 0 for never
-    DirtyRegion region_{1};            ///< the parts of the CPU raster to paint again, while the window keeps a list
-    gfx::RectI  gpu_dirty_;            ///< the part of the root to paint again on the GPU while the window has not
-                                       ///< asked for a list; empty for none
-    DirtyRegion  gpu_region_{1};       ///< the parts of the GPU's surface to paint again, while the window keeps a list
-    RedrawCounts counts_;              ///< what the window has painted, in both modes
-    std::vector<gfx::RectI>    asked_; ///< the requests since the last check, while the check is on
-    std::vector<std::uint32_t> baseline_;               ///< the whole paint of the last check
-    bool                       has_baseline_{false};    ///< whether baseline_ holds one nothing since has made stale
-    int                        frames_since_check_{0};  ///< painted frames since the last check
-    bool                       has_reported_{false};    ///< whether an unasked pixel has been said on standard error
-    std::chrono::steady_clock::time_point last_report_; ///< when it was last said
+    DirtyRegion region_{1};      ///< the parts of the CPU raster to paint again, while the window keeps a list
+    gfx::RectI  gpu_dirty_;      ///< the part of the root to paint again on the GPU while the window has not
+                                 ///< asked for a list; empty for none
+    DirtyRegion  gpu_region_{1}; ///< the parts of the GPU's surface to paint again, while the window keeps a list
+    RedrawCounts counts_;        ///< what the window has painted, in both modes
+    RedrawCheck  check_;         ///< the window's own check of the views' requests (check_every in force)
 
     /** The part of the root to paint again on the GPU, while IsDrawnOnTheGpu says the tree is drawn there.
         @param area  the part, in the root's coordinates */
@@ -1171,87 +1155,6 @@ class MacSurface : public view::Host
             const gfx::RectI put = DevicePixels(rectangle, total).Intersection({pw, ph});
             counts_.pixels += static_cast<std::uint64_t>(put.width()) * static_cast<std::uint64_t>(put.height());
         }
-    }
-
-    /** The check's baseline, and the requests kept for it, given up: the next check only keeps a raster. */
-    void ForgetBaseline()
-    {
-        has_baseline_ = false;
-        asked_.clear();
-        frames_since_check_ = 0;
-    }
-
-    /** The window's own check, run after a paint on the CPU raster every `check_every_` painted frames: the whole tree
-        painted into a second raster and compared with the one made at the last check, every pixel that changed held to
-        the rectangles asked for in between. A pixel nobody asked for is counted, and said on standard error once a
-        second at most. The first check, and the first after a paint made whole for the window's own reasons, only
-        keeps a raster.
-        @param pw     the raster's width in pixels
-        @param ph     the raster's height in pixels
-        @param total  raster pixels to a design pixel */
-    void CheckRequests(int pw, int ph, float total)
-    {
-        if (++frames_since_check_ < check_every_)
-        {
-            return;
-        }
-        frames_since_check_              = 0;
-        const std::size_t          count = static_cast<std::size_t>(pw) * static_cast<std::size_t>(ph);
-        std::vector<std::uint32_t> whole(count, 0u);
-        {
-            sk_sp<SkSurface> second =
-                SkSurfaces::WrapPixels(SkImageInfo::Make(pw, ph, kBGRA_8888_SkColorType, kPremul_SkAlphaType),
-                                       whole.data(), static_cast<std::size_t>(pw) * 4u);
-            const gfx::RectI everything[] = {{root_.width(), root_.height()}};
-            PaintRectangles(*second, root_, total, everything, false);
-        }
-        ++counts_.checked_frames;
-        if (has_baseline_ && baseline_.size() == count)
-        {
-            std::vector<char> is_asked(count, 0);
-            for (const gfx::RectI &rectangle : asked_)
-            {
-                const gfx::RectI cut = DevicePixels(rectangle, total).Intersection({pw, ph});
-                for (int y = cut.y(); y < cut.bottom(); ++y)
-                {
-                    std::fill_n(is_asked.begin() + static_cast<std::ptrdiff_t>(y) * pw + cut.x(), cut.width(), 1);
-                }
-            }
-            gfx::RectI unasked;
-            for (int y = 0; y < ph; ++y)
-            {
-                for (int x = 0; x < pw; ++x)
-                {
-                    const std::size_t at =
-                        static_cast<std::size_t>(y) * static_cast<std::size_t>(pw) + static_cast<std::size_t>(x);
-                    if (whole[at] != baseline_[at] && is_asked[at] == 0)
-                    {
-                        unasked = unasked.Union({x, y, 1, 1});
-                    }
-                }
-            }
-            if (!unasked.IsEmpty())
-            {
-                ++counts_.unasked_frames;
-                counts_.last_unasked = gfx::RectF{unasked.x() / total, unasked.y() / total, unasked.width() / total,
-                                                  unasked.height() / total}
-                                           .SmallestIntegerContainer();
-                const auto now       = std::chrono::steady_clock::now();
-                if (!has_reported_ || now - last_report_ >= std::chrono::seconds(1))
-                {
-                    has_reported_ = true;
-                    last_report_  = now;
-                    std::fprintf(stderr,
-                                 "reckless: a view changed pixels it did not ask to paint again: %d,%d %dx%d "
-                                 "(design pixels)\n",
-                                 counts_.last_unasked.x(), counts_.last_unasked.y(), counts_.last_unasked.width(),
-                                 counts_.last_unasked.height());
-                }
-            }
-        }
-        baseline_     = std::move(whole);
-        has_baseline_ = true;
-        asked_.clear();
     }
 
     view::View       &root_;                         ///< The tree drawn; the caller's.
