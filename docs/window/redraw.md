@@ -7,9 +7,9 @@ its rectangle whether or not any of it is visible, scrolled out of sight, dirtie
 
 This is the rule, the shared paint and the checks that fix both. **A window that never asks behaves exactly as
 before** (one bounding rectangle, no request cut, the same pixels and the same calls). The window surfaces take the list
-one platform at a time: **Linux has it** (below); on Windows and macOS `ChildWindow::SetRedraw` is accepted and the window
-goes on painting one bounding rectangle, saying so in its answer, until their pieces land. The parts a surface is built
-from have no platform in them, and the tests that hold them run on every platform.
+one platform at a time: **Linux and Windows have it** (below); on macOS `ChildWindow::SetRedraw` is accepted and the
+window goes on painting one bounding rectangle, saying so in its answer, until its piece lands. The parts a surface is
+built from have no platform in them, and the tests that hold them run on every platform.
 
 | Part | Where | What it is |
 |---|---|---|
@@ -17,6 +17,7 @@ from have no platform in them, and the tests that hold them run on every platfor
 | `window::PaintRectangles` | `window/RegionPaint.h` | the root painted once for each rectangle of the list |
 | `window::Redraw`, `RedrawRequest`, `RedrawCounts` | `window/Redraw.h` | what an app will ask of a window, and what the window counts |
 | `window::RetainedPicture` | `window/RetainedPicture.h` | a window with no window, for suites |
+| `window::RedrawCheck` | `window/RedrawCheck.h` | a window's own check of the views' requests, every few painted frames |
 | `view::Host::DoesClipInvalidations` | `view/View.h` | whether `View::Repaint` cuts a request to what shows |
 
 `Redraw.h` declares the request and the counts for every platform; `ChildWindow::SetRedraw` and `RedrawCountsNow` are in
@@ -106,7 +107,7 @@ a window has always done, and an answer that says what is now in force.
   nothing rebuilt. **`RECKLESS_REDRAW_CHECK=<n>`** gives `check_every` to a window that asked for rectangles and gave
   none. Both are read by `window::ChosenRedraw` (`window/Redraw.h`), apart from any window.
 - **Popups keep one rectangle.** They are small, short-lived and their own surfaces.
-- **Where a platform has no list yet** (Windows and macOS until their pieces land) the request is accepted, the answer is
+- **Where a platform has no list yet** (macOS until its piece lands) the request is accepted, the answer is
   `kBoundingRectangle` and the counts are zero.
 
 ## Linux
@@ -124,14 +125,35 @@ A window that has not asked paints the same pixels as it did at whole-pixel scal
 fractional scale, where the old clip rounded a design rectangle to the nearest device pixel, the rectangle is now
 rounded out, so an edge pixel the window put on the screen is now one it painted.
 
-### The window's own check
+## Windows
+
+The Windows surface keeps a `DirtyRegion` of window pixels beside the update region Windows keeps. A request is
+`region_.Add(pixels)` and `InvalidateRect`, as before. In `WM_PAINT` the list is taken, with `rcPaint`, the bounding box
+of the update region, added to it first wherever the list's bounds do not hold it: damage from the system, or a part
+someone else invalidated, is painted with the list and never lost. Each rectangle is turned into the design pixels that
+cover it and painted with `PaintRectangles`, and the raster is handed to `SetDIBitsToDevice` as before, whose clip, the
+paint's own, holds it to the update region. Wherever the surface invalidated the whole window (a new scale or size, a
+move to or from GPU drawing, a lost GPU, a show after hiding, `SetDrawsWhileHidden` turned on, a change of `SetRedraw`)
+the list is set whole. A hidden window is unchanged: a request is kept in the list and nothing is invalidated, and the
+window is drawn whole as it shows. On the GPU the list is painted into the kept surface and the whole surface is
+presented, as before. While the window keeps a list its host answers true to `DoesClipInvalidations()`.
+
+**A window that has not asked consults no list**: it paints `rcPaint` and invalidates what it always did. As on Linux,
+the rectangle is now painted by the shared `PaintRectangles`, which rounds it out: the same pixels at whole-pixel
+scales, and at a fractional scale an edge pixel of `rcPaint` that the old clip, rounding to the nearest device pixel,
+left holding the last frame is now painted. The counts are kept either way: a frame is a `WM_PAINT` that painted
+anything, and its pixels those of the rectangles painted, cut to the window.
+
+## The window's own check
 
 Where `check_every` is not 0, on the CPU raster only, every that many painted frames the surface paints the whole tree
 into a second raster, compares it with the one it made at the last check, and holds every changed pixel to the
 rectangles asked for in between. A frame painted whole for the window's own reasons starts again: the first check after
 it only keeps a raster. A pixel nobody asked for is counted (`unasked_frames`, `last_unasked`, in design pixels) and said
 on standard error with its rectangle, once a second at most. It costs a whole paint each time and is off unless asked: for
-running a real program by hand or under Xvfb while it is driven.
+running a real program by hand or under Xvfb while it is driven. It is `window::RedrawCheck` (`window/RedrawCheck.h`),
+one for every surface: the surface hands it each request and a call after each frame it paints on the CPU raster, and
+starts it again wherever it sets its list whole.
 
 ## What is held where
 
@@ -142,12 +164,15 @@ running a real program by hand or under Xvfb while it is driven.
 | A request is cut to what shows, only where the host says so; a zoom answers as its host | `tests/test_dirty_region.cpp` |
 | The list paints its rectangles and nothing else, at four scales | `skia/tests/test_retained_picture.cpp` |
 | The check finds a view that asks for too little | `skia/tests/test_retained_picture.cpp` |
-
+| The window's own check counts a change nobody asked for, in design pixels at whole and fractional scales; keeps requests between its checks; a whole paint starts it again | `skia/tests/test_redraw_check.cpp` |
 | A window not asked paints one bounding rectangle, and what a whole paint draws | `skia/tests/test_redraw_window.cpp` |
 | A window asked paints the two views; `SetRedraw({})` and the environment's `bounding` put it back | `skia/tests/test_redraw_window.cpp` |
 | An `Expose` paints that strip; a show paints the whole window once | `skia/tests/test_redraw_window.cpp` |
 | The window's own check counts a view that asks for too little, and keeps requests between its checks | `skia/tests/test_redraw_window.cpp` |
+| Windows: a window not asked paints one bounding rectangle; one asked paints the two views, and `SetRedraw({})` and `bounding` put it back; a part invalidated from outside the list is painted, that strip and no more; a window minimized, changed and restored is painted whole; the window's own check counts and keeps requests | `skia/tests/test_redraw_window_win.cpp` |
 | What the environment says of a request | `tests/test_dirty_region.cpp` |
 
 The `DirtyRegion`, cut and environment rows are in the view suite, which builds with no window on every platform;
-`RetainedPicture`'s are Skia's; the window's are Linux's, under Xvfb. Windows and macOS are built by CI and not run here.
+`RetainedPicture`'s and `RedrawCheck`'s are Skia's, with no window; the window's are Linux's, under Xvfb, and Windows',
+on a window of the suite's own (where nothing is painted at all, a window station that shows nothing, they skip). macOS
+is built by CI and not run here.
