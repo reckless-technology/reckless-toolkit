@@ -15,7 +15,7 @@ load the `reckless-working-practice` skill before committing, formatting, testin
 The C++20 library every Reckless product shares, all of it in the namespace `reckless`: the files and text layer, the
 drawing layer and the series' look, views, the child window on Skia, an app's platform layer, the audio **device**
 layer, input, the update check and the license. Every directory is an include directory and a header is included by
-its bare name, so the include namespace is flat. **Public, GPLv3 or later**, default branch `main`; nothing private
+its bare name, so the include namespace is flat. **Public, GPLv3 only**, default branch `main`; nothing private
 belongs in this repository (no private repository's internals, machine names, local paths or personal details).
 The layout, the license files and the history: [docs/overview.md](docs/overview.md).
 

@@ -5,7 +5,7 @@ the drawing layer and the series' look on it, the views a panel is made of and t
 window a panel is shown in on Skia, an app's platform layer, the audio device layer, the controllers a program reads
 beside the keyboard, the network, the update check and the licence - with the artwork they draw, the suites that hold them and the CMake helpers a product builds its binaries
 with. C++20, every directory an include directory of its own and every header included by
-its bare name (`#include "View.h"`). Free software under the GNU General Public License, version 3 or later,
+its bare name (`#include "View.h"`). Free software under the GNU General Public License, version 3 only,
 copyright Jonny Reckless, published as Reckless Technology: the copyright and what the licence does not cover in
 [COPYRIGHT](COPYRIGHT), the licence itself in [LICENSE](LICENSE), and what of this is another's and under what terms
 in [NOTICE](NOTICE).
