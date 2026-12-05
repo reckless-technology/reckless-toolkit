@@ -1,8 +1,9 @@
 // A window's own check of the views' promise (window/RedrawCheck.h, docs/window/redraw.md), held with no window: off
 // until asked; the first check only keeps a raster; a change nobody asked for is counted, with its bounding box in the
 // root's pixels at whole and fractional scales; a change asked for in full is not; the requests are kept between the
-// frames it checks at; and a paint the window made whole for its own reasons starts it again. Every window surface
-// keeps one, so this suite holds it on every platform.
+// frames it checks at, to a bound past which it starts again; and a paint the window made whole for its own reasons
+// starts it again. Every window surface keeps one, so this suite holds it on every platform.
+#include <cstddef>
 #include <cstdint>
 
 #include "Geometry.h"
@@ -177,6 +178,45 @@ TEST(RedrawCheck, AWholePaintForTheWindowsOwnReasonsStartsItAgain)
     EXPECT_TRUE(scene.AfterPaint(check));
     EXPECT_EQ(scene.counts.unasked_frames, 1u) << "and the check goes on from the new raster";
     EXPECT_EQ(scene.counts.last_unasked, scene.b.bounds());
+}
+
+TEST(RedrawCheck, HoldsNoMoreRequestsThanItsBoundAndThenStartsAgain)
+{
+    Scene       scene;
+    RedrawCheck check;
+    check.SetEvery(1);
+    ASSERT_TRUE(scene.AfterPaint(check)) << "the raster the next check compares with";
+    scene.a.SetColorValue(0xffc08040u); // a change nobody asks for, while the window does not paint
+    for (std::size_t request = 0; request < RedrawCheck::kMostAsked; ++request)
+    {
+        scene.Asked(check, scene.b.bounds());
+    }
+    EXPECT_EQ(check.AskedCount(), RedrawCheck::kMostAsked) << "held up to the bound";
+    for (std::size_t request = 0; request < 3 * RedrawCheck::kMostAsked; ++request)
+    {
+        scene.Asked(check, scene.b.bounds());
+        ASSERT_LE(check.AskedCount(), RedrawCheck::kMostAsked) << "at request " << request;
+    }
+    EXPECT_LE(check.AskedCount(), RedrawCheck::kMostAsked);
+    EXPECT_TRUE(scene.AfterPaint(check));
+    EXPECT_EQ(scene.counts.checked_frames, 2u);
+    EXPECT_EQ(scene.counts.unasked_frames, 0u) << "the check started again, so it only kept a raster";
+    EXPECT_EQ(check.AskedCount(), 0u);
+
+    scene.b.SetColorValue(0xff40c080u);
+    EXPECT_TRUE(scene.AfterPaint(check));
+    EXPECT_EQ(scene.counts.unasked_frames, 1u) << "and the check goes on from the new raster";
+}
+
+TEST(RedrawCheck, KeepsNoRequestsWhileOff)
+{
+    Scene       scene;
+    RedrawCheck check;
+    for (std::size_t request = 0; request < 3 * RedrawCheck::kMostAsked; ++request)
+    {
+        scene.Asked(check, scene.a.bounds());
+    }
+    EXPECT_EQ(check.AskedCount(), 0u);
 }
 
 TEST(RedrawCheck, AskingAgainStartsItAgain)
