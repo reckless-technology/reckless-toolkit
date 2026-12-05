@@ -6,6 +6,7 @@
 // struct input_event is held by tests/test_input_devices.cpp on Linux, where its header is.
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -107,7 +108,7 @@ TEST(HidUsages, AxesAreTheDesktopsAndTheSimulationControlsAndAHatIsAHat)
     EXPECT_EQ(hid::RoleOfValue(0x01, 0x39), hid::ValueRole::kHat);
     EXPECT_EQ(hid::RoleOfValue(0x01, 0x2F), hid::ValueRole::kNone);
     EXPECT_EQ(hid::RoleOfValue(0x01, 0x3A), hid::ValueRole::kNone);
-    for (const std::uint16_t usage : {0xBA, 0xBB, 0xC4, 0xC5, 0xC8})
+    for (const std::uint16_t usage : std::array<std::uint16_t, 5>{0xBA, 0xBB, 0xC4, 0xC5, 0xC8})
     {
         EXPECT_EQ(hid::RoleOfValue(0x02, usage), hid::ValueRole::kAxis) << usage;
     }

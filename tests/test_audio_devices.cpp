@@ -758,25 +758,25 @@ TEST_P(AudioDevices, CarriesTheSamplesALoopBringsBack)
                     {
                         level += static_cast<double>(in0[i]) * in0[i];
                     }
-                    double       best = 0.0;
-                    std::int64_t at   = 0;
+                    double       best_correlation = 0.0;
+                    std::int64_t at               = 0;
                     for (std::int64_t offset = 0; offset < 8192 && offset < static_cast<std::int64_t>(from); ++offset)
                     {
-                        if (const double c = correlation(from, offset); c > best)
+                        if (const double c = correlation(from, offset); c > best_correlation)
                         {
-                            best = c;
-                            at   = offset;
+                            best_correlation = c;
+                            at               = offset;
                         }
                     }
                     if (shown++ < 24)
                     {
-                        where.Row(std::string(by_output ? "output" : "input") + " block at " +
-                                      Str(static_cast<std::int64_t>(from)),
-                                  Fixed(here, 3) + ", " +
-                                      Fixed(10.0 * std::log10(level / static_cast<double>(block) + 1e-30), 1) +
-                                      " dB, " +
-                                      (best >= 0.5 ? "delay " + Str(at) + " (" + Fixed(best, 3) + ")"
-                                                   : std::string("nowhere")));
+                        where.Row(
+                            std::string(by_output ? "output" : "input") + " block at " +
+                                Str(static_cast<std::int64_t>(from)),
+                            Fixed(here, 3) + ", " +
+                                Fixed(10.0 * std::log10(level / static_cast<double>(block) + 1e-30), 1) + " dB, " +
+                                (best_correlation >= 0.5 ? "delay " + Str(at) + " (" + Fixed(best_correlation, 3) + ")"
+                                                         : std::string("nowhere")));
                     }
                 }
             }
