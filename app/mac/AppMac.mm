@@ -1003,7 +1003,7 @@ class MacPlatform final : public AppPlatform
     /** Close the posts' queue, invalidate every timer the app made and drop the application delegate. */
     ~MacPlatform() override
     {
-        for (const dispatch_source_t source : signal_sources_)
+        for (const auto &source : signal_sources_)
         {
             dispatch_source_cancel(source);
         }
