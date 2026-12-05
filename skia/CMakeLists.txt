@@ -304,9 +304,15 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     set_tests_properties(child_window PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
 
     # The child window kept on a list of rectangles (ChildWindow::SetRedraw, window/DirtyRegion.h), on Linux under
-    # xvfb-run: what a window not asked paints, what one asked paints, an Expose, a show and the window's own check.
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(reckless_redraw_window_test tests/test_redraw_window.cpp)
+    # xvfb-run and on Windows (tests/test_redraw_window_win.cpp): what a window not asked paints, what one asked paints,
+    # damage from the system (an Expose; a part invalidated from outside), a show and the window's own check.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+        if(WIN32)
+            set(redraw_window_source tests/test_redraw_window_win.cpp)
+        else()
+            set(redraw_window_source tests/test_redraw_window.cpp)
+        endif()
+        add_executable(reckless_redraw_window_test ${redraw_window_source})
         target_link_libraries(reckless_redraw_window_test PRIVATE reckless_window reckless_test_host_window
                                                                   reckless_warnings GTest::gtest_main)
         add_test(NAME redraw_window COMMAND reckless_redraw_window_test)

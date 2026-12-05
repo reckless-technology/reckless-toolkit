@@ -4,10 +4,12 @@
 // (ChildWindow::SetFramePacing), the display's own clock in a thread of the window's own, each frame posted here.
 // Where a product has asked for the GPU (ChildWindow::SetDrawing) and linked its back end, the tree is drawn into a
 // surface on the GPU instead and presented with a swap (GpuPresenterWin.h), and nothing of the GPU is touched until
-// then. A popup is the same surface in a no-activate tool window over the host's, watched by a thread mouse hook for
-// presses outside it. The window class is the module's own, registered with the first window and unregistered with
-// the last, so two plug-ins' copies of this code never share a window procedure. Screen points are the screen's
-// pixels, opaque to the views.
+// then. Where a product has asked for a list of rectangles (ChildWindow::SetRedraw), WM_PAINT paints the list and the
+// update region's bounding box where the list does not hold it, and the update region's bounding box alone until then
+// (docs/window/redraw.md). A popup is the same surface in a no-activate tool window over the host's, watched by a
+// thread mouse hook for presses outside it. The window class is the module's own, registered with the first window and
+// unregistered with the last, so two plug-ins' copies of this code never share a window procedure. Screen points are
+// the screen's pixels, opaque to the views.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -23,10 +25,13 @@
 #include <utility>
 #include <vector>
 
-#include "include/core/SkCanvas.h"
 #include "include/core/SkSurface.h"
 
+#include "DirtyRegion.h"
 #include "LocalFileOpening.h"
+#include "Redraw.h"
+#include "RedrawCheck.h"
+#include "RegionPaint.h"
 #include "SkiaCanvas.h"
 #include "Window.h"
 
@@ -1096,7 +1101,8 @@ class WinSurface : public view::Host
 
     // ---- view::Host -----------------------------------------------------------------------------------------------
 
-    /** The pixels `area` covers marked for painting; nothing once the surface has let go.
+    /** The pixels `area` covers marked for painting, and put on the window's list where it keeps one; nothing once the
+        surface has let go.
         @param area  the area to repaint, in design pixels */
     void Invalidate(gfx::RectI area) override
     {
@@ -1104,14 +1110,26 @@ class WinSurface : public view::Host
         {
             return; // let go: no window, and a null one would invalidate every window on the desktop
         }
+        const gfx::RectI pixels = ToPixels(area);
+        if (redraw_ == Redraw::kRectangles)
+        {
+            region_.Add(pixels);
+        }
+        check_.Asked(pixels);
         gate_.RequestDraw();
         if (!gate_.MayDraw())
         {
             return; // remembered, and the whole window drawn as it shows (RefreshVisibility)
         }
-        const gfx::RectI pixels = ToPixels(area);
-        const RECT       r{pixels.x(), pixels.y(), pixels.right(), pixels.bottom()};
+        const RECT r{pixels.x(), pixels.y(), pixels.right(), pixels.bottom()};
         InvalidateRect(hwnd_, &r, FALSE);
+    }
+
+    /** Whether a view's request is cut to what shows of it: while the window keeps a list of rectangles.
+        @return  true while the window keeps a list */
+    bool DoesClipInvalidations() const override
+    {
+        return redraw_ == Redraw::kRectangles;
     }
 
     float TextWidth(const gfx::Font &font, std::string_view text) const override
@@ -1685,6 +1703,7 @@ class WinSurface : public view::Host
     {
         pixel_width_  = std::max(1, static_cast<int>(std::lround(root_.width() * scale_)));
         pixel_height_ = std::max(1, static_cast<int>(std::lround(root_.height() * scale_)));
+        region_.SetBounds({pixel_width_, pixel_height_});
         if (gpu_)
         {
             surface_.reset();
@@ -1750,7 +1769,7 @@ class WinSurface : public view::Host
             drawing_.drawing = Drawing::kCpuRaster;
             drawing_.why     = why;
             ResizeRaster();
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            InvalidateWhole();
         }
     }
 
@@ -1772,7 +1791,7 @@ class WinSurface : public view::Host
             drawing_.why = DrawingFallback::kContextNotMadeAgain;
         }
         ResizeRaster();
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        InvalidateWhole();
     }
 
     view::View                &root_;            ///< the tree drawn.
@@ -1809,6 +1828,13 @@ class WinSurface : public view::Host
     /** The keys the raw key callback has been told are down, which answer whether a down is auto-repeat's, whether an
         up is owed, and what is to be let go as the window loses the keyboard. */
     RawKeysHeld raw_keys_held_;
+    /** How the window keeps what is to be painted again (ChildWindow::SetRedraw): one bounding rectangle, the update
+        region's, **until an app asks for a list**, so a popup's and an unasked child window's paint `rcPaint` for the
+        window's whole life and consult no list, exactly as they always did. */
+    Redraw       redraw_{Redraw::kBoundingRectangle};
+    DirtyRegion  region_{DirtyRegion::kMostRectangles}; ///< the list, in window pixels, while redraw_ asks for one.
+    RedrawCheck  check_;  ///< the window's own check of the views' requests, off until asked.
+    RedrawCounts counts_; ///< what the window has painted, kept in both modes.
 
   private:
   public:
@@ -1854,11 +1880,28 @@ class WinSurface : public view::Host
         {
             return;
         }
-        if (gate_.IsVisible() && hwnd_ != nullptr)
+        if (gate_.IsVisible())
+        {
+            InvalidateWhole();
+        }
+        VisibilityChanged();
+    }
+
+    /** The whole window to be painted again, for the window's own reasons (a resize, a new scale, a show, a change of
+        drawing or of how it keeps what is to be painted): the list set whole where the window keeps one, and the
+        window's own check started again, since such a paint changes pixels no view asked about. Nothing is invalidated
+        once the surface has let go. */
+    void InvalidateWhole()
+    {
+        if (redraw_ == Redraw::kRectangles)
+        {
+            region_.AddWhole();
+        }
+        check_.Restart();
+        if (hwnd_ != nullptr)
         {
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
-        VisibilityChanged();
     }
 
     /** What a window does with its frame source as it shows or hides; none for a surface with no frame source. */
@@ -1886,10 +1929,12 @@ class WinSurface : public view::Host
         return {static_cast<float>(GET_X_LPARAM(lparam)) / scale_, static_cast<float>(GET_Y_LPARAM(lparam)) / scale_};
     }
 
-    /** The tree drawn over `area` (the window's pixels), and the raster put on screen, which the paint's own clip
-        holds to the part that changed.
+    /** The tree drawn where it is to be painted again, and the raster put on screen, which the paint's own clip holds
+        to the window's update region. A window not asked for a list draws `area` alone, as it always did. One asked
+        draws its list, with `area` added to it first where the list's bounds do not hold it: damage from the system,
+        or a part invalidated past the list. On the CPU raster the window's own check runs after a frame it painted.
         @param dc    the device context WM_PAINT gave
-        @param area  the part to draw again, in window pixels */
+        @param area  the bounding box of the update region, in window pixels */
     void Paint(HDC dc, const RECT &area)
     {
         if (!surface_)
@@ -1901,24 +1946,43 @@ class WinSurface : public view::Host
             GpuLost();
             return;
         }
-        const gfx::RectI dirty = gfx::RectI::LeftTopRightBottom(area.left, area.top, area.right, area.bottom)
-                                     .Intersection({pixel_width_, pixel_height_});
-        if (!dirty.IsEmpty())
+        const gfx::RectI window_area{pixel_width_, pixel_height_};
+        const gfx::RectI update =
+            gfx::RectI::LeftTopRightBottom(area.left, area.top, area.right, area.bottom).Intersection(window_area);
+        std::vector<gfx::RectI> dirty;
+        if (redraw_ == Redraw::kRectangles)
         {
-            // Only the dirty part is drawn again: the rest of the raster still holds the last frame.
-            const gfx::RectI design =
-                gfx::RectF{dirty.x() / scale_, dirty.y() / scale_, dirty.width() / scale_, dirty.height() / scale_}
-                    .SmallestIntegerContainer();
-            SkCanvas *sk = surface_->getCanvas();
-            sk->save();
-            sk->resetMatrix();
-            sk->scale(scale_, scale_);
+            if (!update.IsEmpty() && !region_.Bounds().Contains(update))
             {
-                gfx::SkiaCanvas canvas(*sk, 1.0f);
-                canvas.ClipToRect(design);
-                view::PaintTree(root_, canvas);
+                region_.Add(update);
             }
-            sk->restore();
+            dirty = region_.Take(); // cut to the window
+        }
+        else if (!update.IsEmpty())
+        {
+            dirty.push_back(update);
+        }
+        // Only the dirty part is drawn again: the rest of the raster still holds the last frame. The design pixels that
+        // cover each rectangle are drawn whole.
+        std::vector<gfx::RectI> design;
+        design.reserve(dirty.size());
+        for (const gfx::RectI &rectangle : dirty)
+        {
+            design.push_back(gfx::RectF{rectangle.x() / scale_, rectangle.y() / scale_, rectangle.width() / scale_,
+                                        rectangle.height() / scale_}
+                                 .SmallestIntegerContainer());
+        }
+        if (!design.empty())
+        {
+            PaintRectangles(*surface_, root_, scale_, design, false);
+            ++counts_.frames;
+            counts_.rectangles += design.size();
+            for (const gfx::RectI &rectangle : design)
+            {
+                const gfx::RectI painted = ToPixels(rectangle).Intersection(window_area);
+                counts_.pixels +=
+                    static_cast<std::uint64_t>(painted.width()) * static_cast<std::uint64_t>(painted.height());
+            }
         }
         if (gpu_)
         {
@@ -1938,6 +2002,10 @@ class WinSurface : public view::Host
         info.bmiHeader.biCompression = BI_RGB;
         SetDIBitsToDevice(dc, 0, 0, static_cast<DWORD>(pixel_width_), static_cast<DWORD>(pixel_height_), 0, 0, 0,
                           static_cast<UINT>(pixel_height_), pixels_.data(), &info, DIB_RGB_COLORS);
+        if (!design.empty())
+        {
+            check_.AfterPaint(root_, scale_, pixel_width_, pixel_height_, counts_);
+        }
     }
 
     /** A file dialog asked for and waiting for its message to open. */
@@ -2211,9 +2279,9 @@ class WinChildWindow final : public ChildWindow, public WinSurface
     {
         gate_.SetDrawsWhileHidden(does_draw);
         ArrangePacing(); // the frame source for what is allowed now: the real timer or clock, or the slow watch
-        if (does_draw && hwnd_ != nullptr)
+        if (does_draw)
         {
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            InvalidateWhole();
         }
     }
 
@@ -2222,7 +2290,7 @@ class WinChildWindow final : public ChildWindow, public WinSurface
         scale_ = scale;
         ResizeRaster();
         SetWindowPos(hwnd_, nullptr, 0, 0, pixel_width_, pixel_height_, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        InvalidateWhole();
     }
 
     void SetFullScreen(bool is_full_screen) override
@@ -2310,8 +2378,35 @@ class WinChildWindow final : public ChildWindow, public WinSurface
         drawing_.renderer.clear();
         MakeGpu();
         ResizeRaster();
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        InvalidateWhole();
         return DrawingNow();
+    }
+
+    /** How the window keeps what is to be painted again: the environment's word applied to the request, the list or
+        the one rectangle kept from here on, and the whole window painted once on a change. The child window's alone: a
+        popup is never asked and keeps one rectangle.
+        @param request  what the app asks for
+        @return         what the window now does */
+    Redraw SetRedraw(const RedrawRequest &request) override
+    {
+        const RedrawRequest chosen = ChosenRedraw(request, core::EnvironmentVariable(kRedrawEnvironmentVariable),
+                                                  core::EnvironmentVariable(kRedrawCheckEnvironmentVariable));
+        if (chosen.redraw == redraw_ && chosen.check_every == check_.Every())
+        {
+            return redraw_;
+        }
+        redraw_ = chosen.redraw;
+        check_.SetEvery(chosen.check_every);
+        (void)region_.Take(); // what the list held is in the whole paint below
+        InvalidateWhole();
+        return redraw_;
+    }
+
+    /** What the window has painted since it was made, in both modes.
+        @return  the counts */
+    RedrawCounts RedrawCountsNow() const override
+    {
+        return counts_;
     }
 
     /** What the window is drawing with now: what SetDrawing answered, or the CPU raster and why where the GPU has since
