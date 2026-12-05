@@ -197,8 +197,8 @@ class ChildWindow
         change. RECKLESS_REDRAW=bounding in the environment keeps the one rectangle whatever is asked, and
         RECKLESS_REDRAW_CHECK set to a number of frames gives `check_every` to a request for rectangles that gave none.
 
-        **Where a window has no list yet** - on macOS until its surface takes it - the request is
-        accepted, the window goes on painting one bounding rectangle, and the answer says so.
+        **Where a window has no list yet** - on a platform whose surface has not taken it - the request is accepted, the
+        window goes on painting one bounding rectangle, and the answer says so.
         @param request  what the owner asks for; `RedrawRequest{}` for the default
         @return         what the window now does */
     virtual Redraw SetRedraw(const RedrawRequest &request)
@@ -208,7 +208,7 @@ class ChildWindow
     }
 
     /** What the window has painted since it was made, kept in both modes so an owner measures before and after with
-        the same numbers. All zero where the window does not count yet (macOS).
+        the same numbers. All zero from a window that keeps no counts.
         @return  the counts */
     virtual RedrawCounts RedrawCountsNow() const
     {
