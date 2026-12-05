@@ -144,7 +144,7 @@ struct ToggleStyle
 
 /** One toggle's row: its box and its text in `row`, ticked when `on`, lit when `lit`.
     @param c        the canvas to paint on
-    @param style    the colours, font and metrics
+    @param style    the colors, font and metrics
     @param row      the row's bounds, in the canvas's coordinates
     @param text     the row's text
     @param on       true to draw the tick
@@ -480,7 +480,7 @@ class AsioNoticeView final : public view::View
         the view; the line in `ink`.
         @param logo    the logo's image, or an invalid one for the line alone
         @param images  what shrinking the image needs of the toolkit; outlives the view
-        @param ink     the line's colour */
+        @param ink     the line's color */
     AsioNoticeView(gfx::Image logo, const look::ImageBackend *images, gfx::Color ink)
         : logo_(std::move(logo)), images_(images), ink_(ink)
     {
@@ -533,7 +533,7 @@ class AsioNoticeView final : public view::View
   private:
     gfx::Image                logo_;   ///< Steinberg's artwork, or an invalid image
     const look::ImageBackend *images_; ///< what shrinking the logo needs of the toolkit
-    gfx::Color                ink_;    ///< the line's colour
+    gfx::Color                ink_;    ///< the line's color
     gfx::Image                shrunk_; ///< the logo at the physical size it was last drawn at
 };
 } // namespace reckless::app

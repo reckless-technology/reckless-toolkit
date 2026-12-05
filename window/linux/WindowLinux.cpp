@@ -480,9 +480,9 @@ class LinuxConnection
 
     /** zenity's or kdialog's answer to `request`, every path of it, given to `picked` on a later tick: the files of a
         multiple open, the folder of a folder dialog, the one path of the rest. None for a cancel; a dialog already
-        open is cancelled at once.
+        open is canceled at once.
         @param request  the dialog's title, folder, file patterns, and whether it saves, takes several or a folder
-        @param picked   run on a later tick with the paths chosen; empty when cancelled */
+        @param picked   run on a later tick with the paths chosen; empty when canceled */
     void ChooseFiles(const view::FileRequest &request, std::function<void(const std::vector<std::string> &)> picked);
 
     /** `text` on the CLIPBOARD selection, for a copy: held by the loop where it keeps the clipboard for the windows on
@@ -722,7 +722,7 @@ class LinuxSurface : public view::Host
 
     /** The connection's file dialog; nothing once the surface is let go.
         @param request  the dialog's title, folder, file patterns and whether it saves
-        @param picked   run on a later tick with the path chosen; empty when cancelled */
+        @param picked   run on a later tick with the path chosen; empty when canceled */
     void ChooseFile(const view::FileRequest &request, std::function<void(const std::string &)> picked) override
     {
         if (!released_)
@@ -733,7 +733,7 @@ class LinuxSurface : public view::Host
 
     /** The connection's file dialog for several files or a folder; nothing once the surface is let go.
         @param request  the dialog's title, folder, file patterns, and whether it saves, takes several or a folder
-        @param picked   run on a later tick with the paths chosen; empty when cancelled */
+        @param picked   run on a later tick with the paths chosen; empty when canceled */
     void ChooseFiles(const view::FileRequest                              &request,
                      std::function<void(const std::vector<std::string> &)> picked) override
     {
@@ -2039,7 +2039,7 @@ void LinuxConnection::PollDialog()
     }
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
     {
-        path.clear(); // cancelled, or no dialog after all
+        path.clear(); // canceled, or no dialog after all
     }
     std::vector<std::string> paths;
     if (!dialog_is_list_)
@@ -2218,7 +2218,7 @@ class LinuxChildWindow final : public ChildWindow
         return surface_->DrawingNow();
     }
 
-    /** Viewable: mapped, with every window above it mapped - a window manager unmaps a minimised top-level window,
+    /** Viewable: mapped, with every window above it mapped - a window manager unmaps a minimized top-level window,
         which leaves it unviewable. A round trip to the server a frame.
         @return  true when the window is viewable */
     bool Showing() const override

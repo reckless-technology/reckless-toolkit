@@ -71,7 +71,7 @@ struct Chrome
 {
     std::string   title;   ///< "RECKLESS OCTAVE": the plugin's name, and nothing under it
     look::Palette palette; ///< the panel behind everything when there is no plate, the ink, the plates and the menus
-    gfx::Color    rule;    ///< the header's rule on the plate's seam (the plugin's track colour)
+    gfx::Color    rule;    ///< the header's rule on the plate's seam (the plugin's track color)
     /** What the header's right end holds before PRESETS, from the window's edge: look::kLampStrip for a lamp,
         look::kHeaderInset for nothing (the plate then keeps clear of the corner screw), or what else the plugin puts
         there. */
@@ -522,9 +522,9 @@ class SettingsPlateView final : public view::View
     static view::Button::Painter GearPainter(const look::Palette &palette)
     {
         return [palette](gfx::Canvas &c, gfx::RectI bounds, std::string_view, view::Button::Look state) {
-            const float side   = static_cast<float>(std::min(bounds.width(), bounds.height()));
-            const auto  colour = state.held ? palette.accent.Darker(0.25f) : state.over ? palette.accent : palette.ink;
-            look::DrawGear(c, gfx::RectF(side, side).WithCentre(bounds.ToFloat().Centre()), colour);
+            const float side  = static_cast<float>(std::min(bounds.width(), bounds.height()));
+            const auto  color = state.held ? palette.accent.Darker(0.25f) : state.over ? palette.accent : palette.ink;
+            look::DrawGear(c, gfx::RectF(side, side).WithCentre(bounds.ToFloat().Centre()), color);
         };
     }
 
@@ -554,7 +554,7 @@ class SettingsPlateView final : public view::View
 /**
     What every panel in the series is dressed in and holds before it is anything of its own, on the suite's views and
     drawn by the series' look: the face plate drawn over the panel at 2x (a 2:1 reduction at 1x, the better filter when
-    the window zooms it), or the panel colour without one; the header in one call with the company mark, the title and
+    the window zooms it), or the panel color without one; the header in one call with the company mark, the title and
     the version stamp and the rule on the seam; the PRESETS plate at the header's right end; the knobs and plates added
     by parameter id with their captions and tooltips, and a knob the rows leave for the panel to place itself; and the
     cream frames round the knobs and round whatever else the panel frames.
@@ -576,7 +576,7 @@ class SeriesFace
     /** The word the header shows beside the version while the plugin plays in demo mode. */
     static constexpr std::string_view kDemoBadge = "DEMO";
     /** The word the header shows beside the version while a newer release is out, in the ink as DEMO is - the one
-        colour that reads on every plate, the light ones too - DEMO before it. */
+        color that reads on every plate, the light ones too - DEMO before it. */
     static constexpr std::string_view kUpdateBadge = "UPDATE";
 
     /** The face of `panel`, which holds it, dressed in `chrome`, its controls on `context`'s parameters: the PRESETS
@@ -891,12 +891,12 @@ class SeriesFace
         plate.SetBounds(place.plate);
     }
 
-    /** Where a plate and its caption go in `strip` under the knobs' `area`: centred on knob column `column` (in column
+    /** Where a plate and its caption go in `strip` under the knobs' `area`: centered on knob column `column` (in column
         units, 2.5 between the third and fourth) of `cell_width`, `trim` narrower than the column (KnobLayout's
         PlacePlateInStrip).
         @param area        the knob area the columns start at, in design pixels
         @param strip       the switch strip, in design pixels
-        @param column      the knob column the plate is centred on, counted from 0
+        @param column      the knob column the plate is centered on, counted from 0
         @param cell_width  one column's width, in design pixels
         @param trim        how much narrower than the column the plate is, in design pixels
         @return            where the caption and the plate fall */
@@ -910,7 +910,7 @@ class SeriesFace
         @param plate       the plate to place
         @param area        the knob area the columns start at, in design pixels
         @param strip       the switch strip, in design pixels
-        @param column      the knob column the plate is centred on, counted from 0
+        @param column      the knob column the plate is centered on, counted from 0
         @param cell_width  one column's width, in design pixels
         @param trim        how much narrower than the column the plate is, in design pixels */
     static void LayOutPlateInStrip(view::Switch &plate, gfx::RectI area, gfx::RectI strip, double column,
@@ -922,11 +922,11 @@ class SeriesFace
     }
 
     /** The series' pedal layout: the switch strip off the bottom of `area`, the knobs in `columns` equal columns over
-        the rest, framed, and each plate centred on its column in the strip (2.5 between the third and fourth),
+        the rest, framed, and each plate centered on its column in the strip (2.5 between the third and fourth),
         kStripPlateTrim narrower than its column.
         @param area     the pedal's area, in the panel's design pixels; the strip is taken off its bottom
         @param columns  how many equal columns the knobs fall in
-        @param plates   each plate with the knob column it is centred on, counted from 0 */
+        @param plates   each plate with the knob column it is centered on, counted from 0 */
     void LayOutKnobRowOverStrip(gfx::RectI area, int columns,
                                 std::initializer_list<std::pair<view::Switch *, double>> plates)
     {
@@ -950,9 +950,9 @@ class SeriesFace
 
     /** The face plate drawn behind the panel from now on: `asset`, exactly 2x the design size the panel shows it at -
         a panel that changes its own size swaps its plate with it, before it takes the size (view::Panel's
-        SetDesignSize), so the repaint the size brings shows the plate for it - or empty for the panel colour. Each
+        SetDesignSize), so the repaint the size brings shows the plate for it - or empty for the panel color. Each
         plate is decoded the first time it is asked for, and kept.
-        @param asset  the plate's asset name; empty for the panel colour */
+        @param asset  the plate's asset name; empty for the panel color */
     void SetPlate(std::string asset)
     {
         if (asset == chrome_.plate)
@@ -976,7 +976,7 @@ class SeriesFace
         panel_.Repaint();
     }
 
-    /** What the panel paints first: the plate (or the panel colour), the header stopping short of the right reserve
+    /** What the panel paints first: the plate (or the panel color), the header stopping short of the right reserve
         and the PRESETS plate, the version stamp, and the frames.
         @param c  the canvas, in the panel's design pixels */
     void Paint(gfx::Canvas &c) const
@@ -1121,7 +1121,7 @@ class SeriesFace
     std::string             version_;        ///< "v0.14.0": the stamp beside the title
     look::KnobStrip         knob_strip_;     ///< the panel's knob, the chicken head unless its chrome named one
     look::CompanyMark       mark_;           ///< the company mark in the header
-    gfx::Image              plate_;          ///< the face plate in force; invalid for the panel colour
+    gfx::Image              plate_;          ///< the face plate in force; invalid for the panel color
     PresetPlateView         presets_;        ///< the PRESETS plate
     SettingsPlateView       settings_;       ///< the settings' gear, left of PRESETS
     std::vector<KnobEntry>  knobs_;          ///< the knobs, in the order added
@@ -1132,7 +1132,7 @@ class SeriesFace
 };
 
 /**
-    A panel of the series as whatever shows one reads it - a window's shell its colours, the Pedalboard's drawer its
+    A panel of the series as whatever shows one reads it - a window's shell its colors, the Pedalboard's drawer its
     PRESETS plate, the suites its knobs: a view::Panel at its design size that holds a SeriesFace and names it
     (face()), the one thing it adds; the reads beside it are the face's. Every plugin's panel is one, asking its face to
     lay out, refresh and paint in its own Resized(), Frame() and Paint().

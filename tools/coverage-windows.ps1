@@ -121,7 +121,7 @@ if (-not $SkipCoverage) {
 
     # gcovr runs llvm-cov by the name it is given, so Visual Studio's LLVM goes first on the PATH for it. The filters
     # and the floor are CI's coverage job's, word for word.
-    Write-Host "== Coverage floor (core, gfx, input, look, view, net, update, licence: $floor % of lines)"
+    Write-Host "== Coverage floor (core, gfx, input, look, view, net, update, license: $floor % of lines)"
     $env:PATH = "$llvm;$env:PATH"
     & $Gcovr -r . --gcov-executable 'llvm-cov gcov' --gcov-ignore-parse-errors=suspicious_hits.warn `
         --object-directory $tree --filter '(core|gfx|input|look|view|net|update|licence)/' --exclude 'gfx/skia/' `

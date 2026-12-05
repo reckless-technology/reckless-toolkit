@@ -23,7 +23,7 @@ namespace reckless::view
     turns as it did.
 
     Drawn: the dial fills the knob over its value box - the box `box_width` by `box_height`, held to the knob's width
-    and to all but kMinDialHeight of its height, centred at its bottom - the panel's painter handed that area and the
+    and to all but kMinDialHeight of its height, centered at its bottom - the panel's painter handed that area and the
     angle the parameter's position puts the pointer at, kStartAngle to kEndAngle radians clockwise from twelve; the
     box is a Label (Label.h) showing the parameter's text with the knob's suffix; the caption is a Label the panel
     places over the knob as a sibling of it. Dimmed, the knob and its caption fade to the dimmed alpha, the box's text
@@ -154,7 +154,7 @@ class Knob final : public View
     /**
         A knob a tempo division overrides shows the value the division produces - `synced_value`, in the parameter's
         own units, held to the dial - dimmed, so it reads but does not turn, and takes its parameter's value back the
-        moment the division lets go: a greyed-out knob left at a stale setting tells the player nothing. The parameter
+        moment the division lets go: a grayed-out knob left at a stale setting tells the player nothing. The parameter
         never moves, so the setting is still there when the division returns to Free and the host's automation never
         sees the division's number. The panel calls it once a display frame with whether a division is in force.
         @param synced        true while a division is in force
@@ -216,7 +216,7 @@ class Knob final : public View
     }
 
     /** The value box's place in the knob.
-        @return  the box's bounds, in the knob's local coordinates, centred at the bottom */
+        @return  the box's bounds, in the knob's local coordinates, centered at the bottom */
     gfx::RectI BoxBounds() const
     {
         const auto [w, h] = BoxSize();

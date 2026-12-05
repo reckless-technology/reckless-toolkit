@@ -30,7 +30,7 @@ struct MenuItem
     std::string tooltip;
 };
 
-/** How a menu looks: its colours, its font and its rows' sizes, in design pixels. */
+/** How a menu looks: its colors, its font and its rows' sizes, in design pixels. */
 struct MenuStyle
 {
     gfx::Color   background{gfx::Color::FromRgb(40, 40, 40)};          ///< the menu's fill

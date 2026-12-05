@@ -153,7 +153,7 @@ std::string Describe(HRESULT hr)
     return words + " (" + code + ")";
 }
 
-/** A format's channel mask for `channels` where the mix format gives none: mono front centre, stereo front left and
+/** A format's channel mask for `channels` where the mix format gives none: mono front center, stereo front left and
     right, and none (the driver's own order) for more.
     @param channels  the channel count
     @return          the mask */
@@ -818,7 +818,7 @@ class WasapiSystem final : public AudioSystem
         stream runs at the endpoint's own rate and this Windows and this driver offer it (OpenLowLatency) - a few
         milliseconds where the driver offers small periods, as Microsoft's inbox HD Audio driver does - and else at the
         engine's period, the engine converting the rate (OpenShared): at another rate, on a Windows before 10, or where
-        the driver refuses the small period, on a fresh client, since a refused initialise may leave one unusable.
+        the driver refuses the small period, on a fresh client, since a refused initialize may leave one unusable.
         @param endpoint  the endpoint
         @param block     the block asked for, in frames; 0 for the driver's smallest
         @param side      the side, its client activated
@@ -856,7 +856,7 @@ class WasapiSystem final : public AudioSystem
         return true;
     }
 
-    /** A side initialised in shared mode at rate_ in float, the engine converting where the endpoint runs at another
+    /** A side initialized in shared mode at rate_ in float, the engine converting where the endpoint runs at another
         rate.
         @param endpoint  the endpoint
         @param side      the side, its client activated
@@ -878,9 +878,9 @@ class WasapiSystem final : public AudioSystem
     /** Raw mode asked of `client`, where this Windows and this driver offer it: the stream then runs with none of
         the engine's own effects in its path. Worth asking for at the driver's small periods, since the effects chain
        both adds latency of its own and holds the engine's period up, and nothing in a guitar amplifier wants Windows to
-        process its sound. It must be asked before the stream is initialised, which is the only time the property may
+        process its sound. It must be asked before the stream is initialized, which is the only time the property may
         be set, and a refusal is no reason not to open: the stream simply runs with the effects, as it did before.
-        @param client  the client, not yet initialised */
+        @param client  the client, not yet initialized */
     static void AskForRawMode(ComPtr<IAudioClient> &client) noexcept
     {
         ComPtr<IAudioClient2> client2;
@@ -899,7 +899,7 @@ class WasapiSystem final : public AudioSystem
     /** `side` opened at whatever period and format the engine is already running, on a client of its own. Where
         another program holds the engine, a stream that asks for a period or a format of its own is refused outright
         rather than mixed in, and this is the way to open anyway: a block the person did not choose is better than no
-        sound, and Format() reports what they were given rather than what they asked for. A failed initialise may
+        sound, and Format() reports what they were given rather than what they asked for. A failed initialize may
         leave a client unusable, so this activates a fresh one rather than asking the refused one again.
         @param endpoint  the render endpoint
         @param side      the side, its client replaced
@@ -953,13 +953,13 @@ class WasapiSystem final : public AudioSystem
         return true;
     }
 
-    /** A side initialised through IAudioClient3 at the driver's period that holds `block`, in the endpoint's mix
+    /** A side initialized through IAudioClient3 at the driver's period that holds `block`, in the endpoint's mix
         format.
         @param endpoint  the endpoint
         @param block     the block asked for, in frames
         @param side      the side, its client activated
         @param why       set to what went wrong
-        @return          true when it initialised */
+        @return          true when it initialized */
     static bool OpenLowLatency(const Endpoint &endpoint, int block, Side &side, std::string &why)
     {
         ComPtr<IAudioClient3> client3;
@@ -1017,13 +1017,13 @@ class WasapiSystem final : public AudioSystem
         return true;
     }
 
-    /** A side initialised in exclusive mode at rate_, in the best encoding the device takes, at the period that holds
+    /** A side initialized in exclusive mode at rate_, in the best encoding the device takes, at the period that holds
         `block` - the device's minimum or more - aligned as the device asks.
         @param endpoint  the endpoint
         @param block     the block asked for, in frames; 0 for the device's default period
         @param side      the side, its client activated
         @param why       set to what went wrong
-        @return          true when it initialised */
+        @return          true when it initialized */
     bool OpenExclusive(const Endpoint &endpoint, int block, Side &side, std::string &why)
     {
         std::optional<WAVEFORMATEXTENSIBLE> chosen;
@@ -1057,7 +1057,7 @@ class WasapiSystem final : public AudioSystem
         if (hr == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED)
         {
             // The device rounds the period to an alignment of its own: the buffer it would give says the period it
-            // takes, and a fresh client is initialised at that.
+            // takes, and a fresh client is initialized at that.
             UINT32 aligned = 0;
             side.client->GetBufferSize(&aligned);
             duration    = wasapi::HundredsOfNanoseconds(static_cast<int>(aligned), rate_);
@@ -1079,7 +1079,7 @@ class WasapiSystem final : public AudioSystem
     }
 
     /** A side's period event made and handed to its client.
-        @param side  the side, initialised event-driven
+        @param side  the side, initialized event-driven
         @return      the result */
     static HRESULT Events(Side &side)
     {
@@ -1091,7 +1091,7 @@ class WasapiSystem final : public AudioSystem
         return side.client->SetEventHandle(side.event);
     }
 
-    /** A side's buffer and latency read once it is initialised.
+    /** A side's buffer and latency read once it is initialized.
         @param side  the side */
     void Measure(Side &side) const
     {

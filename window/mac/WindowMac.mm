@@ -651,7 +651,7 @@ class MacSurface : public view::Host
         return mac::WritePasteboardText([NSPasteboard generalPasteboard], text);
     }
 
-    /** The system open or save dialog, not modal; cancelled if the surface goes while it is up.
+    /** The system open or save dialog, not modal; canceled if the surface goes while it is up.
         @param request  what to ask: open or save, the title, the folder, the file name and the extension patterns
         @param picked   called on the main thread with the chosen path, or an empty string for a cancel; never called
                         once the surface has gone */
@@ -662,7 +662,7 @@ class MacSurface : public view::Host
         });
     }
 
-    /** The system open dialog for several files or a folder, or the save dialog, not modal; cancelled if the surface
+    /** The system open dialog for several files or a folder, or the save dialog, not modal; canceled if the surface
         goes while it is up.
         @param request  what to ask: the title, the folder, the patterns, the file name, and whether it saves, takes
                         several files (an NSOpenPanel's allowsMultipleSelection) or chooses a folder
@@ -1017,7 +1017,7 @@ class MacSurface : public view::Host
     /** Held weakly by every call the surface defers and every dialog it opens: gone with the surface, so neither
         reaches it, or the views it held, afterwards. */
     std::shared_ptr<char>          lifetime_{std::make_shared<char>()};
-    NSMutableArray<NSSavePanel *> *open_panels_{[NSMutableArray array]}; ///< the file dialogs up, cancelled as it goes
+    NSMutableArray<NSSavePanel *> *open_panels_{[NSMutableArray array]}; ///< the file dialogs up, canceled as it goes
     std::vector<MacPopup *>        popups_;          ///< the popups opened over it, which go with it
     bool                           released_{false}; ///< True once Release has let the surface go.
     /** Told of every raw key edge (ChildWindow::SetRawKeyCallback); empty until an owner asks, until when nothing of

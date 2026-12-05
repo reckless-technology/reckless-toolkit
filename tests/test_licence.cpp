@@ -1,7 +1,7 @@
-// The licence check (licence/): the format held to the shared test vectors - made by tools/licence.py on
+// The license check (licence/): the format held to the shared test vectors - made by tools/licence.py on
 // OpenSSL's Ed25519, so the checker here, the licensing service and the script agree on bytes none of them alone made -
-// Ed25519 itself held to RFC 8032's first test vector, every altered byte of a licence refused, and the store that
-// keeps a machine's licence: written only when valid, owner-only, the machine's file read where the user's holds
+// Ed25519 itself held to RFC 8032's first test vector, every altered byte of a license refused, and the store that
+// keeps a machine's license: written only when valid, owner-only, the machine's file read where the user's holds
 // none, a change by another process found by Poll.
 #include <algorithm>
 #include <array>
@@ -144,7 +144,7 @@ const Vectors &TheVectors()
     return vectors;
 }
 
-std::string GoodLicence()
+std::string GoodLicense()
 {
     return TheVectors().document.Find("licences")->AsArray()->front().StringOr("text", "");
 }
@@ -156,7 +156,7 @@ class TempFolder
     TempFolder()
     {
         static std::atomic<int> count{0};
-        path_ = reckless::test::ScratchPath("reckless-licence-test-" + std::to_string(count.fetch_add(1)));
+        path_ = reckless::test::ScratchPath("reckless-license-test-" + std::to_string(count.fetch_add(1)));
         std::filesystem::remove_all(path_);
         std::filesystem::create_directories(path_);
     }
@@ -199,7 +199,7 @@ TEST(Ed25519, VerifiesRfc8032TestVectorOne)
     EXPECT_FALSE(VerifyEd25519(signature, key, std::span(&one, 1)));
 }
 
-TEST(LicenceVectors, EveryCaseHasTheVerdictTheVectorsGive)
+TEST(LicenseVectors, EveryCaseHasTheVerdictTheVectorsGive)
 {
     const Vectors &vectors = TheVectors();
     ASSERT_EQ(vectors.rules.keys.size(), 1u);
@@ -211,13 +211,13 @@ TEST(LicenceVectors, EveryCaseHasTheVerdictTheVectorsGive)
         EXPECT_EQ(checked.verdict, VerdictNamed(entry.StringOr("verdict", ""))) << name;
         ++cases;
     }
-    std::printf("%d licence cases checked against the vectors\n", cases);
+    std::printf("%d license cases checked against the vectors\n", cases);
     EXPECT_GE(cases, 20);
 }
 
-TEST(LicenceVectors, ThePayloadOfAValidLicenceIsRead)
+TEST(LicenseVectors, ThePayloadOfAValidLicenseIsRead)
 {
-    const Checked checked = Check(GoodLicence(), TheVectors().rules);
+    const Checked checked = Check(GoodLicense(), TheVectors().rules);
     ASSERT_EQ(checked.verdict, Verdict::kValid);
     ASSERT_TRUE(checked.licence.has_value());
     EXPECT_EQ(checked.licence->kid, "test-1");
@@ -229,7 +229,7 @@ TEST(LicenceVectors, ThePayloadOfAValidLicenceIsRead)
     EXPECT_TRUE(checked.licence->serial.starts_with("RT-"));
 }
 
-TEST(LicenceVectors, MonocypherSignsEveryVectorToTheSameBytes)
+TEST(LicenseVectors, MonocypherSignsEveryVectorToTheSameBytes)
 {
     // Ed25519 is deterministic: the same key and message give one signature, so a signer that agrees with the vectors
     // agrees byte for byte. This holds Monocypher's signing to OpenSSL's, as the licensing service is held.
@@ -262,7 +262,7 @@ TEST(LicenceVectors, MonocypherSignsEveryVectorToTheSameBytes)
 
 TEST(Licence, EveryAlteredCharacterIsRefused)
 {
-    const std::string good    = GoodLicence();
+    const std::string good    = GoodLicense();
     int               refused = 0;
     for (std::size_t i = 0; i < good.size(); ++i)
     {
@@ -275,7 +275,7 @@ TEST(Licence, EveryAlteredCharacterIsRefused)
     std::printf("%d of %zu single-character alterations refused\n", refused, good.size());
 }
 
-TEST(Licence, NoProductionKeyAcceptsATestLicence)
+TEST(Licence, NoProductionKeyAcceptsATestLicense)
 {
     Rules production;
     production.keys    = kProductionKeys;
@@ -284,13 +284,13 @@ TEST(Licence, NoProductionKeyAcceptsATestLicence)
     {
         EXPECT_NE(key.id.substr(0, 5), "test-") << "a test key among the production keys";
     }
-    const Verdict verdict = Check(GoodLicence(), production).verdict;
+    const Verdict verdict = Check(GoodLicense(), production).verdict;
     EXPECT_TRUE(verdict == Verdict::kUnknownKey || verdict == Verdict::kBadSignature);
 }
 
 TEST(Licence, TextPastTheLimitIsRefusedUnread)
 {
-    EXPECT_EQ(Check(std::string(kMaxTextLength + 1, ' ') + GoodLicence(), TheVectors().rules).verdict,
+    EXPECT_EQ(Check(std::string(kMaxTextLength + 1, ' ') + GoodLicense(), TheVectors().rules).verdict,
               Verdict::kMalformed);
 }
 
@@ -316,7 +316,7 @@ TEST(Base64Url, RoundTripsAndRefusesEveryOtherSpelling)
     EXPECT_TRUE(DecodeBase64Url("QQ").has_value());
 }
 
-TEST(LicenceStore, AValidLicenceIsWrittenOwnerOnlyAndHolds)
+TEST(LicenceStore, AValidLicenseIsWrittenOwnerOnlyAndHolds)
 {
     TempFolder folder;
     Store      store(folder.path() / "user" / "Licence.json", folder.path() / "machine" / "Licence.json",
@@ -325,7 +325,7 @@ TEST(LicenceStore, AValidLicenceIsWrittenOwnerOnlyAndHolds)
     EXPECT_EQ(store.status().source, Source::kNone);
     const std::uint64_t before = store.revision();
 
-    const std::string wrapped = GoodLicence().substr(0, 50) + "\r\n" + GoodLicence().substr(50) + "\n";
+    const std::string wrapped = GoodLicense().substr(0, 50) + "\r\n" + GoodLicense().substr(50) + "\n";
     EXPECT_EQ(store.Install(wrapped).verdict, Verdict::kValid);
     EXPECT_TRUE(store.licensed());
     EXPECT_EQ(store.status().source, Source::kUser);
@@ -333,7 +333,7 @@ TEST(LicenceStore, AValidLicenceIsWrittenOwnerOnlyAndHolds)
 
     const auto document = core::ReadJsonFile(store.user_file());
     ASSERT_TRUE(document.has_value());
-    EXPECT_EQ(document->StringOr("licence", ""), GoodLicence()) << "the file holds the line, its white space gone";
+    EXPECT_EQ(document->StringOr("licence", ""), GoodLicense()) << "the file holds the line, its white space gone";
 #if !defined(_WIN32)
     const auto perms = std::filesystem::status(store.user_file()).permissions();
     EXPECT_EQ(perms & (std::filesystem::perms::group_all | std::filesystem::perms::others_all),
@@ -344,42 +344,42 @@ TEST(LicenceStore, AValidLicenceIsWrittenOwnerOnlyAndHolds)
     EXPECT_TRUE(again.licensed()) << "a fresh store reads the file the first one wrote";
 }
 
-TEST(LicenceStore, AnInvalidLicenceNeverDisplacesAValidOne)
+TEST(LicenceStore, AnInvalidLicenseNeverDisplacesAValidOne)
 {
     TempFolder folder;
     Store      store(folder.path() / "Licence.json", folder.path() / "machine.json", TheVectors().rules);
-    ASSERT_EQ(store.Install(GoodLicence()).verdict, Verdict::kValid);
+    ASSERT_EQ(store.Install(GoodLicense()).verdict, Verdict::kValid);
     const std::string written = ReadFile(store.user_file());
 
-    std::string altered = GoodLicence();
+    std::string altered = GoodLicense();
     altered[30]         = altered[30] == 'A' ? 'B' : 'A';
     EXPECT_NE(store.Install(altered).verdict, Verdict::kValid);
-    EXPECT_NE(store.Install("not a licence").verdict, Verdict::kValid);
+    EXPECT_NE(store.Install("not a license").verdict, Verdict::kValid);
     EXPECT_EQ(ReadFile(store.user_file()), written);
     EXPECT_TRUE(store.licensed());
 }
 
-TEST(LicenceStore, RemoveTakesTheUsersLicenceOff)
+TEST(LicenceStore, RemoveTakesTheUsersLicenseOff)
 {
     TempFolder folder;
     Store      store(folder.path() / "Licence.json", folder.path() / "machine.json", TheVectors().rules);
-    ASSERT_EQ(store.Install(GoodLicence()).verdict, Verdict::kValid);
+    ASSERT_EQ(store.Install(GoodLicense()).verdict, Verdict::kValid);
     EXPECT_TRUE(store.Remove());
     EXPECT_FALSE(std::filesystem::exists(store.user_file()));
     EXPECT_FALSE(store.licensed());
     EXPECT_EQ(store.status().source, Source::kNone);
 }
 
-TEST(LicenceStore, TheMachinesLicenceHoldsWhereTheUsersFileHasNone)
+TEST(LicenceStore, TheMachinesLicenseHoldsWhereTheUsersFileHasNone)
 {
     TempFolder folder;
     const auto machine = folder.path() / "machine" / "Licence.json";
-    WriteText(machine, GoodLicence() + "\n"); // the bare text of a licence file, copied in by an administrator
+    WriteText(machine, GoodLicense() + "\n"); // the bare text of a license file, copied in by an administrator
     Store store(folder.path() / "user" / "Licence.json", machine, TheVectors().rules);
     EXPECT_TRUE(store.licensed());
     EXPECT_EQ(store.status().source, Source::kMachine);
 
-    // A user file holding a licence that does not check: the machine's still holds.
+    // A user file holding a license that does not check: the machine's still holds.
     WriteText(store.user_file(), "{\"licence\": \"RTL1.nonsense.nonsense\"}\n");
     store.Reload();
     EXPECT_TRUE(store.licensed());
@@ -389,7 +389,7 @@ TEST(LicenceStore, TheMachinesLicenceHoldsWhereTheUsersFileHasNone)
 TEST(LicenceStore, AnInvalidFileIsReportedWithItsReason)
 {
     TempFolder  folder;
-    std::string altered = GoodLicence();
+    std::string altered = GoodLicense();
     altered[30]         = altered[30] == 'A' ? 'B' : 'A';
     WriteText(folder.path() / "Licence.json", "{\"licence\": \"" + altered + "\"}\n");
     Store store(folder.path() / "Licence.json", folder.path() / "machine.json", TheVectors().rules);
@@ -405,8 +405,8 @@ TEST(LicenceStore, PollFindsAWriteByAnotherProcess)
     EXPECT_FALSE(store.Poll()) << "nothing moved";
     EXPECT_FALSE(store.licensed());
 
-    // Another process installs a licence: the stamp moves and the next poll reads it.
-    WriteText(store.user_file(), "{\"licence\": \"" + GoodLicence() + "\"}\n");
+    // Another process installs a license: the stamp moves and the next poll reads it.
+    WriteText(store.user_file(), "{\"licence\": \"" + GoodLicense() + "\"}\n");
     EXPECT_TRUE(store.Poll());
     EXPECT_TRUE(store.licensed());
     EXPECT_FALSE(store.Poll());

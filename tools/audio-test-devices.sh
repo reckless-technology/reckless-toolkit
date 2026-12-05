@@ -109,7 +109,7 @@ if [ -z "$card" ]; then
     # A kernel with sound but built without snd-aloop - which a GitHub-hosted job met on 2026-11-04, put on an image
     # running an AWS kernel (7.0.0-1014-aws) that has sound modules, no CONFIG_SND_ALOOP, and no
     # linux-modules-extra package to try - can have no loopback card whatever is installed. On a GitHub-hosted
-    # runner, where nothing is the organisation's to provision, that is the no-sound case above: the device suites
+    # runner, where nothing is the organization's to provision, that is the no-sound case above: the device suites
     # are left out and the job says why. On any other machine it is a machine that should have test devices and has
     # not, so it fails here, loudly, naming the kernel rather than trying a package that cannot help.
     if ! modinfo snd-aloop > /dev/null 2>&1 && [ -r "$kernel_config" ] && ! is_aloop_in_kernel_config; then
@@ -124,7 +124,7 @@ if [ -z "$card" ]; then
     # linux-modules-extra for that exact kernel, which the image does not install. A self-hosted machine has it
     # already and installs nothing here. Without this the step fails with "Module snd-aloop not found in
     # directory /lib/modules/<kernel>", which is what a public repository's hosted Linux job met the first time
-    # this ran outside the organisation's own machines.
+    # this ran outside the organization's own machines.
     if ! modinfo snd-aloop > /dev/null 2>&1; then
         extra="linux-modules-extra-$(uname -r)"
         echo "the kernel has no snd-aloop; installing $extra"

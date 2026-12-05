@@ -4,7 +4,7 @@
 // entries, a bar set anew replacing the window's, and a child window in it handing on to it the keys its views do not
 // take: a text view's Ctrl+C its own copy, Ctrl+N the bar's. The first bar a window opened with none is given - set
 // once it is open, or while it is full screen - growing the frame round the content rather than taking its row out of
-// it, and a maximised window's frame staying; Alt+Enter, taken by a shortcut or by none, never looked for in the bar
+// it, and a maximized window's frame staying; Alt+Enter, taken by a shortcut or by none, never looked for in the bar
 // (WM_MENUCHAR, which beeps), nor beeping in a window with no bar, while Alt with a title's first letter still opens
 // its menu. On Linux, on a display: a drawn bar from the platform, and a key press sent to the window choosing its
 // entry from Run's loop. The macOS half is test_app_menu_mac.mm.
@@ -239,15 +239,15 @@ TEST(AppMenuBar, AWindowsFirstBarGrowsTheFrameRoundTheContentWhicheverComesFirst
         EXPECT_EQ(size, (std::pair<int, int>{300, 200})) << "never told the content was the bar's row tall";
     }
 
-    // Maximised, the frame is the work area's and stays: the row comes out of the content, told as a resize.
+    // Maximized, the frame is the work area's and stays: the row comes out of the content, told as a resize.
     ShowWindow(hwnd, SW_MAXIMIZE);
     const std::vector<LONG>     frame     = FrameOf(hwnd);
-    const std::pair<LONG, LONG> maximised = ClientOf(hwnd);
+    const std::pair<LONG, LONG> maximized = ClientOf(hwnd);
     told.clear();
     platform->SetMenuBar(CountingBar(new_games, flips, copies), nullptr);
-    EXPECT_EQ(FrameOf(hwnd), frame) << "a maximised window's frame is not its own to grow";
-    EXPECT_EQ(ClientOf(hwnd).first, maximised.first);
-    EXPECT_LT(ClientOf(hwnd).second, maximised.second);
+    EXPECT_EQ(FrameOf(hwnd), frame) << "a maximized window's frame is not its own to grow";
+    EXPECT_EQ(ClientOf(hwnd).first, maximized.first);
+    EXPECT_LT(ClientOf(hwnd).second, maximized.second);
     ASSERT_FALSE(told.empty());
     EXPECT_EQ(told.back().second, std::lround(static_cast<float>(ClientOf(hwnd).second) / window->Scale()));
 }

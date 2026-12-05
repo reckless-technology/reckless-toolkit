@@ -2,7 +2,7 @@
 // re-export that adds what the reader does not draw refused; each thing outside the subset refused by name; and a
 // document drawn onto a canvas that records what it is asked to draw, the recording read for JUCE's parser's way with
 // it - the default fill, the inherited paint and clip, the opacities, the gradient's moved first stop and repeated
-// last, a number in every form, the arc's centre, the rotation and the stroke width under it - and the meters' face and
+// last, a number in every form, the arc's center, the rotation and the stroke width under it - and the meters' face and
 // glass as JUCE's parser draws them.
 #include <cmath>
 #include <cstddef>
@@ -482,7 +482,7 @@ TEST(SvgArt, AGradientsFirstStopMovesToTheStartAndItsLastRepeatsAtTheEnd)
     EXPECT_EQ(rad.end_color, Rgb(0, 0, 0, 128));
     EXPECT_TRUE(rad.stops.empty());
 
-    // A gradient across bounds with no extent has no direction: the last colour.
+    // A gradient across bounds with no extent has no direction: the last color.
     EXPECT_FALSE(shapes[2].gradient.has_value());
     EXPECT_EQ(shapes[2].color, Rgb(0, 0, 255, 128));
 }
@@ -534,7 +534,7 @@ TEST(SvgArt, ANumberIsReadInEveryFormADecimalTakes)
     EXPECT_NE(error.find("plain number"), std::string::npos) << error;
 }
 
-TEST(SvgArt, AnArcIsCentredByTheParsersArithmeticAndCarriedToItsEnd)
+TEST(SvgArt, AnArcIsCenteredByTheParsersArithmeticAndCarriedToItsEnd)
 {
     const auto shapes = DrawnShapes(Doc(R"~(<path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#000"/>)~"));
     ASSERT_EQ(shapes.size(), 1u);
@@ -590,7 +590,7 @@ TEST(SvgArt, TheMetersFaceAndGlassAsTheJuceBuildDrawsThem)
     EXPECT_EQ(face[2].color, Rgb(0xff, 0x9a, 0x3a, 89));
     EXPECT_EQ(face[3].color, Rgb(5, 5, 5));
 
-    // The vignette, which SVG keeps clear to 55 % of its radius, darkening from the centre: its first stop moved there.
+    // The vignette, which SVG keeps clear to 55 % of its radius, darkening from the center: its first stop moved there.
     ASSERT_TRUE(face[5].gradient.has_value());
     const Gradient &vignette = *face[5].gradient;
     EXPECT_TRUE(vignette.radial);

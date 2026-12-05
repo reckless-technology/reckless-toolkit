@@ -22,12 +22,12 @@
 namespace reckless::window
 {
 /**
-    The licence over a window: a veil over everything and a card that says what licence the machine holds - the
+    The license over a window: a veil over everything and a card that says what license the machine holds - the
     licensee's name and address, the serial and the major version it opens, or, without one, that the plugins play in
-    demo mode and why the licence on file does not check - with a line to paste a licence into and the buttons that
-    act on it: Install (the pasted text, or Return), From file... (a licence file, through the platform's dialog),
-   Buy... (the shop, in the person's browser), Remove (the user's licence off the machine) and Close (or Escape, or a
-   press on the veil). A licence that does not check is never written: the card says why, in the words a person reads
+    demo mode and why the license on file does not check - with a line to paste a license into and the buttons that
+    act on it: Install (the pasted text, or Return), From file... (a license file, through the platform's dialog),
+   Buy... (the shop, in the person's browser), Remove (the user's license off the machine) and Close (or Escape, or a
+   press on the veil). A license that does not check is never written: the card says why, in the words a person reads
     (licence::VerdictText). Every action goes through the machine's store, so every plugin in the process, and every
     other process at its next poll, runs under what the card shows.
 
@@ -45,7 +45,7 @@ class LicenceDialog final : public view::View
 
     /** A card over `root`, sized to it, reading and writing `store`.
         @param root      the window's root view; the dialog is added to it, covers it and must not outlive it
-        @param store     the machine's licence, which outlives the dialog
+        @param store     the machine's license, which outlives the dialog
         @param style     the look, the panel's dialog's
         @param open_url  opens a page in the person's browser (Buy...); null hides the button
         @param closed    runs once, after the event that closed the card; its owner destroys the dialog there */
@@ -110,7 +110,7 @@ class LicenceDialog final : public view::View
         }
     }
 
-    /** Draws the veil, the card, what the machine's licence is and the last action's word.
+    /** Draws the veil, the card, what the machine's license is and the last action's word.
         @param c  the canvas, in the dialog's local coordinates */
     void Paint(gfx::Canvas &c) override
     {
@@ -135,7 +135,7 @@ class LicenceDialog final : public view::View
             c.DrawText(lines_[i], gfx::RectI{x, y, w, LineHeight()}.ToFloat(), gfx::Justify::kCentredLeft, true);
         }
 
-        // The last action's word, under the field: why a licence did not check, or that it did.
+        // The last action's word, under the field: why a license did not check, or that it did.
         const gfx::RectI field = field_.bounds();
         c.SetColor(note_is_error_ ? style_.outline : style_.text);
         c.DrawText(note_, gfx::RectI{x, field.bottom() + style_.padding / 2, w, LineHeight()}.ToFloat(),
@@ -164,8 +164,8 @@ class LicenceDialog final : public view::View
         return true;
     }
 
-    /** `text` checked and, valid, installed as the user's licence; the card says either way.
-        @param text  a licence as the person has it, white space and all
+    /** `text` checked and, valid, installed as the user's license; the card says either way.
+        @param text  a license as the person has it, white space and all
         @return      the check */
     licence::Checked InstallText(std::string_view text)
     {
@@ -183,7 +183,7 @@ class LicenceDialog final : public view::View
         return checked;
     }
 
-    /** The lines the card shows about the machine's licence, the first its heading.
+    /** The lines the card shows about the machine's license, the first its heading.
         @return  the lines */
     const std::vector<std::string> &lines() const noexcept
     {
@@ -197,14 +197,14 @@ class LicenceDialog final : public view::View
         return note_;
     }
 
-    /** The line a licence is pasted into, for the suites.
+    /** The line a license is pasted into, for the suites.
         @return  the field */
     view::TextField &field() noexcept
     {
         return field_;
     }
 
-    /** The button that takes the user's licence off the machine, shown while one is installed.
+    /** The button that takes the user's license off the machine, shown while one is installed.
         @return  the button */
     view::Button &remove_button() noexcept
     {
@@ -212,8 +212,8 @@ class LicenceDialog final : public view::View
     }
 
   private:
-    /** The panel's field look, admitting only what a licence is made of: the format's prefix, base64url and the dots.
-        A wrapped licence pasted from an email loses its line breaks on the way in.
+    /** The panel's field look, admitting only what a license is made of: the format's prefix, base64url and the dots.
+        A wrapped license pasted from an email loses its line breaks on the way in.
         @param style  the panel's field look
         @return       that look, restricted */
     static view::TextField::Style FieldStyle(view::TextField::Style style)
@@ -223,7 +223,7 @@ class LicenceDialog final : public view::View
         return style;
     }
 
-    /** The machine's licence read into the card's lines, and Remove shown only while the user has one to remove. */
+    /** The machine's license read into the card's lines, and Remove shown only while the user has one to remove. */
     void Read()
     {
         const licence::Status status = store_.status();
@@ -240,19 +240,19 @@ class LicenceDialog final : public view::View
         {
             lines_.push_back("Not licensed");
             lines_.push_back(core::kDemoModeBuild ? "The plugins are in demo mode: two seconds of silence in every ten."
-                                                  : "No licence is installed on this computer.");
+                                                  : "No license is installed on this computer.");
             if (status.source != licence::Source::kNone)
             {
                 lines_.push_back(std::string(licence::VerdictText(status.checked.verdict)));
             }
         }
-        lines_.push_back("Paste a licence below, or load the file it came in:");
+        lines_.push_back("Paste a license below, or load the file it came in:");
         remove_.SetVisible(status.source == licence::Source::kUser);
         Resized();
         Repaint();
     }
 
-    /** The platform's dialog for a licence file; the file chosen read and installed. */
+    /** The platform's dialog for a license file; the file chosen read and installed. */
     void ChooseLicenceFile()
     {
         view::Host *host = root_.host();
@@ -261,7 +261,7 @@ class LicenceDialog final : public view::View
             return;
         }
         view::FileRequest request;
-        request.title    = "Choose your Reckless Technology licence";
+        request.title    = "Choose your Reckless Technology license";
         request.patterns = {"*.rtlicence", "*.txt", "*.json"};
         host->ChooseFile(request, [this](const std::string &path) {
             if (path.empty())
@@ -274,7 +274,7 @@ class LicenceDialog final : public view::View
                 SetNote("That file could not be read.", true);
                 return;
             }
-            // A licence file holds the line; a licence.json copied from another machine holds it as `licence`.
+            // A license file holds the line; a licence.json copied from another machine holds it as `licence`.
             core::json::ParseResult parsed = core::json::Parse(*bytes);
             InstallText(parsed.IsOk() && parsed.value.IsObject() ? parsed.value.StringOr("licence", "") : *bytes);
         });
@@ -289,11 +289,11 @@ class LicenceDialog final : public view::View
         }
     }
 
-    /** The user's licence taken off the machine. */
+    /** The user's license taken off the machine. */
     void Remove()
     {
         store_.Remove();
-        SetNote("The licence was removed from this computer.", false);
+        SetNote("The license was removed from this computer.", false);
         Read();
     }
 
@@ -325,7 +325,7 @@ class LicenceDialog final : public view::View
 
     /** The word under the field.
         @param note      the word
-        @param is_error  true for a refusal, drawn in the outline's colour */
+        @param is_error  true for a refusal, drawn in the outline's color */
     void SetNote(std::string note, bool is_error)
     {
         note_          = std::move(note);
@@ -345,7 +345,7 @@ class LicenceDialog final : public view::View
         return LineHeight() * static_cast<int>(lines_.size()) + style_.padding / 2;
     }
 
-    /** @return  the card's rectangle, in the dialog's local coordinates: centred, as tall as its contents need */
+    /** @return  the card's rectangle, in the dialog's local coordinates: centered, as tall as its contents need */
     gfx::RectI Card() const
     {
         const int height = style_.padding * 2 + LinesHeight() + 24 + style_.padding + LineHeight() +
@@ -354,17 +354,17 @@ class LicenceDialog final : public view::View
     }
 
     view::View                              &root_;                 ///< the window's root view
-    licence::Store                          &store_;                ///< the machine's licence
+    licence::Store                          &store_;                ///< the machine's license
     view::Dialog::Style                      style_;                ///< the look
     std::function<void(const std::string &)> open_url_;             ///< opens the shop; null for none
     std::function<void()>                    closed_;               ///< told once the card has closed
-    view::TextField                          field_;                ///< where a licence is pasted
+    view::TextField                          field_;                ///< where a license is pasted
     view::Button                             install_;              ///< installs the pasted text
-    view::Button                             file_;                 ///< installs a licence file
+    view::Button                             file_;                 ///< installs a license file
     view::Button                             buy_;                  ///< opens the shop
-    view::Button                             remove_;               ///< takes the user's licence off the machine
+    view::Button                             remove_;               ///< takes the user's license off the machine
     view::Button                             close_;                ///< closes the card
-    std::vector<std::string>                 lines_;                ///< what the card says of the machine's licence
+    std::vector<std::string>                 lines_;                ///< what the card says of the machine's license
     std::string                              note_;                 ///< the last action's word
     bool                                     note_is_error_{false}; ///< whether the note is a refusal
     bool                                     closing_{false};       ///< the card has closed: later closes are dropped

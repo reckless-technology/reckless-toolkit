@@ -50,16 +50,16 @@ struct Stroke
     }
 };
 
-/** A colour blend between two points - along the line through them, or outward from the first for a radial one -
+/** A color blend between two points - along the line through them, or outward from the first for a radial one -
     with stops between the ends at proportions of the way. */
 struct Gradient
 {
-    Color  start_color;   ///< the colour at `start`
+    Color  start_color;   ///< the color at `start`
     PointF start;         ///< where the blend begins, in the canvas's units
-    Color  end_color;     ///< the colour at `end`
+    Color  end_color;     ///< the color at `end`
     PointF end;           ///< where the blend ends: a linear one's other point, a radial one's rim
     bool   radial{false}; ///< true to blend outward from `start` to a circle through `end`
-    /** Intermediate stops, (proportion of the way, colour), in order. */
+    /** Intermediate stops, (proportion of the way, color), in order. */
     std::vector<std::pair<float, Color>> stops{};
 };
 
@@ -145,7 +145,7 @@ struct Offscreen
 
 /**
     What a panel draws on, written against no toolkit: the subset of drawing the series' panels use - a current
-    brush (a colour or a gradient, at an opacity), a current font, a stack of transform and clip states, rectangles,
+    brush (a color or a gradient, at an opacity), a current font, a stack of transform and clip states, rectangles,
     rounded rectangles, ellipses, lines, paths filled or stroked, text placed in a box or fitted to one, and images.
     Coordinates are the panel's design pixels; the backend maps them onto the device, whose physical pixels per
     design pixel PhysicalPixelScale() tells, for a cached image to be rendered at the size it will be shown.
@@ -200,8 +200,8 @@ class Canvas
 
     // ---- The brush, the font and the resampling ------------------------------------------------------------------
 
-    /** The brush a solid colour.
-        @param c  the colour */
+    /** The brush a solid color.
+        @param c  the color */
     virtual void SetColor(Color c) = 0;
     /** The brush a gradient.
         @param g  the blend */
@@ -222,8 +222,8 @@ class Canvas
 
     /** The whole clip filled with the current brush. */
     virtual void FillAll() = 0;
-    /** The whole clip filled with a colour, the brush left as it is.
-        @param c  the colour */
+    /** The whole clip filled with a color, the brush left as it is.
+        @param c  the color */
     virtual void FillAll(Color c) = 0;
     /** A rectangle on whole pixels, filled.
         @param r  the rectangle, in pixels */

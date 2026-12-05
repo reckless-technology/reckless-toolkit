@@ -106,11 +106,11 @@ constexpr std::int32_t SignedValue(std::uint32_t raw, int bit_size, std::int32_t
 
 /** Where a hat switch points. A hat of eight positions counts them clockwise from up - up, up and right, right, down
     and right, down, down and left, left, up and left - from its logical minimum; one of four counts up, right, down
-    and left. Any value outside its logical range is the hat centred, which is how a hat says it is: its null state.
+    and left. Any value outside its logical range is the hat centered, which is how a hat says it is: its null state.
     @param value            the hat's value
     @param logical_minimum  its logical minimum, the value for up
     @param logical_maximum  its logical maximum
-    @return                 where it points; centred for a value outside the range or a hat neither of eight
+    @return                 where it points; centered for a value outside the range or a hat neither of eight
                             positions nor of four */
 constexpr GamepadHat HatOfSwitch(std::int32_t value, std::int32_t logical_minimum,
                                  std::int32_t logical_maximum) noexcept

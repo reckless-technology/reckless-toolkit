@@ -18,7 +18,7 @@ namespace reckless::view
     A choice parameter's plate - the series' switched setting - drawn as the releases built on JUCE drew it, a box
     with its label inside it: the plate painted over the whole (the series' legend plate, look, handed in as a
     painter, darker while a press holds it), and the current choice's name a Label (Label.h) inset from the plate's
-    sides by `legend_inset`, so it clears the arrow and stays centred under the caption; its caption is a Label the
+    sides by `legend_inset`, so it clears the arrow and stays centered under the caption; its caption is a Label the
     panel places over it as a sibling. A press opens a menu of every choice with the current one ticked, under the
     plate; another choice from it is one gesture on the parameter, the current one none. Dimmed, where a setting
     ignores it, the plate and its caption fade to the dimmed alpha, its legend to half again, and it opens nothing.

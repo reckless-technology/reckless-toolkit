@@ -1398,7 +1398,7 @@ using reckless::window::FrameRequest;
 
 namespace
 {
-/** A panel that says what it learnt of the canvas it was painted on: whether the canvas has a GPU context, and whether
+/** A panel that says what it learned of the canvas it was painted on: whether the canvas has a GPU context, and whether
     its pixels can be written by hand, which a product's skin relies on where it has them. */
 class CanvasWitness final : public reckless::view::View
 {

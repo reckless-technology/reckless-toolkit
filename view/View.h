@@ -708,7 +708,7 @@ class View
     std::string tooltip; ///< the text a tooltip shows while the pointer rests on the view; empty for none
 
     /** Whether the view hears presses of the middle button (MouseEvent::middle, MouseButton::kMiddle): a drag-scroll
-        view sets it. False for every view, whose behaviour with the button is then what it was before the toolkit
+        view sets it. False for every view, whose behavior with the button is then what it was before the toolkit
         delivered one - nothing: a press of the middle button reaches the first view up the tree from the pointer that
         set this, and no other. */
     bool takes_middle_button{false};
@@ -730,9 +730,9 @@ class View
         return h != nullptr ? h->OpenPopup(content, ToRoot(at), std::move(pressed_outside), takes_mouse) : nullptr;
     }
 
-    /** The platform's file dialog, through the host (Host::ChooseFile); cancelled at once in no host's tree.
+    /** The platform's file dialog, through the host (Host::ChooseFile); canceled at once in no host's tree.
         @param request  what the dialog asks for
-        @param picked   run once with the path chosen, or an empty string when cancelled */
+        @param picked   run once with the path chosen, or an empty string when canceled */
     void ChooseFile(const FileRequest &request, std::function<void(const std::string &path)> picked)
     {
         if (Host *h = host())
@@ -745,10 +745,10 @@ class View
         }
     }
 
-    /** The platform's file dialog for several files or a folder, through the host (Host::ChooseFiles); cancelled at
+    /** The platform's file dialog for several files or a folder, through the host (Host::ChooseFiles); canceled at
         once in no host's tree.
         @param request  what the dialog asks for
-        @param picked   run once with the paths chosen, or none when cancelled */
+        @param picked   run once with the paths chosen, or none when canceled */
     void ChooseFiles(const FileRequest &request, std::function<void(const std::vector<std::string> &paths)> picked)
     {
         if (Host *h = host())

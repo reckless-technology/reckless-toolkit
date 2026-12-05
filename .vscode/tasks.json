@@ -74,7 +74,7 @@
         },
         {
             "label": "Test: the window suites",
-            "detail": "The suites labelled window on the release tree: they open windows on this display",
+            "detail": "The suites labeled window on the release tree: they open windows on this display",
             "type": "shell",
             "command": "ctest --preset windows",
             "dependsOn": "Build: release",

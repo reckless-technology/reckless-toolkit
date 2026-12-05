@@ -29,7 +29,7 @@ namespace
 using reckless::app::AppOptions;
 using reckless::test::FakeAppPlatform;
 
-/** A theme of the suite's own, every colour different. */
+/** A theme of the suite's own, every color different. */
 reckless::app::Theme SuiteTheme()
 {
     using reckless::gfx::Color;
@@ -836,7 +836,7 @@ TEST(AppWidgets, TextSectionsPlatesAndButtonsKeepWhatTheyAreGiven)
     EXPECT_FALSE(button->on());
 }
 
-TEST(AppTheme, ThePaletteIsTheThemesColoursWithTheAccentAtHalfRoundThePlates)
+TEST(AppTheme, ThePaletteIsTheThemesColorsWithTheAccentAtHalfRoundThePlates)
 {
     const reckless::app::Theme    theme   = SuiteTheme();
     const reckless::look::Palette palette = theme.Palette();

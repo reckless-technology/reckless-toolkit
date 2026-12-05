@@ -14,7 +14,7 @@
 
 namespace reckless::app
 {
-/** How a drawn menu bar looks: the bar's colours, its titles' font and spacing, and its menus' look. */
+/** How a drawn menu bar looks: the bar's colors, its titles' font and spacing, and its menus' look. */
 struct MenuBarStyle
 {
     gfx::Color      background{gfx::Color::FromRgb(40, 40, 40)};       ///< the bar's fill

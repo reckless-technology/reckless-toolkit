@@ -26,20 +26,20 @@ struct KnobMetrics
     int frame_overhang{0}; ///< and out past the group's top and bottom, in design pixels
 };
 
-/** Where one knob falls in its cell: its caption over it, the dial (with its value box) centred under, and the
+/** Where one knob falls in its cell: its caption over it, the dial (with its value box) centered under, and the
     frame round both. */
 struct KnobPlace
 {
     gfx::RectI caption; ///< the caption's row, over the dial
-    gfx::RectI dial;    ///< the dial with its value box, centred under the caption
+    gfx::RectI dial;    ///< the dial with its value box, centered under the caption
     gfx::RectF frame;   ///< the cream frame round both, on the half pixel
 };
 
-/** Where one plate falls in its cell: its caption over it and the plate centred under. */
+/** Where one plate falls in its cell: its caption over it and the plate centered under. */
 struct PlatePlace
 {
     gfx::RectI caption; ///< the caption's row, over the plate
-    gfx::RectI plate;   ///< the plate, centred under the caption
+    gfx::RectI plate;   ///< the plate, centered under the caption
 };
 
 /** The cream frame round a knob's group: in from its sides, out past its top and bottom, on the half pixel.
@@ -51,7 +51,7 @@ inline gfx::RectF FrameAround(gfx::RectI group, const KnobMetrics &m) noexcept
     return group.Reduced(m.frame_inset, 0).Expanded(0, m.frame_overhang).ToFloat().Reduced(0.6f);
 }
 
-/** A knob in `cell`: the group of caption and dial centred in it, the frame round the group.
+/** A knob in `cell`: the group of caption and dial centered in it, the frame round the group.
     @param cell  the knob's cell, in design pixels
     @param m     the panel's metrics
     @return      where the caption, the dial and the frame fall */
@@ -65,7 +65,7 @@ inline KnobPlace PlaceKnob(gfx::RectI cell, const KnobMetrics &m) noexcept
     return place;
 }
 
-/** A plate in `cell`, `plate_width` wide: the caption and plate pair centred in it.
+/** A plate in `cell`, `plate_width` wide: the caption and plate pair centered in it.
     @param cell         the plate's cell, in design pixels
     @param plate_width  the plate's width, in design pixels
     @param m            the panel's metrics

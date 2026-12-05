@@ -19,7 +19,7 @@ namespace reckless::panel
     (look::LevelMeterScale), the last six decibels in red. The face's decibels are the digital level six decibels up
     (kZeroDbfs): a -6 dBFS peak stands on the 0, full scale on the +6 at the top, and the face's -30 is -36 dBFS.
 
-    Advance() is fed the block peak a core holds for the display frame and gives a peak programme reading with no hold
+    Advance() is fed the block peak a core holds for the display frame and gives a peak program reading with no hold
     (look::PeakDecay): the reading takes a new peak in the frame it arrives and from the next frame lets go of it as an
     RC discharge with a time constant of kFallSeconds, in the linear domain, the series' peak detectors' release. The
     needle follows the reading through a mechanism (look::NeedleBallistics at kNeedleRiseHz up, kNeedleFallHz down,

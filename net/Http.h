@@ -74,7 +74,7 @@ struct Response
     std::vector<Header> headers;   ///< the response's headers, in order
     std::string         body;      ///< the response's body, its bytes as sent
     std::string         error;     ///< why no response came - a connection, a timeout, a cancellation; else empty
-    bool                cancelled{false}; ///< the request was cancelled before a response came
+    bool                cancelled{false}; ///< the request was canceled before a response came
 
     /** Whether a response came and its status is a success.
         @return  true for a 2xx status with no transport error */
@@ -101,7 +101,7 @@ struct Response
 
 /**
     A caller's word that what it asked for is no longer wanted: a flag a transport reads between its steps, and the
-    one hook a transport may hang on it while a request is in flight - the platform's own abort (a task cancelled, a
+    one hook a transport may hang on it while a request is in flight - the platform's own abort (a task canceled, a
     handle closed) - which Cancel runs at once, so a request blocked in the platform's call returns without waiting for
     its timeout. Shared between the thread that waits and the one that cancels; every member is safe from either.
 */
@@ -119,7 +119,7 @@ class Cancellation
         Watch(Cancellation &cancellation, std::function<void()> abort) : cancellation_(cancellation)
         {
             const std::lock_guard<std::mutex> lock(cancellation_.lock_);
-            if (cancellation_.cancelled_.load())
+            if (cancellation_.canceled_.load())
             {
                 abort();
                 return;
@@ -145,7 +145,7 @@ class Cancellation
     void Cancel()
     {
         const std::lock_guard<std::mutex> lock(lock_);
-        cancelled_.store(true);
+        canceled_.store(true);
         if (abort_)
         {
             auto abort = std::move(abort_);
@@ -155,16 +155,16 @@ class Cancellation
     }
 
     /** Whether Cancel has run.
-        @return  true once cancelled */
+        @return  true once canceled */
     bool cancelled() const noexcept
     {
-        return cancelled_.load();
+        return canceled_.load();
     }
 
   private:
-    mutable std::mutex    lock_;             ///< guards abort_ against a Watch coming or going
-    std::atomic<bool>     cancelled_{false}; ///< Cancel has run
-    std::function<void()> abort_;            ///< the request in flight's abort; empty for none
+    mutable std::mutex    lock_;            ///< guards abort_ against a Watch coming or going
+    std::atomic<bool>     canceled_{false}; ///< Cancel has run
+    std::function<void()> abort_;           ///< the request in flight's abort; empty for none
 };
 
 /**
@@ -182,7 +182,7 @@ class Transport
         @param request       what to send
         @param cancellation  the caller's word that it is no longer wanted; checked between steps and hooked on the
                              platform's call while one is in flight
-        @return              the response, or status 0 and the reason; a cancelled request says so */
+        @return              the response, or status 0 and the reason; a canceled request says so */
     virtual Response Send(const Request &request, Cancellation &cancellation) = 0;
 };
 

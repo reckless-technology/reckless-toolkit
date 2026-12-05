@@ -164,9 +164,9 @@ TubeGlyph TubeGlyph::Make12AX7()
     }
     AddLine(t.highlight_, -8.4f, 11.0f, -8.4f, 40.5f);
 
-    t.plate_colour_ = gfx::Color(0xff3b3940); // a black plate
+    t.plate_color_  = gfx::Color(0xff3b3940); // a black plate
     t.plate_edge_   = gfx::Color(0xff1c1b1f);
-    t.pin_colour_   = gfx::Color(0xffc9cbc6);
+    t.pin_color_    = gfx::Color(0xffc9cbc6);
     t.pin_width_    = 0.9f;
     t.bounds_       = {-10.0f, -1.7f, 20.0f, 54.3f};
     t.heater_       = {0.0f, 25.2f};
@@ -198,7 +198,7 @@ TubeGlyph TubeGlyph::MakeEL34()
     t.metal_.AddEllipse({-4.0f, 10.5f, 8.0f, 3.4f});
     AddLine(t.metal_, 0.0f, 13.9f, 0.0f, 17.0f);
 
-    // One big grey plate with its cooling fins between two micas, and a window low on it that the cathode's glow
+    // One big gray plate with its cooling fins between two micas, and a window low on it that the cathode's glow
     // comes through - four pieces round the gap, since a path has no subtraction.
     t.mica_.AddRoundedRect({-14.6f, 17.0f, 29.2f, 1.8f}, 0.5f);
     t.mica_.AddRoundedRect({-14.6f, 57.2f, 29.2f, 1.8f}, 0.5f);
@@ -224,9 +224,9 @@ TubeGlyph TubeGlyph::MakeEL34()
     t.key_.AddRect({-1.0f, 88.0f, 2.0f, 9.0f});
     AddLine(t.highlight_, -13.8f, 12.0f, -13.8f, 63.0f);
 
-    t.plate_colour_ = gfx::Color(0xff77756f); // a grey plate
+    t.plate_color_  = gfx::Color(0xff77756f); // a gray plate
     t.plate_edge_   = gfx::Color(0xff45433f);
-    t.pin_colour_   = gfx::Color(0xff9a9a96);
+    t.pin_color_    = gfx::Color(0xff9a9a96);
     t.pin_width_    = 1.3f;
     t.bounds_       = {-17.0f, -1.9f, 34.0f, 98.9f};
     t.heater_       = {0.0f, 39.0f};
@@ -289,9 +289,9 @@ void TubeGlyph::Draw(gfx::Canvas &c, const Fit &fit, gfx::Color ink, gfx::Color 
 
     // Inside: the plates and their fins, reddening with the square of the glow; their edges and seams; the micas;
     // the rods and the ring.
-    c.SetColor(plate_colour_);
+    c.SetColor(plate_color_);
     c.FillPath(plates_, t);
-    c.SetColor(plate_colour_.Brighter(0.3f));
+    c.SetColor(plate_color_.Brighter(0.3f));
     c.FillPath(fins_, t);
     if (lit_amount > 0.0f)
     {
@@ -310,7 +310,7 @@ void TubeGlyph::Draw(gfx::Canvas &c, const Fit &fit, gfx::Color ink, gfx::Color 
     c.StrokePath(metal_, TubeStroke(0.7f, scale), t);
 
     // What it stands on: the pins, and the octal base with its spigot and key.
-    c.SetColor(pin_colour_);
+    c.SetColor(pin_color_);
     c.StrokePath(pins_, TubeStroke(pin_width_, scale), t);
     if (!base_.IsEmpty())
     {

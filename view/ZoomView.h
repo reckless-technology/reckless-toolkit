@@ -401,7 +401,7 @@ class ZoomView final : public View, private Host
 
     /** The window's file dialog, asked through the host this view lives in.
         @param request  what the dialog asks for
-        @param picked   run once with the path chosen, or an empty string when cancelled */
+        @param picked   run once with the path chosen, or an empty string when canceled */
     void ChooseFile(const FileRequest &request, std::function<void(const std::string &)> picked) override
     {
         View::ChooseFile(request, std::move(picked));
@@ -409,7 +409,7 @@ class ZoomView final : public View, private Host
 
     /** The window's file dialog for several files or a folder, asked through the host this view lives in.
         @param request  what the dialog asks for
-        @param picked   run once with the paths chosen, or none when cancelled */
+        @param picked   run once with the paths chosen, or none when canceled */
     void ChooseFiles(const FileRequest &request, std::function<void(const std::vector<std::string> &)> picked) override
     {
         View::ChooseFiles(request, std::move(picked));

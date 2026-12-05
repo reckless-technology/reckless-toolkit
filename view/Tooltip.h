@@ -33,12 +33,12 @@ namespace reckless::view
 
     How (TooltipView): JUCE's tooltip in the panel's palette (the palette's panel a shade brighter, the ink, the accent
     at half strength round it) - a rounded box of corner 5, its outline a pixel inside the edge, the text in the bold
-    13-pixel serif, centred, on lines balanced to at most 400 pixels as JUCE's tooltip balances them, 7 pixels clear
+    13-pixel serif, centered, on lines balanced to at most 400 pixels as JUCE's tooltip balances them, 7 pixels clear
     at each side and 3 above and below. The window that shows it draws it at its own scale and not the panel's zoom,
     as the series' shell draws its tooltip window.
 */
 
-/** What a tooltip looks like: the JUCE tooltip window's colours from the panel's palette, and its font. */
+/** What a tooltip looks like: the JUCE tooltip window's colors from the panel's palette, and its font. */
 struct TooltipStyle
 {
     gfx::Color background{gfx::Color::FromRgb(40, 40, 40)};      ///< the box's fill
@@ -281,7 +281,7 @@ class TooltipView final : public View
         return layout_;
     }
 
-    /** The rounded box, its outline and the lines of text, the block centred in the box and each line on the widest.
+    /** The rounded box, its outline and the lines of text, the block centered in the box and each line on the widest.
         @param c  the canvas, the tip's top left at its origin */
     void Paint(gfx::Canvas &c) override
     {
@@ -290,7 +290,7 @@ class TooltipView final : public View
         c.FillRoundedRect(all, style_.corner);
         c.SetColor(style_.outline);
         c.DrawRoundedRect(all.Reduced(0.5f), style_.corner, 1.0f);
-        // TextLayout::draw: the block centred in the box, each line centred on the widest.
+        // TextLayout::draw: the block centered in the box, each line centered on the widest.
         const float left = (all.width() - layout_.width) * 0.5f;
         float       top  = (all.height() - layout_.height) * 0.5f;
         c.SetFont(style_.font);

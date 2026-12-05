@@ -218,7 +218,7 @@ inline std::vector<std::string> PromisedApis()
     return SplitList(RECKLESS_AUDIO_PROMISED_APIS);
 }
 
-/** The APIs the parameterised tests run on: those the build carries, and any the run requires that it does not - whose
+/** The APIs the parameterized tests run on: those the build carries, and any the run requires that it does not - whose
     tests then fail, saying so. */
 inline std::vector<std::string> TestedApis()
 {
@@ -413,7 +413,7 @@ inline float BurstSample(std::int64_t frame, int channel)
 }
 
 /** How much of a recording a linear filter from what was played explains: the least-squares fit, over the frames from
-    `start`, of a short filter of `taps` taps centred on `lag` from a channel's played noise (NoiseSample) to what came
+    `start`, of a short filter of `taps` taps centered on `lag` from a channel's played noise (NoiseSample) to what came
     back, as the correlation coefficient of the fit - 1 for a recording that is the noise filtered, whatever the filter.
     A cable through an interface's converters band-limits the noise and delays it by a fraction of a sample, which a
     sample-for-sample correlation counts against the loop; a filter takes both in, and leaves a dropped block, a

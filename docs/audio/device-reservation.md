@@ -150,7 +150,7 @@ which declares curl's types itself and includes none of its headers). Weighed ag
 | **libdbus, loaded at run time** | On every desktop that has a session bus at all; a stable C ABI since 1.0; what JACK2, PulseAudio and Ardour use for this very protocol; AFL-2.1 or GPL-2.0-or-later, and never linked or shipped | A low-level API; needs a thread to dispatch (decision 6) |
 | sd-bus (`libsystemd.so.0`) | A better API | Absent on a distribution without systemd; no gain for six calls |
 | GDBus (GIO) | What WirePlumber uses | Brings GLib's object system and a main loop into a program that has neither |
-| A wire client of the toolkit's own | No library at all | The authentication handshake and the marshalling become ours to keep correct for ever: machinery, for no behavior a person can see |
+| A wire client of the toolkit's own | No library at all | The authentication handshake and the marshaling become ours to keep correct for ever: machinery, for no behavior a person can see |
 | A helper process, Ardour's way | Isolates the bus from the program | A second binary to build, sign, package and find at run time, and a pipe protocol between the two |
 
 **5. No library, no bus, or a bus that will not answer: the card is opened without a reservation, as it is today.**
@@ -255,7 +255,7 @@ for a device that became busy after it was first probed.
 
 **13. A busy device is still a choice.** `is_busy` describes; it disables nothing. With a reservation asked for, opening
 a device PipeWire holds is the normal case and succeeds.
-*Why:* on a desktop every card is PipeWire's most of the time. Greying out what the open would be given defeats the
+*Why:* on a desktop every card is PipeWire's most of the time. Graying out what the open would be given defeats the
 feature.
 
 **14. No PipeWire back end, and no falling back to PipeWire by itself.** See

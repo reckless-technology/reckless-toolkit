@@ -4,7 +4,7 @@
 
 namespace reckless::look
 {
-/** The series' colours as the canvas takes them: the cream every plugin prints in, the amber that lights a legend
+/** The series' colors as the canvas takes them: the cream every plugin prints in, the amber that lights a legend
     plate's edge and a header lamp, and the chrome rim round a lens - an LED's (DrawLedCell), the Comp's clip jewel's,
     the Gate's state lamp's. One number each. */
 namespace colors
@@ -14,15 +14,15 @@ inline constexpr gfx::Color kAmber{0xffe0a038};   ///< the amber of a lit edge a
 inline constexpr gfx::Color kLensRim{0xff7d7a75}; ///< the chrome rim round a lens.
 
 /** A knob's value box being edited, as the series has always drawn it: the dark scheme of JUCE's fourth look, never
-    recoloured there - white text, the box's transparent background made opaque, so black, the selection in the scheme's
+    recolored there - white text, the box's transparent background made opaque, so black, the selection in the scheme's
     blue at 40 % (half that again while the window does not hold the keyboard) under white, the caret in the blue and
-    the focused outline in the scheme's grey. */
+    the focused outline in the scheme's gray. */
 inline constexpr gfx::Color kEditorText{0xffffffff};
 inline constexpr gfx::Color kEditorBackground{0xff000000};      ///< the edited box's opaque black background.
 inline constexpr gfx::Color kEditorHighlight{0x6642a2c8};       ///< the selection's blue, at 40 %.
 inline constexpr gfx::Color kEditorHighlightedText{0xffffffff}; ///< the selected text, white.
 inline constexpr gfx::Color kEditorCaret{0xff42a2c8};           ///< the caret's blue.
-inline constexpr gfx::Color kEditorFocusedOutline{0xff8e989b};  ///< the focused box's grey outline.
+inline constexpr gfx::Color kEditorFocusedOutline{0xff8e989b};  ///< the focused box's gray outline.
 } // namespace colors
 
 /** The layout metrics every series panel is built on (gui.md's table): the knob and the slider block that holds
@@ -140,7 +140,7 @@ inline constexpr int kLogoWidth   = 52; ///< the company mark's cell, in pixels
 inline constexpr int kLogoGap     = 5;  ///< between the mark's cell and the title, in pixels
 inline constexpr int kLogoInset   = 5;  ///< the mark's inset from the header's edges, in pixels
 
-/** The legend plate's arrow (DrawLegendPlate): its centre kArrowInset in from the plate's right edge (the plate is
+/** The legend plate's arrow (DrawLegendPlate): its center kArrowInset in from the plate's right edge (the plate is
     the box less a pixel), kArrowHalfWidth to either side - so it reaches kArrowInset + kArrowHalfWidth + 1 in from the
     box's edge. A legend's text stops kLegendClearance short of it, and a legend wider than that room is squeezed into
     it, to no less than kLegendMinimumSqueeze of its width before it is curtailed with an ellipsis: a half, the
@@ -152,7 +152,7 @@ inline constexpr int   kArrowHalfWidth       = 4;    ///< the arrow's half-width
 inline constexpr int   kLegendClearance      = 2;    ///< a legend's room short of the arrow, in pixels
 inline constexpr float kLegendMinimumSqueeze = 0.5f; ///< the least share a legend is squeezed to
 
-/** A toggle's lamp on its button plate (DrawPlateLamp): a lens kPlateLampDiameter across with its centre kArrowInset in
+/** A toggle's lamp on its button plate (DrawPlateLamp): a lens kPlateLampDiameter across with its center kArrowInset in
     from the plate's left edge - the arrow's place mirrored - so a plate that opens a menu carries an arrow at its right
     and a plate that stays on carries a lamp at its left, and the button's text keeps the same room from either. */
 inline constexpr float kPlateLampDiameter = 7.0f;

@@ -9,16 +9,16 @@
 namespace reckless::app
 {
 /**
-    An app's colours, the few every window of a desktop app on the toolkit draws its frames, text, controls and states
-    in: the window's colour, the rules and frames, the near-black of its plates and screens and the plate under the
-    pointer, the ink and its two fainter shades, the accent and the accent at rest, and the colours of a good and a bad
+    An app's colors, the few every window of a desktop app on the toolkit draws its frames, text, controls and states
+    in: the window's color, the rules and frames, the near-black of its plates and screens and the plate under the
+    pointer, the ink and its two fainter shades, the accent and the accent at rest, and the colors of a good and a bad
     state. A product gives its own (IR Capture the Reckless Cab's dark green, Amphitheater its charcoal); everything in
     AppWidgets.h and AppRoot.h is drawn in it, and Palette() makes the series' palette the toolkit's own views - its
     plates, buttons, menus, lists and text views (panel/PanelStyle.h, panel/ListStyles.h) - are dressed in.
 */
 struct Theme
 {
-    gfx::Color panel;      ///< the window's colour, behind everything
+    gfx::Color panel;      ///< the window's color, behind everything
     gfx::Color track;      ///< the rules, the frames round a section, a slider's groove
     gfx::Color plate;      ///< the near-black of the legend plates, the screens and the plots
     gfx::Color plate_lit;  ///< a plate under the pointer
@@ -30,7 +30,7 @@ struct Theme
     gfx::Color good;       ///< a good state: a level in its window, a result that passed
     gfx::Color bad;        ///< a bad state: a clip, a failure
 
-    /** The series' palette in the theme's colours: the window's colour as the panel, the ink, the accent, the plate,
+    /** The series' palette in the theme's colors: the window's color as the panel, the ink, the accent, the plate,
         and the accent at half strength round the plates, as look::Palette::Series puts it.
         @return  the palette the toolkit's views are dressed in */
     look::Palette Palette() const noexcept
@@ -38,7 +38,7 @@ struct Theme
         return {panel, ink, accent, plate, accent.WithAlpha(0.5f)};
     }
 
-    /** The series' tooltip in the theme: the window's colour a shade lighter, the accent at half strength round it,
+    /** The series' tooltip in the theme: the window's color a shade lighter, the accent at half strength round it,
         the ink.
         @return  the tooltip's style */
     view::TooltipStyle Tooltip() const

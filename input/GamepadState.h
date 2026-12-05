@@ -22,7 +22,7 @@
 
 namespace reckless::input
 {
-/** Where a hat points: any of its four directions, two at once on a diagonal, none when it is centred. */
+/** Where a hat points: any of its four directions, two at once on a diagonal, none when it is centered. */
 struct GamepadHat
 {
     bool is_up{false};    ///< pushed up, alone or on a diagonal
@@ -355,7 +355,7 @@ class GamepadDevice
         bool                 is_positive  = false;
         const bool           was_negative = held_.IsHeld(negative);
         const bool           was_positive = held_.IsHeld(positive);
-        const std::int32_t   centred      = CentredDeflection(range, value);
+        const std::int32_t   centered     = CentredDeflection(range, value);
         switch (range.rest)
         {
         case GamepadAxisRest::kMinimum:
@@ -366,8 +366,8 @@ class GamepadDevice
             break;
         case GamepadAxisRest::kCentre:
         case GamepadAxisRest::kFirstReading:
-            is_negative = IsAxisControlDown(was_negative, -centred, thresholds_);
-            is_positive = IsAxisControlDown(was_positive, centred, thresholds_);
+            is_negative = IsAxisControlDown(was_negative, -centered, thresholds_);
+            is_positive = IsAxisControlDown(was_positive, centered, thresholds_);
             break;
         }
         ChangeUpsFirst({{negative, is_negative}, {positive, is_positive}}, edges);
@@ -392,7 +392,7 @@ class GamepadDevice
 
     /** Where a hat points, as its readings have said.
         @param index  the hat
-        @return       its directions; centred for a hat the device does not have */
+        @return       its directions; centered for a hat the device does not have */
     GamepadHat Hat(int index) const
     {
         return GamepadHat{held_.IsHeld(Control(GamepadControlKind::kHatUp, index)),

@@ -364,7 +364,7 @@ std::vector<Atom> AtomsOf(Display *display, ::Window window, const char *name)
     return atoms;
 }
 
-/** Whether a window is minimised: the state its window manager keeps on it (WM_STATE) is IconicState.
+/** Whether a window is minimized: the state its window manager keeps on it (WM_STATE) is IconicState.
     @param display  the app's connection
     @param window   the top-level window
     @return         true where the window manager has it iconic; false where it is shown or no state is kept */
@@ -425,7 +425,7 @@ class LinuxPlatform;
 class LinuxWindow final : public AppWindow
 {
   public:
-    /** Create the window, place it and map it: where it stood, else centred over its owner, else on the screen, in a
+    /** Create the window, place it and map it: where it stood, else centered over its owner, else on the screen, in a
         visual of the raster's layout. valid() is false where the server refused the window.
         @param platform  the platform whose connection the window is on and whose table holds it; outlives the window
         @param options   the title, the content's design size, the owner and the constraint, as the app asks */
@@ -1135,8 +1135,8 @@ LinuxWindow::LinuxWindow(LinuxPlatform &platform, const WindowOptions &options)
     pixel_width_          = std::max(1, static_cast<int>(std::lround(static_cast<float>(options.width) * scale_)));
     pixel_height_         = std::max(1, static_cast<int>(std::lround(static_cast<float>(options.height) * scale_)));
 
-    // Where it stood, wholly inside the desktop's work area; else centred over its owner and inside the work area;
-    // else centred on the screen.
+    // Where it stood, wholly inside the desktop's work area; else centered over its owner and inside the work area;
+    // else centered on the screen.
     const gfx::RectI area = WorkArea(display_);
     const gfx::RectI areas[1]{area};
     const auto      *owner  = dynamic_cast<const LinuxWindow *>(options.owner);
@@ -1285,7 +1285,7 @@ bool LinuxWindow::SetPosition(int x, int y)
 {
     if (is_full_screen_ || is_full_screen_told_ || IsIconic(display_, window_))
     {
-        return false; // full screen it stands over the screen, and minimised it comes back where it stood
+        return false; // full screen it stands over the screen, and minimized it comes back where it stood
     }
     // The size hints first, the place an asked one (USPosition) and the gravity static, then the move: so the point
     // placed is the client area's top left - what Position reads - however tall the window manager's title bar. The
@@ -1300,7 +1300,7 @@ bool LinuxWindow::SetPosition(int x, int y)
 void LinuxWindow::BringToFront()
 {
     // Mapped again where the window manager had it iconic, and activated the way a pager asks (_NET_ACTIVE_WINDOW),
-    // which restores a minimised or shaded window and fetches one from another desktop; the server's focus asked for
+    // which restores a minimized or shaded window and fetches one from another desktop; the server's focus asked for
     // directly only for a window in view, since asking for it for one out of view is an error.
     XMapRaised(display_, window_);
     XEvent activate{};

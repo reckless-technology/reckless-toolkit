@@ -11,7 +11,7 @@ namespace reckless::audio
     conversion of each channel's samples.
 
     The drivers are the ones the registry lists as the program starts - the SDK's driver list is taken then, during the
-    program's static initialisation, as RtAudio's was, so a driver installed while it runs appears at its next start -
+    program's static initialization, as RtAudio's was, so a driver installed while it runs appears at its next start -
     each under the name RtAudio listed it by, its driver name, named apart as every back end names its devices. A
     driver's channels and rates are probed by loading it, once in the program's life: only one ASIO driver can be loaded
     at a time, so while a stream is open the drivers are listed as they were probed.

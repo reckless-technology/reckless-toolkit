@@ -8,18 +8,18 @@ The meshes come from the STEP in millimetres with the shaft along +Y, the base a
 they are stood up (Y -> Z) and turned so the nose points to the top of the image at angle 0, then clockwise by
 2 pi i / frames for frame i - the slider's convention. The camera is orthographic straight down, framing
 2 * margin * reach millimetres, so the nose sweeps a circle of 1 / margin of the half-width and the shadow has
-room beyond it. Key light: a sun from the upper left, softened; fill: a grey world. Transparent film with a
+room beyond it. Key light: a sun from the upper left, softened; fill: a gray world. Transparent film with a
 shadow catcher, so the frame carries the knob and its shadow over nothing else.
 
-RecklessChickenHead.png is 128 such frames of 256 px, stacked by assemble_strip.py (--quantize: a 256-colour
-palette, which no eye tells from the truecolour strip at knob size and is an eleventh of its bytes), from the meshes
+RecklessChickenHead.png is 128 such frames of 256 px, stacked by assemble_strip.py (--quantize: a 256-color
+palette, which no eye tells from the truecolor strip at knob size and is an eleventh of its bytes), from the meshes
 knob_step_to_stl.py makes of chicken_head_3.step (beside this script). Rendered with a portable Blender 4.2 on the GPU (OptiX), about
 a second a frame:
 
     blender -b -P render_knob.py -- --body ch3_body.stl --mark ch3_mark.stl --out frames --frames 128 --size 256
     python3 assemble_strip.py frames RecklessChickenHead.png --quantize
 
-The series' look (look) assumes what this script fixes: square frames, the shaft at the frame's centre, the
+The series' look (look) assumes what this script fixes: square frames, the shaft at the frame's center, the
 nose at twelve in frame 0 and clockwise by 2 pi i / frames in frame i, the half-width `margin` (1.4) nose reaches.
 Change --margin and change look::kKnobMargin (look/LookMetrics.h) with it; the frame count it reads from the
 strip.
@@ -70,7 +70,7 @@ scene.render.image_settings.color_depth = "8"
 scene.view_settings.view_transform = "Standard"
 scene.view_settings.look = "None"
 
-# World: a grey fill so the black plastic has something to reflect and its unlit side is not void.
+# World: a gray fill so the black plastic has something to reflect and its unlit side is not void.
 world = bpy.data.worlds.new("World")
 scene.world = world
 world.use_nodes = True

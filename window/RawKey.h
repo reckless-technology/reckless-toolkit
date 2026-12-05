@@ -43,7 +43,7 @@ struct RawKeyEvent
     /** The physical key, whatever the layout says it types: the scan code on Windows (set 1, with 0xE0 before an
         extended key's, so the two shift keys, the two control keys and the keypad's own keys differ), and the same as
         `platform_key_code` on Linux and macOS, whose codes already name the physical key. 0 where the platform named
-        no key - a key message another program synthesised with no scan code in it. */
+        no key - a key message another program synthesized with no scan code in it. */
     std::uint32_t physical_key_code{0};
 
     /** The modifier keys held as the edge arrived; empty for a key the window let go itself as it lost the keyboard,

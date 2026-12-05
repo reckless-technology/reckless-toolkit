@@ -7,7 +7,7 @@ model to open and change; export a new STEP from it). It is drawn in inches, whi
 millimetres, the unit everything here is in. It holds two solids - the knob and the brass insert inside it - with
 the shaft along +Y, the base at y = 0 and the nose along +Z; the skirt is 7.94 mm in radius (5/16 in) and the nose
 reaches 19.05 mm (3/4 in). The index line is not a separate solid but two faces of the knob's, a strip
-1.36 mm wide straddling x = 0 down the nose's leading edge; the STEP colours them differently, but that colour
+1.36 mm wide straddling x = 0 down the nose's leading edge; the STEP colors them differently, but that color
 does not survive the OCCT import, so they are found by shape: the faces narrower than the third argument in x
 that straddle x = 0 on the nose's half. Everything else is body. Both come out as binary STL (cadquery venv:
 `python3 -m venv ~/cad-venv && ~/cad-venv/bin/pip install cadquery`).

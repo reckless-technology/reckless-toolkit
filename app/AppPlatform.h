@@ -48,7 +48,7 @@ class AppWindow
     virtual float Scale() const = 0;
 
     /** The window's top left on the desktop, y down from the top of the main display, in the platform's units: where
-        it stands, or where it stood before it was minimised.
+        it stands, or where it stood before it was minimized.
         **What "the window" means here differs by platform, and always has**: macOS answers the window's frame
         (`[NSWindow frame]`, the title bar included) and Windows the window rectangle (`GetWindowRect`, its border
         included), while Linux answers the **client area's** top left (`XTranslateCoordinates` of the window itself).
@@ -64,7 +64,7 @@ class AppWindow
         display**: a point
         inside that display's area (AppPlatform::ScreenAreas) places it there, and the platform follows with the
         display's scale and, on a window paced by the display's clock, its refresh. Nothing is done for a window that
-        is full screen or minimised, nor by a platform that cannot place a window.
+        is full screen or minimized, nor by a platform that cannot place a window.
         @param x  the left, in the platform's units
         @param y  the top, y down from the top of the main display
         @return   true where the window was placed */
@@ -75,7 +75,7 @@ class AppWindow
         return false;
     }
 
-    /** Brought in front of the app's other windows and given the keyboard, restored first where it was minimised,
+    /** Brought in front of the app's other windows and given the keyboard, restored first where it was minimized,
         shaded or on another desktop. */
     virtual void BringToFront() = 0;
 
@@ -90,7 +90,7 @@ class AppWindow
         left where it stands unless the window would then cross an edge of the work area it is most on now - what a
         menu bar, a dock or a task bar leave of its display - when it is moved in from that edge until the whole window
         stands on the area (WindowPlace.h's MovedOnto; a window larger than the area keeps its top left on it). A
-        window maximised is restored first. The size taken is told to the window's `resized` (WindowOptions::resized),
+        window maximized is restored first. The size taken is told to the window's `resized` (WindowOptions::resized),
         as a size the person dragged to is, on every platform, so whatever follows the person's resizes follows this
         too: an app's own choice of size, from a menu of sizes. Not held to the constraint. The default is
         SetContentSize, for a platform with no work area to keep to.
@@ -234,9 +234,9 @@ struct WindowOptions
     std::string title;          ///< the title bar's text
     int         width{0};       ///< the content's design width, in design pixels
     int         height{0};      ///< the content's design height, in design pixels
-    bool        dialog{false};  ///< a dialog: no minimise button, Escape closes it, it stays over its owner
+    bool        dialog{false};  ///< a dialog: no minimize button, Escape closes it, it stays over its owner
     AppWindow  *owner{nullptr}; ///< the window a dialog belongs to
-    std::optional<std::pair<int, int>> position; ///< where it stood last (AppWindow::Position); else centred
+    std::optional<std::pair<int, int>> position; ///< where it stood last (AppWindow::Position); else centered
     /** The person closed it: its close button, or Escape on a dialog. The window is **not** closed by this: the app
         closes it by destroying the AppWindow, which is also how it closes one of its own accord, and which tells
         nothing (`closing` is not called for it). Destroy it after the call returns (CallSoon) rather than inside it,
@@ -350,19 +350,19 @@ class AppPlatform
     virtual void StartTimer(int milliseconds, std::function<void()> tick) = 0;
 
     /** A repeating timer the app can stop: `tick` every `milliseconds` on the main thread, until CancelTimer is called
-        with the token returned, or the platform goes. It may be cancelled from inside its own tick. The default is
-        StartTimer's timer with its tick made nothing once cancelled, so a platform that gives no cancel of its own
+        with the token returned, or the platform goes. It may be canceled from inside its own tick. The default is
+        StartTimer's timer with its tick made nothing once canceled, so a platform that gives no cancel of its own
         (a suite's) still stops it calling the app; the platforms here stop the timer itself.
         @param milliseconds  the period, in milliseconds, at least 1
         @param tick          the call made on the main thread each period
         @return              a token for CancelTimer; never 0 */
     virtual int AddTimer(int milliseconds, std::function<void()> tick)
     {
-        const int  token           = ++next_fallback_token_;
-        const auto cancelled       = std::make_shared<bool>(false);
-        fallback_cancelled_[token] = cancelled;
-        StartTimer(milliseconds, [cancelled, tick = std::move(tick)] {
-            if (!*cancelled)
+        const int  token          = ++next_fallback_token_;
+        const auto canceled       = std::make_shared<bool>(false);
+        fallback_canceled_[token] = canceled;
+        StartTimer(milliseconds, [canceled, tick = std::move(tick)] {
+            if (!*canceled)
             {
                 tick();
             }
@@ -371,15 +371,15 @@ class AppPlatform
     }
 
     /** A timer AddTimer started stopped: its tick is not called again, not even one already due. A token that is
-        already cancelled, or never was one, is ignored.
+        already canceled, or never was one, is ignored.
         @param token  a token AddTimer gave */
     virtual void CancelTimer(int token)
     {
-        const auto it = fallback_cancelled_.find(token);
-        if (it != fallback_cancelled_.end())
+        const auto it = fallback_canceled_.find(token);
+        if (it != fallback_canceled_.end())
         {
             *it->second = true;
-            fallback_cancelled_.erase(it);
+            fallback_canceled_.erase(it);
         }
     }
 
@@ -601,6 +601,6 @@ class AppPlatform
 
   private:
     int                                  next_fallback_token_{0}; ///< the last token AddTimer's default gave.
-    std::map<int, std::shared_ptr<bool>> fallback_cancelled_;     ///< the default AddTimer's timers' cancel flags.
+    std::map<int, std::shared_ptr<bool>> fallback_canceled_;      ///< the default AddTimer's timers' cancel flags.
 };
 } // namespace reckless::app

@@ -54,7 +54,7 @@ struct DeviceInfo
         lists, never by opening a stream; ChannelNames.h says what each back end reads and what it cannot. Where a name
         is a speaker position ("FL"; ALSA's channel map) it says what the driver declares the channel carries, which on
         an interface that is not a speaker layout is its default and no label. Appended after the older fields so a
-        positional initialiser of those still means what it did. */
+        positional initializer of those still means what it did. */
     std::vector<std::string> input_channel_names;
     std::vector<std::string> output_channel_names; ///< the same for the output channels (`input_channel_names`)
 

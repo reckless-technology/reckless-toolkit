@@ -2,7 +2,7 @@
 // beside the rows only while some are hidden; a paint asking the model for the rows that show and no others, however
 // many there are; the selection by keys and by the pointer, single and in ranges; the clicks; the wheel; a row
 // scrolled into view; an engine's log kept at its bottom as rows arrive unless the person has scrolled up; the
-// selection copied as text; and a cell's own colours.
+// selection copied as text; and a cell's own colors.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -26,7 +26,7 @@ namespace view = reckless::view;
 using view::Key;
 using view::ListView;
 
-/** Rows of three cells, "r<row>c<column>", counting every cell asked for; a cell's colour and fill where a test sets
+/** Rows of three cells, "r<row>c<column>", counting every cell asked for; a cell's color and fill where a test sets
     them. */
 class CountingModel final : public view::ListModel
 {
@@ -423,7 +423,7 @@ TEST(ListView, TheSelectionCopiesAsTabbedLines)
     EXPECT_EQ(copied, "kept") << "nothing selected, nothing copied";
 }
 
-TEST(ListView, ACellCarriesItsOwnColoursAndAModelMayPaintARowWhole)
+TEST(ListView, ACellCarriesItsOwnColorsAndAModelMayPaintARowWhole)
 {
     ListScene s(10);
     s.list.SetSelectionMode(ListView::SelectionMode::kSingle);
@@ -432,8 +432,8 @@ TEST(ListView, ACellCarriesItsOwnColoursAndAModelMayPaintARowWhole)
     s.list.Select(2);
     TextRecordingCanvas c;
     reckless::view::PaintTree(s.root, c);
-    const ListView::Style &style     = s.list.style();
-    const auto             colour_of = [&](const std::string &text) -> std::optional<Color> {
+    const ListView::Style &style    = s.list.style();
+    const auto             color_of = [&](const std::string &text) -> std::optional<Color> {
         for (const TextRecordingCanvas::Drawn &d : c.texts)
         {
             if (d.text == text)
@@ -443,11 +443,11 @@ TEST(ListView, ACellCarriesItsOwnColoursAndAModelMayPaintARowWhole)
         }
         return std::nullopt;
     };
-    EXPECT_EQ(colour_of("r0c1"), style.text);
-    EXPECT_EQ(colour_of("r1c1"), Color::FromRgb(255, 0, 0)) << "the model's colour for the cell";
-    EXPECT_EQ(colour_of("r1c0"), style.text) << "and only that cell";
-    EXPECT_EQ(colour_of("r2c0"), style.selected_text) << "a selected row";
-    EXPECT_FALSE(colour_of("r3c0").has_value()) << "the model painted row 3 itself";
+    EXPECT_EQ(color_of("r0c1"), style.text);
+    EXPECT_EQ(color_of("r1c1"), Color::FromRgb(255, 0, 0)) << "the model's color for the cell";
+    EXPECT_EQ(color_of("r1c0"), style.text) << "and only that cell";
+    EXPECT_EQ(color_of("r2c0"), style.selected_text) << "a selected row";
+    EXPECT_FALSE(color_of("r3c0").has_value()) << "the model painted row 3 itself";
     const auto filled = [&](RectI area, Color colour) {
         for (const TextRecordingCanvas::Fill &f : c.fills)
         {
@@ -462,5 +462,5 @@ TEST(ListView, ACellCarriesItsOwnColoursAndAModelMayPaintARowWhole)
     EXPECT_TRUE(filled({0, 62, 300, 20}, style.selection)) << "the selection behind row 2";
     EXPECT_TRUE(filled({0, 82, 300, 20}, Color::FromRgb(0, 255, 0))) << "the model's row";
     EXPECT_TRUE(filled({0, 0, 300, 22}, style.header_background));
-    EXPECT_TRUE(colour_of("White") == style.header_text);
+    EXPECT_TRUE(color_of("White") == style.header_text);
 }

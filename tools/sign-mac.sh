@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Developer ID signing and notarisation for a product's macOS release, on a keychain of the job's own that holds the
+# Developer ID signing and notarization for a product's macOS release, on a keychain of the job's own that holds the
 # identities for the job alone - so the runner keeps no certificate, and a runner rebuilt signs with no setup. Any
 # product's release runs it from wherever it holds the toolkit (external/reckless-toolkit/tools/sign-mac.sh); it finds
 # what it carries beside it by its own directory.
@@ -98,7 +98,7 @@ notarize)
     field() { printf '%s' "$result" | python3 -c "import json,sys; print(json.load(sys.stdin).get('$1',''))" 2>/dev/null || true; }
     id=$(field id)
     status=$(field status)
-    echo "notarisation $id: ${status:-$(field message)}"
+    echo "notarization $id: ${status:-$(field message)}"
     if [ -z "$status" ] && [ -n "$id" ]; then
         rm -f "$key"
         echo "::error::Apple's notary service had not finished with $pkg after $wait (submission $id): not a rejection - it is still in Apple's queue. Its outcome: xcrun notarytool info $id with the API key; a release run again once it is accepted notarises in minutes" >&2

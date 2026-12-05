@@ -11,7 +11,7 @@ artwork - icons, chess pieces - and sets text in columns, a log or an engine's o
 | `gfx::SvgImage` (`gfx/SvgImage.h`) | a product's own drawings | the SVG specification's, as a browser draws them |
 
 Both read the text through `gfx::SvgSyntax` (`gfx/SvgSyntax.h`): the XML as a tree of elements, refusing text,
-entities, CDATA and doctypes, and the numbers, colours and references in the attributes, read whatever the process's
+entities, CDATA and doctypes, and the numbers, colors and references in the attributes, read whatever the process's
 locale. Neither draws anything it has not been taught to draw as its rules say: each refuses a document outside its
 subset with the reason - the element, the attribute or the text by name - so a drawing that needs more fails where it
 is read, in a suite, rather than drawing wrong in a window.
@@ -29,14 +29,14 @@ is read, in a suite, rather than drawing wrong in a window.
 - fill, fill-opacity, fill-rule, stroke, stroke-width, stroke-opacity, stroke-linejoin, stroke-linecap,
   stroke-miterlimit (4, the specification's default), stroke-dasharray - all inherited down the tree - and opacity,
   which draws the element and everything in it as one layer;
-- colours `#rgb`, `#rrggbb`, black, white, `none` and `url(#id)` of a gradient.
+- colors `#rgb`, `#rrggbb`, black, white, `none` and `url(#id)` of a gradient.
 
 A gradient in the shape's bounds is exact for any box, square or not: the blend is linear in the box's units, so it is
 linear in the shape's, and the reader hands the canvas the one gradient between two points of the shape's units that
-gives every point the colour the box's units give it - its lines of one colour slanted as a wide box slants them.
+gives every point the color the box's units give it - its lines of one color slanted as a wide box slants them.
 
 The fill rule is a property of `gfx::Path` (`Path::SetFillRule`, the non-zero rule unless a path asks for even-odd),
-which the Skia canvas hands to Skia and `Path::Contains` honours.
+which the Skia canvas hands to Skia and `Path::Contains` honors.
 
 ### Drawing one
 
@@ -44,7 +44,7 @@ which the Skia canvas hands to Skia and `Path::Contains` honours.
 #include "SvgImage.h"
 
 const auto king = reckless::gfx::SvgImage::Parse(text, &error); // none, with the reason, for what it does not draw
-king->DrawIn(canvas, square);              // the viewBox fitted into the square, its aspect kept, centred
+king->DrawIn(canvas, square);              // the viewBox fitted into the square, its aspect kept, centered
 king->Draw(canvas, transform);             // or through any transform from the drawing's units
 ```
 
@@ -56,7 +56,7 @@ with the transform the drawing is drawn through, so a piece drawn at 40 pixels a
 
 The Skia suite draws a set of piece SVGs, two kept as fixtures (`tests/svg/wK.svg`, `tests/svg/bN.svg`) and every one
 in the directory `RECKLESS_SVG_PIECES` names, into transparent squares of 64 and 160 pixels and holds each to an opaque
-body in the piece's colour, a dark outline and transparent corners, covering the same share of the square at both sizes.
+body in the piece's color, a dark outline and transparent corners, covering the same share of the square at both sizes.
 With `RECKLESS_SCREENSHOT_DIR` set too it writes them on light and dark squares at 96 pixels, and every piece at 48:
 
 ![The twelve pieces drawn by SvgImage on the Skia canvas](svg-pieces.png)
@@ -98,5 +98,5 @@ suite measures and draws the serif's text before and after, pixel for pixel.
 
 The two files are the static OTFs of Monaspace's release v1.400, unmodified, under the SIL Open Font License 1.1 with
 the reserved names "Monaspace" and "Xenon" - so a copy that is changed in any way, subset or converted, may not keep
-those names. Their licence, `assets/fonts/monaspace/OFL.txt`, goes with every copy, as the serif's does
+those names. Their license, `assets/fonts/monaspace/OFL.txt`, goes with every copy, as the serif's does
 (`assets/fonts/OFL.txt`); the toolkit's `NOTICE` names the release and its hash.

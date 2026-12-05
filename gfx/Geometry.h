@@ -8,7 +8,7 @@ namespace reckless::gfx
 {
 /**
     The panels' geometry, written against no toolkit: a point, a rectangle and an affine transform, on ints for
-    layout and floats for drawing. The arithmetic is the series' layout's, to the last rounding - a rectangle's centre
+    layout and floats for drawing. The arithmetic is the series' layout's, to the last rounding - a rectangle's center
     halves its size in its own type, a strip taken off one side is held to what there is, a size never goes below
     zero, a float rectangle reaches whole pixels by rounding half to even - so a panel laid out through these lands
     every component on the pixel it always did.
@@ -176,20 +176,20 @@ template <typename T> class Rect
         return y_ + h_;
     }
 
-    /** The centre, the size halved in the rectangle's own type (an int rectangle's centre rounds down).
-        @return the horizontal centre */
+    /** The center, the size halved in the rectangle's own type (an int rectangle's center rounds down).
+        @return the horizontal center */
     constexpr T CentreX() const noexcept
     {
         return x_ + w_ / static_cast<T>(2);
     }
 
-    /** @return the vertical centre */
+    /** @return the vertical center */
     constexpr T CentreY() const noexcept
     {
         return y_ + h_ / static_cast<T>(2);
     }
 
-    /** @return the centre */
+    /** @return the center */
     constexpr Point<T> Centre() const noexcept
     {
         return {CentreX(), CentreY()};
@@ -252,12 +252,12 @@ template <typename T> class Rect
         return {T{}, T{}, w_, h_};
     }
 
-    /** This rectangle moved to a centre.
-        @param centre  the new centre
+    /** This rectangle moved to a center.
+        @param center  the new center
         @return        the rectangle, its size kept */
-    constexpr Rect WithCentre(Point<T> centre) const noexcept
+    constexpr Rect WithCentre(Point<T> center) const noexcept
     {
-        return {centre.x - w_ / static_cast<T>(2), centre.y - h_ / static_cast<T>(2), w_, h_};
+        return {center.x - w_ / static_cast<T>(2), center.y - h_ / static_cast<T>(2), w_, h_};
     }
 
     /** This rectangle at another width.
@@ -285,10 +285,10 @@ template <typename T> class Rect
         return {x_, y_, width, height};
     }
 
-    /** This rectangle at another size about the same centre.
+    /** This rectangle at another size about the same center.
         @param width   the new width
         @param height  the new height
-        @return        the rectangle, its centre kept (to the type's rounding) */
+        @return        the rectangle, its center kept (to the type's rounding) */
     constexpr Rect WithSizeKeepingCentre(T width, T height) const noexcept
     {
         return {x_ + (w_ - width) / static_cast<T>(2), y_ + (h_ - height) / static_cast<T>(2), width, height};
@@ -378,7 +378,7 @@ template <typename T> class Rect
     /** Larger by `dx` each side and `dy` top and bottom, never smaller than nothing.
         @param dx  how much to add at the left and at the right
         @param dy  how much to add at the top and at the bottom
-        @return    the rectangle, its centre kept */
+        @return    the rectangle, its center kept */
     constexpr Rect Expanded(T dx, T dy) const noexcept
     {
         return {x_ - dx, y_ - dy, std::max(T{}, w_ + dx * 2), std::max(T{}, h_ + dy * 2)};
@@ -386,7 +386,7 @@ template <typename T> class Rect
 
     /** Larger by `delta` on every side, never smaller than nothing.
         @param delta  how much to add at each edge
-        @return       the rectangle, its centre kept */
+        @return       the rectangle, its center kept */
     constexpr Rect Expanded(T delta) const noexcept
     {
         return Expanded(delta, delta);
@@ -395,7 +395,7 @@ template <typename T> class Rect
     /** Smaller by `dx` each side and `dy` top and bottom, never smaller than nothing.
         @param dx  how much to take off at the left and at the right
         @param dy  how much to take off at the top and at the bottom
-        @return    the rectangle, its centre kept */
+        @return    the rectangle, its center kept */
     constexpr Rect Reduced(T dx, T dy) const noexcept
     {
         return Expanded(-dx, -dy);
@@ -403,7 +403,7 @@ template <typename T> class Rect
 
     /** Smaller by `delta` on every side, never smaller than nothing.
         @param delta  how much to take off at each edge
-        @return       the rectangle, its centre kept */
+        @return       the rectangle, its center kept */
     constexpr Rect Reduced(T delta) const noexcept
     {
         return Reduced(delta, delta);

@@ -1,6 +1,6 @@
 name: build
 
-# The check on every pull request and on demand, sized to the change. Documentation alone (Markdown, docs/, the licence
+# The check on every pull request and on demand, sized to the change. Documentation alone (Markdown, docs/, the license
 # and notice, the ignore file, the editor settings, the Doxyfile and its README filter) builds nothing; anything else
 # configures the toolkit top-level and builds and runs every suite on the three platforms - Linux with gcc, its window
 # suites on Xvfb's display; Windows with MSVC; macOS universal, every binary held to both slices and to the macOS floor
@@ -9,12 +9,12 @@ name: build
 # on this checkout of it and builds a few of each one's targets (the consumers job); and measures coverage. The
 # formatting, the documents' links and index, and the source documentation are checked whatever changed. The last job,
 # "CI", is the one check the ruleset on main requires: green when every job the run needed passed or was not needed,
-# red when any failed or was cancelled.
+# red when any failed or was canceled.
 #
 # Every job runs on a GitHub-hosted runner, its image pinned - ubuntu-24.04, windows-2025 and macos-15, each on a
-# fresh machine - as the three app repositories do. This repository is public, and the organisation's self-hosted
+# fresh machine - as the three app repositories do. This repository is public, and the organization's self-hosted
 # pool does not serve public repositories at all: a job queued for it here would wait for ever. A public repository
-# pays nothing for the hosted images, which is what made the old arrangement (the organisation's own machines, to
+# pays nothing for the hosted images, which is what made the old arrangement (the organization's own machines, to
 # keep a hosted macOS minute from billing as ten) unnecessary as well as unworkable. .github/actions/cpp installs
 # what an image lacks. Nothing is kept between runs: each job builds from nothing and fetches what it needs.
 #
@@ -39,7 +39,7 @@ on:
         type: boolean
         default: false
 
-# The token reads the repository and nothing else: every job runs on the organisation's own machines, where an action is
+# The token reads the repository and nothing else: every job runs on the organization's own machines, where an action is
 # code run with the runner's credentials on a kept workspace. .github/dependabot.yml opens a pull request when a pinned
 # action's major moves.
 permissions:
@@ -67,7 +67,7 @@ jobs:
         with:
           fetch-depth: 0
           clean: false
-      # Every commit in the organisation is authored and committed as Jonny Reckless <jonny@recklesstechnology.com>, so
+      # Every commit in the organization is authored and committed as Jonny Reckless <jonny@recklesstechnology.com>, so
       # a pull request carrying a commit under any other identity - another address, a bot, GitHub's own for a merge
       # made with the Update branch button - goes red here before anything builds, documentation alone included. The
       # commits are those the pull request adds to its base. The hooks under .githooks make the same check on a clone.
@@ -372,7 +372,7 @@ jobs:
 
   # Line coverage of the parts the toolkit's own suites test - core/, gfx/ (not its Skia canvas), input/ (not the
   # translation units that meet a platform's controllers, which only a controller exercises: the suites hold every
-  # decision of the back ends in the headers instead), look/, view/, net/, update/ and licence/ - from an instrumented, unoptimised gcc build with nothing windowed, every suite run but the
+  # decision of the back ends in the headers instead), look/, view/, net/, update/ and licence/ - from an instrumented, unoptimized gcc build with nothing windowed, every suite run but the
   # device suite (whose test devices are the linux job's), and gcovr reading the counters, red under the floor. CMake's
   # instrumented compiler-identification stubs (CMakeFiles/<version>/CompilerId*), which have no source and stop gcov,
   # and the fetched dependencies' objects are left out of gcovr's search. The floor, 90 % (Jonny, 2026-11-22), is
@@ -529,7 +529,7 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           if echo "$RESULTS" | jq -e '[.[] | .result] | any(. == "failure" or . == "cancelled")' > /dev/null; then
-            echo "A job failed or was cancelled." >&2
+            echo "A job failed or was canceled." >&2
             exit 1
           fi
           echo "Green."

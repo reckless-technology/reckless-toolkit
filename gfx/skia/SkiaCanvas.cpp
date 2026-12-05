@@ -177,8 +177,8 @@ Run Shape(const Font &font, const SkFont &sk, std::string_view text)
     return run;
 }
 
-/** @param c  the colour
-    @return   the same colour as Skia's 32-bit word */
+/** @param c  the color
+    @return   the same color as Skia's 32-bit word */
 SkColor SkColorOf(Color c)
 {
     return SkColorSetARGB(c.alpha(), c.red(), c.green(), c.blue());
@@ -351,7 +351,7 @@ void SetMonospaceFaces(std::span<const std::uint8_t> regular_font, std::span<con
 
 namespace
 {
-std::atomic<bool> is_skia_initialised{false}; ///< InitialiseSkia() has run in this process
+std::atomic<bool> is_skia_initialized{false}; ///< InitialiseSkia() has run in this process
 } // namespace
 
 void InitialiseSkia()
@@ -360,7 +360,7 @@ void InitialiseSkia()
     // guard's check, and sets the flag once Skia's routines are chosen.
     static const bool is_started = [] {
         SkGraphics::Init();
-        is_skia_initialised.store(true, std::memory_order_release);
+        is_skia_initialized.store(true, std::memory_order_release);
         return true;
     }();
     static_cast<void>(is_started);
@@ -368,7 +368,7 @@ void InitialiseSkia()
 
 bool IsSkiaInitialised() noexcept
 {
-    return is_skia_initialised.load(std::memory_order_acquire);
+    return is_skia_initialized.load(std::memory_order_acquire);
 }
 
 Image DecodeImage(std::span<const std::uint8_t> encoded)
@@ -484,8 +484,8 @@ std::vector<std::uint8_t> EncodePng(const Image &image)
 /** The brush, the font and the resampling in force: what Save() keeps and Restore() brings back. */
 struct SkiaCanvas::State
 {
-    Color                   color{colors::kBlack};           ///< the solid colour; used when there is no gradient
-    std::optional<Gradient> gradient;                        ///< the gradient; none for the solid colour
+    Color                   color{colors::kBlack};           ///< the solid color; used when there is no gradient
+    std::optional<Gradient> gradient;                        ///< the gradient; none for the solid color
     float                   opacity{1.0f};                   ///< what everything drawn is multiplied by, 0 to 1
     Font                    font{};                          ///< the font text is drawn in
     Resampling              resampling{Resampling::kMedium}; ///< how images are resampled when scaled
@@ -499,7 +499,7 @@ struct SkiaCanvas::Impl
     State              state;        ///< the state in force
     std::vector<State> saved;        ///< the states Save() pushed, the newest last
 
-    /** @return the paint for the colour or gradient, at the state's opacity, antialiased */
+    /** @return the paint for the color or gradient, at the state's opacity, antialiased */
     SkPaint Brush() const
     {
         SkPaint paint;

@@ -55,8 +55,8 @@ struct LogFrequencyFrame
         @param c       the canvas, in the view's local pixels
         @param bounds  the screen's rectangle, the view's whole bounds
         @param plot    the plot's rectangle, from PlotBounds
-        @param ink     the colour of the grid, the rim and the figures
-        @param screen  the screen's colour */
+        @param ink     the color of the grid, the rim and the figures
+        @param screen  the screen's color */
     void DrawScreen(gfx::Canvas &c, gfx::RectF bounds, gfx::RectF plot, gfx::Color ink, gfx::Color screen) const
     {
         c.SetColor(screen.WithAlpha(0.9f));

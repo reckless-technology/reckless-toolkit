@@ -16,7 +16,7 @@
 namespace reckless::test
 {
 /** A canvas that draws nothing and records each text drawn - its string, its box in the root's coordinates and its
-    colour - and each rectangle filled, the transform's translation applied. Measures text as `pitch` pixels a code
+    color - and each rectangle filled, the transform's translation applied. Measures text as `pitch` pixels a code
     point. */
 class TextRecordingCanvas final : public gfx::Canvas
 {
@@ -26,14 +26,14 @@ class TextRecordingCanvas final : public gfx::Canvas
     {
         std::string text;   ///< the UTF-8 text
         gfx::RectF  area;   ///< its box, in the root's coordinates
-        gfx::Color  colour; ///< the brush's colour
+        gfx::Color  colour; ///< the brush's color
     };
 
     /** A rectangle the canvas was asked to fill. */
     struct Fill
     {
         gfx::RectI area;   ///< in the root's coordinates
-        gfx::Color colour; ///< the brush's colour
+        gfx::Color colour; ///< the brush's color
     };
 
     /** @param pitch  each code point's width, in pixels */

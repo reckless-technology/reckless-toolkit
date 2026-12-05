@@ -251,7 +251,7 @@ TEST(Cancellation, RunsTheHookInFlightOnceAndNeverAfterItGoes)
         EXPECT_EQ(aborted, 1);
     }
     EXPECT_TRUE(cancellation.cancelled());
-    // A hook hung on a cancellation already cancelled runs at once.
+    // A hook hung on a cancellation already canceled runs at once.
     const Cancellation::Watch late(cancellation, [&] { ++aborted; });
     EXPECT_EQ(aborted, 2);
 
@@ -287,7 +287,7 @@ TEST(LoopbackListener, AnswersTheRedirectAndHandsBackItsTarget)
     EXPECT_NE(callback_answer.find("Back in the plugin."), std::string::npos);
 }
 
-TEST(LoopbackListener, StopsWaitingWhenCancelledOrTimedOut)
+TEST(LoopbackListener, StopsWaitingWhenCanceledOrTimedOut)
 {
     reckless::net::LoopbackListener listener;
     ASSERT_TRUE(listener.ok()) << listener.error();

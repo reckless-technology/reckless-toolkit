@@ -121,7 +121,7 @@ inline Sha256Digest Sha256(std::string_view text)
 }
 
 /** `bytes` in base64url with no padding (RFC 4648 section 5, as RFC 7636 asks of a PKCE challenge and as a verifier is
-    spelt): the core's standard base-64 with '+' as '-', '/' as '_' and the '=' dropped.
+    spelled): the core's standard base-64 with '+' as '-', '/' as '_' and the '=' dropped.
     @param bytes  the bytes
     @return       the text, every character unreserved in a URL */
 inline std::string Base64Url(std::span<const std::uint8_t> bytes)

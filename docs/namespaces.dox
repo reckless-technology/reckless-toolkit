@@ -11,7 +11,7 @@
 /** @namespace reckless
     The toolkit: the namespaces of the core, the drawing layer, the
     look, the views, the panel, the windows, the app's platform, the audio device layer, the controller layer, the
-    network, the update check and the licence. */
+    network, the update check and the license. */
 
 /** @namespace reckless::app
     An app's platform layer (app/): the application behind its platform seam, where a window goes, and the audio
@@ -85,11 +85,11 @@
     (cmake/RecklessEmbed.cmake writes the table). */
 
 /** @namespace reckless::gfx
-    The drawing layer (gfx/), header only: geometry, colour, paths, text, the canvas and the meters' artwork, with
+    The drawing layer (gfx/), header only: geometry, color, paths, text, the canvas and the meters' artwork, with
     Skia beneath it in gfx/skia. */
 
 /** @namespace reckless::gfx::colors
-    Named colours every canvas knows. */
+    Named colors every canvas knows. */
 
 /** @namespace reckless::gfx::detail
     The drawing layer's internals. */
@@ -115,8 +115,8 @@
     An XInput controller's state as a device's controls, with none of Windows' headers (input/win/XInputPads.h). */
 
 /** @namespace reckless::licence
-    The licence (licence/): its text and its Ed25519 signature checked against the public keys a build holds, offline,
-    the licence a machine keeps for every product on it, and the build's demo switch. */
+    The license (licence/): its text and its Ed25519 signature checked against the public keys a build holds, offline,
+    the license a machine keeps for every product on it, and the build's demo switch. */
 
 /** @namespace reckless::look
     The series' look (look/): its metrics and palettes, and every piece of it drawn on a canvas - the knob, the plates,

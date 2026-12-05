@@ -108,7 +108,7 @@ modifier keys in it.
 **X's auto-repeat sends a release before each repeated press.** A window asking for raw keys therefore also asks the
 server for *detectable auto-repeat* (`XkbSetDetectableAutoRepeat`), which has the server leave that release out, so a
 key held arrives as a run of presses as it does on the other two platforms. Where the server refuses - which no
-server since XFree86 4 does - the release is recognised instead by the press that follows it: auto-repeat's two
+server since XFree86 4 does - the release is recognized instead by the press that follows it: auto-repeat's two
 events name the same key, in the same window, at the same millisecond
 (`window::IsX11AutoRepeatRelease`), and the release is passed over.
 

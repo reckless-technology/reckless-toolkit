@@ -95,7 +95,7 @@ bool NamesExtension(const char *extensions, const char *name) noexcept
     from the display alone, before any context is made, so a machine that has only llvmpipe - CI's runners, which are
     also the machines the chess matches run on - never starts a software rasteriser's threads for a window. Asked
     through the device query, which a driver without it (NVIDIA's names no such extension) answers no to.
-    @param display     the initialised EGL display
+    @param display     the initialized EGL display
     @param client_extensions  EGL's client extensions
     @return            true when the device is software */
 bool IsSoftwareDevice(EGLDisplay display, const char *client_extensions) noexcept
@@ -120,7 +120,7 @@ bool IsSoftwareDevice(EGLDisplay display, const char *client_extensions) noexcep
 /** The config a window of `visual` is drawn to with desktop GL: one whose native visual is the window's own - the
     window was made with its parent's visual, and keeps it - with eight bits of red, green and blue, eight of stencil
     where one has them, and the fewest depth bits and samples of the rest, since Skia draws with neither.
-    @param display  the initialised EGL display
+    @param display  the initialized EGL display
     @param visual   the window's visual
     @param config   set to the config chosen
     @return         true when there is one */
@@ -180,7 +180,7 @@ bool ChooseConfig(EGLDisplay display, Visual *visual, EGLConfig &config) noexcep
     the context EGL makes by itself where not. EGL 1.5's own attributes are asked first and EGL_KHR_create_context's
     flags after: EGL_EXT_create_context_robustness's attributes are for OpenGL ES alone, and every driver measured
     refused them for desktop GL (Mesa 25.2.8 on Intel and llvmpipe, NVIDIA 580.178.04; jonny-precision, 2026-11-08).
-    @param display     the initialised EGL display, the GL API bound
+    @param display     the initialized EGL display, the GL API bound
     @param config      the config
     @param is_egl_1_5  whether the display is EGL 1.5 or later
     @param extensions  the display's extensions

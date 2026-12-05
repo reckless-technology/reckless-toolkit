@@ -10,8 +10,8 @@
 
 set(skia_url "https://github.com/JetBrains/skia-pack/releases/download/${RECKLESS_SKIA_TAG}/Skia-${RECKLESS_SKIA_TAG}")
 
-# The two licences of what a module links that the pack does not carry, for a product's third-party notices (its script
-# reads them from here): Skia's own, from the source tree of the commit the pack was built from, which its colour
+# The two licenses of what a module links that the pack does not carry, for a product's third-party notices (its script
+# reads them from here): Skia's own, from the source tree of the commit the pack was built from, which its color
 # management, skcms, shares; and the Chromium source tree's, at the revision the zlib commit Skia's DEPS names was
 # copied from, which governs the SIMD routines in that zlib. Each a single file at its pinned commit, with its hash, not
 # extracted.
@@ -176,7 +176,7 @@ endif()
 
 # The child window that shows a panel in a host's window on Skia (window/: an NSView on macOS, an HWND on Windows, an
 # X11 window on the host's run loop on Linux). reckless_window_api is its header alone, for an adapter - the window's
-# headers (reckless_window_headers: the shell, which offers the machine's licence and the update check) with the
+# headers (reckless_window_headers: the shell, which offers the machine's license and the update check) with the
 # canvas on Skia; reckless_window the window compiled once, for the tools; a plug-in module takes the window through
 # reckless_module_window().
 add_library(reckless_window_api INTERFACE)

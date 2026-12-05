@@ -1,8 +1,8 @@
 // The views that show many lines, drawn on Skia in the series' look (panel/ListStyles.h): a list's header on the
-// panel's colour, its rows on the plate's, every other row striped, the selected row lit in the accent and its cells'
+// panel's color, its rows on the plate's, every other row striped, the selected row lit in the accent and its cells'
 // text drawn in the serif; lines of text wrapped where Skia's own measure says they fit, the selection behind them in
 // the accent and the caret in it; and, when RECKLESS_SCREENSHOT_DIR is set, the review image of each - a game's moves,
-// an engine's analysis lines with their scores coloured, a crosstable and an engine's log kept at its bottom; a game's
+// an engine's analysis lines with their scores colored, a crosstable and an engine's log kept at its bottom; a game's
 // score as text, part of it selected, and a position's notation being edited.
 #include <cstdint>
 #include <cstdlib>
@@ -79,7 +79,7 @@ class MeasuringHost final : public view::Host
     }
 };
 
-/** Rows of text cells from a table, with a colour per cell where the function gives one. */
+/** Rows of text cells from a table, with a color per cell where the function gives one. */
 class TableModel final : public view::ListModel
 {
   public:
@@ -203,12 +203,12 @@ TEST(ListViewOnSkia, TheHeaderTheRowsAndTheSelectionLandInThePalette)
     Surface         s(240, 200);
     gfx::SkiaCanvas c(*s.surface->getCanvas());
     view::PaintTree(list, c);
-    EXPECT_EQ(s.At(236, 4), Sk(kPalette.panel)) << "the header on the panel's colour";
+    EXPECT_EQ(s.At(236, 4), Sk(kPalette.panel)) << "the header on the panel's color";
     const int row0 = 23 + 10;
     const int row1 = 23 + 21 + 10;
     const int row2 = 23 + 2 * 21 + 10;
     ASSERT_TRUE(list.scroll_bar().visible()) << "twelve rows do not fit: the bar takes the right 10 px";
-    EXPECT_TRUE(Near(s.At(215, row0), Sk(kPalette.plate))) << "a row on the plate's colour";
+    EXPECT_TRUE(Near(s.At(215, row0), Sk(kPalette.plate))) << "a row on the plate's color";
     EXPECT_TRUE(Near(s.At(215, row1), Blend(kPalette.plate, style.stripe))) << "every other row striped";
     EXPECT_TRUE(Near(s.At(215, row2), Blend(kPalette.plate, style.selection), 3)) << "the selected row in the accent";
 
@@ -249,7 +249,7 @@ TEST(ListViewOnSkia, ReviewImage)
     moves_list.SetSelectionMode(view::ListView::SelectionMode::kNone);
     moves_list.SetColumns({{"", 44, 1.0f, gfx::Justify::kCentredRight}, {"White", 0}, {"Black", 0}});
 
-    // An engine's analysis lines, the scores coloured by who they favour.
+    // An engine's analysis lines, the scores colored by who they favor.
     TableModel analysis;
     analysis.rows   = {{"24", "+0.42", "Be2 Nb6 Kb1 Rc8 h4 Nc4 Bxc4 Rxc4"},
                        {"24", "+0.31", "Kb1 Rc8 Nd5 Bxd5 exd5 Nb6 Bxb6 Qxb6"},

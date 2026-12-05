@@ -27,7 +27,7 @@ struct ListColumn
     gfx::Justify justify{gfx::Justify::kCentredLeft}; ///< where the cells' text sits in each cell
 };
 
-/** What a ListView shows, supplied by its owner: how many rows, and each row's cells as text in a colour, or the whole
+/** What a ListView shows, supplied by its owner: how many rows, and each row's cells as text in a color, or the whole
     row painted by the owner. The view asks only for the rows it paints, so a model of tens of thousands of rows costs
     what the rows on the screen cost. Read on the message thread. */
 class ListModel
@@ -50,10 +50,10 @@ class ListModel
         return {};
     }
 
-    /** The colour a cell's text is drawn in - a score's, a loss in red - or the style's.
+    /** The color a cell's text is drawn in - a score's, a loss in red - or the style's.
         @param row     the row, from 0
         @param column  the column, from 0
-        @return        the colour; empty for the style's (its text, or its selected text on a selected row) */
+        @return        the color; empty for the style's (its text, or its selected text on a selected row) */
     virtual std::optional<gfx::Color> CellColour(std::size_t row, std::size_t column) const
     {
         (void)row;
@@ -270,7 +270,7 @@ class RowSelection
 
 /**
     A list of many rows of one height, scrolled - an engine's log, a game's moves, an engine's analysis lines, a
-    tournament's crosstable. Virtualised: a paint asks the model (ListModel) for the rows the screen shows and no
+    tournament's crosstable. Virtualized: a paint asks the model (ListModel) for the rows the screen shows and no
     others, so tens of thousands of rows cost what the visible ones cost.
 
     The rows are a model's, as text in cells or painted whole; optional columns, each a fixed width or a share of what
@@ -1172,11 +1172,11 @@ class ListView final : public View
             {
                 continue;
             }
-            const gfx::Color colour =
+            const gfx::Color color =
                 model_->CellColour(row, column).value_or(selected ? style_.selected_text : style_.text);
             const gfx::Justify justify =
                 column < columns_.size() ? columns_[column].justify : gfx::Justify::kCentredLeft;
-            c.SetColor(colour);
+            c.SetColor(color);
             c.DrawText(text, cell.Reduced(style_.padding, 0).ToFloat(), justify, true);
         }
     }

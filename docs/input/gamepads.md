@@ -124,7 +124,7 @@ there. An axis resting at its minimum has only its positive half, measured over 
 maximum has only its negative half. Where a platform says what an axis is - XInput's triggers - the back end gives
 the rest and nothing is judged.
 
-That judgement has one limit, and it is named rather than hidden: **a stick held hard over at the moment its device
+That judgment has one limit, and it is named rather than hidden: **a stick held hard over at the moment its device
 appears is taken for an axis resting there.** It holds nothing down - no control is left stuck - and it has the one
 control that moving away from that end gives, until the device is plugged in again. On Linux and macOS the reading is
 taken as the device is opened; on Windows, from the device's first report, which most controllers send at once and a
@@ -134,7 +134,7 @@ few send only once something moves.
 
 A hat - a joystick's thumb switch, or a pad's cross where the platform reports it as one - is four controls, up,
 right, down and left, two of them down at once on a diagonal. A USB HID hat switch counts its positions clockwise
-from up, eight of them or four, and any value outside its range is the hat centred (`hid::HatOfSwitch`); Linux
+from up, eight of them or four, and any value outside its range is the hat centered (`hid::HatOfSwitch`); Linux
 reports each hat as two axes of its own, from -1 to 1.
 
 ### Names and stable ids
@@ -214,7 +214,7 @@ The policy needs no controller and no platform, and it is in headers no platform
 the raw keys' is ([window/RawKey.h](../../window/RawKey.h)):
 
 - [input/GamepadState.h](../../input/GamepadState.h) - the controls a device has said are down, an axis's two halves
-  through its thresholds, the judgement of where an axis rests, a hat's four directions, one device's readings
+  through its thresholds, the judgment of where an axis rests, a hat's four directions, one device's readings
   turned into edges (`GamepadDevice`), the devices a back end has open (`GamepadRoster`), the stable id, and an
   edge's time: a reading's time given to the edges it made (`StampEdges`), a platform's ticks in nanoseconds
   (`NanosecondsOfTicks`) and a stamp on a platform's own clock carried onto the steady clock (`OnTheGamepadClock`).

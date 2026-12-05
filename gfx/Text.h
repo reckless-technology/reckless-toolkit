@@ -12,15 +12,15 @@ enum class Justify : int
 {
     kLeft                = 1,  ///< against the left edge
     kRight               = 2,  ///< against the right edge
-    kHorizontallyCentred = 4,  ///< centred across
+    kHorizontallyCentred = 4,  ///< centered across
     kTop                 = 8,  ///< against the top edge
     kBottom              = 16, ///< against the bottom edge
-    kVerticallyCentred   = 32, ///< centred down
+    kVerticallyCentred   = 32, ///< centered down
     kCentred             = 36, ///< both ways
-    kCentredLeft         = 33, ///< at the left, centred vertically
-    kCentredRight        = 34, ///< at the right, centred vertically
-    kCentredTop          = 12, ///< centred across, at the top
-    kCentredBottom       = 20, ///< centred across, at the bottom
+    kCentredLeft         = 33, ///< at the left, centered vertically
+    kCentredRight        = 34, ///< at the right, centered vertically
+    kCentredTop          = 12, ///< centered across, at the top
+    kCentredBottom       = 20, ///< centered across, at the bottom
     kTopLeft             = 9,  ///< at the top left
     kTopRight            = 10, ///< at the top right
     kBottomLeft          = 17, ///< at the bottom left

@@ -42,7 +42,7 @@ namespace reckless::gfx
     - `<rect>` (x, y, width, height, rx), `<circle>` (cx, cy, r), `<line>` (x1, y1, x2, y2) and `<path>` (d of
       absolute M, L, A and Z), each with fill, stroke, stroke-width, stroke-linecap, stroke-opacity, opacity and a
       filter, ignored;
-    - colours `#rgb` and `#rrggbb`, `none`, and `url(#id)` of a gradient; plain numbers; an id on anything; comments.
+    - colors `#rgb` and `#rrggbb`, `none`, and `url(#id)` of a gradient; plain numbers; an id on anything; comments.
 
     And as the parser draws them: every outline is taken into the document's units through its groups' transforms,
     and a stroke's width with it, scaled by the root of the transform's determinant; an attribute a shape lacks is
@@ -50,9 +50,9 @@ namespace reckless::gfx
     own, the clip taken through the shape's own transforms - and a group itself never clips; a shape with no fill is
     filled black where its outline closes and not at all where it does not; a fill's alpha is times the opacity, a
     stroke's times the opacity and the stroke-opacity, a gradient's at every stop; a gradient's first stop, when it
-    sits past the start, is moved to the start - the parser puts a colour at the start by replacing the first one -
-    and its last, short of the end, is repeated at it, so the meters' vignette darkens from the centre; an arc's
-    endpoints become its centre and angles by the parser's own arithmetic, the outline carried on to the arc's end with
+    sits past the start, is moved to the start - the parser puts a color at the start by replacing the first one -
+    and its last, short of the end, is repeated at it, so the meters' vignette darkens from the center; an arc's
+    endpoints become its center and angles by the parser's own arithmetic, the outline carried on to the arc's end with
     a line; an outline that ends where it began is closed. Each shape is filled, then stroked, in the document's order.
 */
 class SvgArt : private SvgSyntax
@@ -116,7 +116,7 @@ class SvgArt : private SvgSyntax
     }
 
   private:
-    /** A fill or a stroke's paint: a solid colour or a gradient. */
+    /** A fill or a stroke's paint: a solid color or a gradient. */
     using Paint = std::variant<Color, Gradient>;
 
     /** A shape as it is drawn: its outline in the document's units, its fill and its stroke, and its clip. */
@@ -131,12 +131,12 @@ class SvgArt : private SvgSyntax
 
     /** Make a paint the canvas's brush.
         @param c      the canvas
-        @param paint  the colour or gradient */
+        @param paint  the color or gradient */
     static void SetPaint(Canvas &c, const Paint &paint)
     {
-        if (const auto *colour = std::get_if<Color>(&paint))
+        if (const auto *color = std::get_if<Color>(&paint))
         {
-            c.SetColor(*colour);
+            c.SetColor(*color);
         }
         else
         {
@@ -171,10 +171,10 @@ class SvgArt : private SvgSyntax
             y1{0.0f},        ///< its start y, as a fraction of the bounds
             x2{1.0f},        ///< its end x, as a fraction of the bounds
             y2{0.0f};        ///< its end y, as a fraction of the bounds
-        float cx{0.0f},      ///< the radial gradient's centre x, in the document's units
-            cy{0.0f},        ///< its centre y, in the document's units
+        float cx{0.0f},      ///< the radial gradient's center x, in the document's units
+            cy{0.0f},        ///< its center y, in the document's units
             r{0.0f};         ///< its radius, in the document's units
-        std::vector<std::pair<double, Color>> stops; ///< the stops, as an offset from 0 to 1 and a colour, in order
+        std::vector<std::pair<double, Color>> stops; ///< the stops, as an offset from 0 to 1 and a color, in order
     };
 
     /** Reads the document's text into the shapes it draws: the XML, then the definitions, then the drawing,
@@ -442,9 +442,9 @@ class SvgArt : private SvgSyntax
                     return Refuse("<stop> with children");
                 }
                 const std::string   *colour_text = stop.Find("stop-color");
-                std::optional<Color> colour =
+                std::optional<Color> color =
                     colour_text != nullptr ? HexColour(*colour_text) : std::optional<Color>(colors::kBlack);
-                if (!colour)
+                if (!color)
                 {
                     return Refuse("a stop-color that is not #rgb or #rrggbb: " + *colour_text);
                 }
@@ -469,7 +469,7 @@ class SvgArt : private SvgSyntax
                     offset *= percent ? 0.01f : 1.0f;
                 }
                 AddStop(def.stops, std::clamp(offset, 0.0f, 1.0f),
-                        colour->WithMultipliedAlpha(std::clamp(opacity, 0.0f, 1.0f)));
+                        color->WithMultipliedAlpha(std::clamp(opacity, 0.0f, 1.0f)));
             }
             if (def.stops.empty())
             {
@@ -488,28 +488,28 @@ class SvgArt : private SvgSyntax
             return true;
         }
 
-        /** A colour at `position`, as the parser's gradient adds one: at the start, the first replaced; anywhere else,
+        /** A color at `position`, as the parser's gradient adds one: at the start, the first replaced; anywhere else,
             inserted before the first stop past it.
             @param stops     the stops so far, in order of offset
             @param position  the offset, 0 to 1; 0 or less replaces the first
-            @param colour    the stop's colour */
-        static void AddStop(std::vector<std::pair<double, Color>> &stops, double position, Color colour)
+            @param color    the stop's color */
+        static void AddStop(std::vector<std::pair<double, Color>> &stops, double position, Color color)
         {
             if (position <= 0.0)
             {
                 if (stops.empty())
                 {
-                    stops.emplace_back(0.0, colour);
+                    stops.emplace_back(0.0, color);
                 }
                 else
                 {
-                    stops.front() = {0.0, colour};
+                    stops.front() = {0.0, color};
                 }
                 return;
             }
             const double at = std::min(1.0, position);
             const auto   it = std::find_if(stops.begin(), stops.end(), [at](const auto &s) { return s.first > at; });
-            stops.insert(it, {at, colour});
+            stops.insert(it, {at, color});
         }
 
         /** A clip-path's rectangles as one outline, untransformed.
@@ -600,7 +600,7 @@ class SvgArt : private SvgSyntax
             return true;
         }
 
-        /** `text` - a fill's or a stroke's - as the paint for the outline `path`, at `opacity`: none, a colour, or a
+        /** `text` - a fill's or a stroke's - as the paint for the outline `path`, at `opacity`: none, a color, or a
             gradient placed on the outline's bounds or in the document's units.
             @param text     the fill or stroke attribute
             @param path     the outline the paint is for
@@ -614,9 +614,9 @@ class SvgArt : private SvgSyntax
             {
                 return true;
             }
-            if (const auto colour = HexColour(text))
+            if (const auto color = HexColour(text))
             {
-                out = colour->WithMultipliedAlpha(opacity);
+                out = color->WithMultipliedAlpha(opacity);
                 return true;
             }
             const auto it = gradients_.find(UrlId(text));
@@ -647,7 +647,7 @@ class SvgArt : private SvgSyntax
                 g.end              = {bounds.x() + bounds.width() * def.x2, bounds.y() + bounds.height() * def.y2};
                 if (Same(g.start, g.end))
                 {
-                    out = stops.back().second; // no direction: the last colour, as the parser fills it
+                    out = stops.back().second; // no direction: the last color, as the parser fills it
                     return true;
                 }
             }
@@ -797,7 +797,7 @@ class SvgArt : private SvgSyntax
                     any  = true;
                     continue;
                 }
-                // An arc: its radii, its rotation, its two flags and its end, centred as the parser centres it.
+                // An arc: its radii, its rotation, its two flags and its end, centered as the parser centers it.
                 PointF radii, end;
                 double degrees = 0.0;
                 bool   large = false, sweep = false;
@@ -835,7 +835,7 @@ class SvgArt : private SvgSyntax
             return true;
         }
 
-        /** An SVG arc's endpoints as its centre, radii and angles - the start clockwise from twelve o'clock, and the
+        /** An SVG arc's endpoints as its center, radii and angles - the start clockwise from twelve o'clock, and the
             sweep - by the parser's own arithmetic, in double.
             @param x1        the start's x
             @param y1        the start's y
@@ -846,8 +846,8 @@ class SvgArt : private SvgSyntax
             @param sweep     the sweep flag
             @param rx        the horizontal radius, scaled up when the endpoints are too far apart
             @param ry        the vertical radius, scaled up with it
-            @param centre_x  the centre's x
-            @param centre_y  the centre's y
+            @param centre_x  the center's x
+            @param centre_y  the center's y
             @param start     the start angle, in radians clockwise from twelve o'clock
             @param delta     the sweep, in radians, signed */
         static void EndpointToCentre(double x1, double y1, double x2, double y2, double angle, bool large, bool sweep,

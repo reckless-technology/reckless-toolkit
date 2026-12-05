@@ -16,7 +16,7 @@ set(RECKLESS_ASIO_SDK_RELEASED "2025-10-15")
 set(RECKLESS_DR_LIBS_COMMIT "dfe8377631000664666519fdb83da193fd8037f4")
 set(RECKLESS_STB_COMMIT "1ee679ca2ef753a528db5ba6801e1067b40481b8")
 
-# Monocypher, whose Ed25519 checks a licence's signature.
+# Monocypher, whose Ed25519 checks a license's signature.
 set(RECKLESS_MONOCYPHER_VERSION "4.0.3")
 
 # The skia-pack release whose prebuilt Skia the panels draw through (skia/CMakeLists.txt fetches its libraries for the

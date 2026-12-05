@@ -107,7 +107,7 @@ constexpr WPARAM kFrameRuns = 1;
 constexpr UINT kDisplayClockGaveUpMessage = WM_APP + 20;
 
 /** How long the display clock's thread waits for its timer before looking again: a net under a wait that should
-    always end at the due time, so that a machine coming back from sleep with a timer that never signalled reads the
+    always end at the due time, so that a machine coming back from sleep with a timer that never signaled reads the
     compositor again rather than sitting there. It is not a frame period and nothing is paced by it. */
 constexpr DWORD kClockWaitsAtMostMilliseconds = 1000;
 
@@ -2431,7 +2431,7 @@ class WinChildWindow final : public ChildWindow, public WinSurface
         return ModeHertzOf(reading);
     }
 
-    /** Visible with every window above it, and its top-level window not minimised.
+    /** Visible with every window above it, and its top-level window not minimized.
         @return true when the window shows */
     bool Showing() const override
     {

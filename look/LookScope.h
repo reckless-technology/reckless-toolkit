@@ -39,15 +39,15 @@ namespace reckless::look
     has dipped below kArmFraction of the span's peak since the previous crossing, so the small crossings the
     harmonics and the ripple make are passed over and one crossing a cycle remains for most notes. And among the
     crossings that still qualify (a chord's), the one whose window best matches the trace shown last frame is taken -
-    the normalised dot product of the two, a stable trigger's memory - so the picture stays locked to the phase it had
+    the normalized dot product of the two, a stable trigger's memory - so the picture stays locked to the phase it had
     and moves only when the wave itself does; with no last trace the latest qualifying crossing is taken, and with no
     qualifying crossing at all the latest plain one. A periodic wave then stands still on the screen and a change of
     shape reads as a change of shape.
 
-    **The scale.** The trace is normalised to the recent peak - the shown window's peak through a filament that rises
+    **The scale.** The trace is normalized to the recent peak - the shown window's peak through a filament that rises
     at once and falls over kScaleFallSeconds (LampGlow: a scope's auto-range) with a floor at kScaleFloor - so the
     wave's shape fills the screen at any level; the level is the tubes' or the lamp's business, and the screen says
-    "shape". Silence, under kSilence, is a flat line at the centre. A centre line and two faint divisions above and
+    "shape". Silence, under kSilence, is a flat line at the center. A center line and two faint divisions above and
     below are the graticule; kInset keeps the trace off the screen's rounded edge.
 
     Everything drawn derives from the snapshot, the trigger and the scale; TriggerIndex is pure, so the tests hold it.
@@ -136,7 +136,7 @@ class Scope
             return candidates[num_candidates - 1];
         }
         // Several armed crossings (a chord's): the one whose window most resembles the trace shown last frame, by the
-        // normalised dot product, so the sweep keeps the phase it had; the latest on a tie.
+        // normalized dot product, so the sweep keeps the phase it had; the latest on a tie.
         double previous_energy = 0.0;
         for (double v : previous)
         {
@@ -259,9 +259,9 @@ class Scope
         @param c       the canvas drawn on
         @param bounds  the screen's bounds, in design pixels
         @param window  the samples a shown window holds
-        @param ink     the graticule's and the screen's hairline's colour, drawn at a fraction of its alpha
-        @param accent  the trace's colour
-        @param screen  the screen's colour */
+        @param ink     the graticule's and the screen's hairline's color, drawn at a fraction of its alpha
+        @param accent  the trace's color
+        @param screen  the screen's color */
     void Paint(gfx::Canvas &c, gfx::RectF bounds, int window, gfx::Color ink, gfx::Color accent, gfx::Color screen)
     {
         // The screen: a dark plate let into the panel, with a hairline of the ink round it.
@@ -270,7 +270,7 @@ class Scope
         c.SetColor(ink.WithAlpha(0.25f));
         c.DrawRoundedRect(bounds.Reduced(0.5f), static_cast<float>(kCornerRadius), 1.0f);
 
-        // The graticule: the centre line, and a division at half the range above and below it.
+        // The graticule: the center line, and a division at half the range above and below it.
         const auto  plot   = PlotBounds(bounds);
         const float mid_y  = plot.CentreY();
         const float half_y = plot.height() * 0.25f;
@@ -287,7 +287,7 @@ class Scope
 
         // The trace: the shown window from the trigger, one point per pixel column at most (a window of thousands of
         // samples across a few hundred pixels: the nearest sample to each column, so the path stays light and the
-        // wave's shape is what the eye reads), normalised to the range.
+        // wave's shape is what the eye reads), normalized to the range.
         const int end = std::min(static_cast<int>(span_.size()), trigger_ + window);
         const int n   = end - trigger_;
         c.SetColor(accent);
@@ -332,7 +332,7 @@ class Scope
         return trigger_;
     }
 
-    /** @return the range the trace is normalised to, an absolute sample value of at least kScaleFloor */
+    /** @return the range the trace is normalized to, an absolute sample value of at least kScaleFloor */
     double scale() const noexcept
     {
         return scale_;
@@ -343,7 +343,7 @@ class Scope
     std::vector<double> scratch_;            ///< the snapshot being taken, swapped with span_ once whole.
     std::vector<double> previous_;           ///< the window shown last frame: what the trigger locks to
     int                 trigger_{0};         ///< where the trace starts in span_.
-    double              scale_{kScaleFloor}; ///< the range the trace is normalised to.
+    double              scale_{kScaleFloor}; ///< the range the trace is normalized to.
     LampGlow            range_;              ///< the range's filament: up at once, down over kScaleFallSeconds.
     std::uint64_t       copied_count_{0};    ///< the source's count at the last snapshot.
     bool                copied_{false};      ///< true once a snapshot has been taken since Clear().

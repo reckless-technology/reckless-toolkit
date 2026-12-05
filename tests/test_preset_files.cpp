@@ -295,7 +295,7 @@ TEST(CorePresetFiles, TheDocumentsFolderIsThePlatforms)
 
 TEST(CorePresetFiles, TheMachinesSettingsFolderIsThePlatforms)
 {
-    // Where a licence every user of the machine shares is read (licence/'s Store): the machine's own settings,
+    // Where a license every user of the machine shares is read (licence/'s Store): the machine's own settings,
     // which an administrator writes and every user reads, never under the user's home.
     const std::filesystem::path folder = core::MachineSettingsFolder(core::kSuiteFolder);
     std::printf("  the machine's settings: %s\n", presets::TextOf(folder).c_str());

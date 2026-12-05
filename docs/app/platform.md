@@ -134,7 +134,7 @@ Windows and macOS window paths were not run when this was written.
 | Platform | The bar | The shortcuts |
 |---|---|---|
 | macOS | the screen's menu bar, after the app menu; each shortcut the item's key equivalent | the window takes a key that is one of the bar's shortcuts before the bar does (its `performKeyEquivalent`, which AppKit asks first) and hands it to the views as a key down; one no view takes reaches the window's `keyDown`, which chooses the entry; every other key, Command-Q among them, is AppKit's |
-| Windows | an HMENU on each window opened with `WindowOptions::menu_bar`, the content keeping its design size under it - the frame grows by the bar's row, the first bar set after the window opened (or while it was full screen) included, and only a maximised window gives the row out of its content, told as a resize; the shortcut's text after a tab | the top-level window's key messages: Ctrl or Alt with a key at its key down, a key that types at its character; a child window hands on the keys its views do not take once `ChildWindow::HandOnKeysTo` is called, and the menu a key with Alt asks for (`WM_SYSCOMMAND`'s `SC_KEYMENU`) with them |
+| Windows | an HMENU on each window opened with `WindowOptions::menu_bar`, the content keeping its design size under it - the frame grows by the bar's row, the first bar set after the window opened (or while it was full screen) included, and only a maximized window gives the row out of its content, told as a resize; the shortcut's text after a tab | the top-level window's key messages: Ctrl or Alt with a key at its key down, a key that types at its character; a child window hands on the keys its views do not take once `ChildWindow::HandOnKeysTo` is called, and the menu a key with Alt asks for (`WM_SYSCOMMAND`'s `SC_KEYMENU`) with them |
 | Linux | a drawn bar, `MenuBarView` ([MenuBarView.h](../../app/MenuBarView.h)), which `AppPlatform::MakeMenuBarView` makes and the app places across the top of its window; its menus the views' own popups | the top-level window's key presses, which a child window sends it when no view took the key |
 
 `AppPlatform::HasNativeMenuBar` says whether the platform shows the bar itself. On every platform the view with the
@@ -156,7 +156,7 @@ was.
 | Platform | Full screen | Back |
 |---|---|---|
 | Windows | borderless: the caption and the sizing frame taken off and `WS_POPUP` put on, the menu bar held off the window, and the window over the whole of the monitor it is most on (`MonitorFromWindow`, `GetMonitorInfo`'s `rcMonitor`, not its work area) at the top of the z-order, which puts the task bar under it; at once | the style, the extended style, the menu bar and the placement it had (`GetWindowPlacement`, `SetWindowPlacement`), at once |
-| macOS | the Mac's own: a full-screen space of the window's own (`toggleFullScreen:`, the collection behaviour `FullScreenPrimary`), which the green button, Control-Command-F and the Globe key's F take it to too; AppKit's animation, so begun when asked and told when it is done | the same, by `toggleFullScreen:` again or the person |
+| macOS | the Mac's own: a full-screen space of the window's own (`toggleFullScreen:`, the collection behavior `FullScreenPrimary`), which the green button, Control-Command-F and the Globe key's F take it to too; AppKit's animation, so begun when asked and told when it is done | the same, by `toggleFullScreen:` again or the person |
 | Linux | the window manager's (EWMH): `_NET_WM_STATE_FULLSCREEN` asked of it by a client message to the root window, the size hints let go, and its word heard back on the window's `_NET_WM_STATE` (`PropertyNotify`), so its own key is followed too; with no window manager that has it (none at all, as under `xvfb-run`, or one without EWMH), the window made undecorated (`_MOTIF_WM_HINTS`) over the whole X screen, at once | the window manager's, the size hints the owner's again; or the decoration, the hints, the place and the size the window had, at once |
 
 **Why borderless on Windows, not exclusive.** Exclusive full screen is a swap chain's, and the child window rasters on
@@ -177,7 +177,7 @@ mnemonic of their own.
 **Why the Mac's own, not a borderless window.** It is what every Mac app's full screen is - a space of its own the
 person swipes between, the menu bar and the Dock out of the way until the pointer reaches for them, the green button
 doing it - and nothing here needs what a borderless window would buy (no animation, staying on the desktop's space). So
-an app that opts in gets the platform's behaviour, its window `FullScreenPrimary`; an app that does not keeps
+an app that opts in gets the platform's behavior, its window `FullScreenPrimary`; an app that does not keeps
 `FullScreenAuxiliary`, its green button zooming as a JUCE Standalone's does. AppKit is asked not to add an Enter Full
 Screen item of its own to the app's View menu (`NSFullScreenMenuItemEverywhere`), only once a window that may go full
 screen opens, since the app places the toolkit's item there; a change asked for while AppKit's animation runs is
@@ -204,9 +204,9 @@ and a caller must then leave the window where it is.
 
 | Platform | Placed | The screens |
 |---|---|---|
-| macOS | the frame's top left (`setFrameOrigin:`, against Cocoa's y-up); refused while full screen or minimised | each `NSScreen`'s `visibleFrame`, y down, the main screen's first |
-| Linux | the **client area's** top left, as `Position` reads it (`XTranslateCoordinates`): the size hints given the place as an asked one (`USPosition`) with static gravity, then `XMoveWindow`; refused while full screen or minimised (`WM_STATE` iconic) | RandR's monitors (`XRRGetMonitors`, RandR 1.5), the primary first, each held to what the window manager says its panels leave of it |
-| Windows | the window rectangle's top left (`SetWindowPos` with no size, z-order or activation change), as `Position` reads it (`GetWindowRect`); put again if a `WM_DPICHANGED` moved it; refused while full screen or minimised | each monitor's work area (`GetMonitorInfo`'s `rcWork`, through `EnumDisplayMonitors`), the primary's first |
+| macOS | the frame's top left (`setFrameOrigin:`, against Cocoa's y-up); refused while full screen or minimized | each `NSScreen`'s `visibleFrame`, y down, the main screen's first |
+| Linux | the **client area's** top left, as `Position` reads it (`XTranslateCoordinates`): the size hints given the place as an asked one (`USPosition`) with static gravity, then `XMoveWindow`; refused while full screen or minimized (`WM_STATE` iconic) | RandR's monitors (`XRRGetMonitors`, RandR 1.5), the primary first, each held to what the window manager says its panels leave of it |
+| Windows | the window rectangle's top left (`SetWindowPos` with no size, z-order or activation change), as `Position` reads it (`GetWindowRect`); put again if a `WM_DPICHANGED` moved it; refused while full screen or minimized | each monitor's work area (`GetMonitorInfo`'s `rcWork`, through `EnumDisplayMonitors`), the primary's first |
 
 **What a window manager says on Linux.** X knows the monitors; only the window manager knows the panels. EWMH's
 `_NET_WORKAREA` is one rectangle for the whole desktop, which is exact where every panel sits on an edge of the
@@ -225,7 +225,7 @@ which may move its top left to where Windows suggests, so `SetPosition` puts the
 **A move is asked, not made.** A window manager has the last word on where a window goes, and may keep it on its work
 area or move it on; `SetPosition`'s true says the move was asked, and `Position` says where the window went once the
 window manager has placed it. Static gravity is what makes the point the client area's under a window manager that
-draws a title bar over the window; Muffin honours it (Cinnamon 6.6 on jonny-precision: a window at 800, 440 put back
+draws a title bar over the window; Muffin honors it (Cinnamon 6.6 on jonny-precision: a window at 800, 440 put back
 read 800, 440, and one put at 480, 260 read 480, 260), as a window manager following ICCCM does.
 
 **What the suites prove.** The rules that pick a display's area are held without a display (`tests/test_window_place.cpp`).
@@ -242,7 +242,7 @@ shows nothing has none. A move between two monitors of different DPI wants a sec
 
 What a host that attaches a plug-in's editor to a top-level window of its own needs of the platform - a DAW opening one
 `AppWindow` per VST3 `IPlugView` and calling `attached(window->Handle(), ...)` - and what the toolkit gives it. All of it
-is additive: no default, signature or behaviour a shipped product has changed.
+is additive: no default, signature or behavior a shipped product has changed.
 
 | Need | Where it is | Notes |
 |---|---|---|
@@ -252,7 +252,7 @@ is additive: no default, signature or behaviour a shipped product has changed.
 | The person's resize, **in units** | `WindowOptions::resized_in_units(width, height)` | For a window with no child window as for one with. `resized` is told too, in design pixels, as it always was; the new callback is the exact size in the handle's units, which is what `onSize` takes. Neither is told for a size the app set. |
 | Close requested; close | `WindowOptions::closing`; destroy the `AppWindow` | `closing` is the close button, or Escape on a dialog, and does not close the window. Closing is destroying the `AppWindow`, which tells nothing, so call `IPlugView::removed` first, and **destroy after the event has returned** (`CallSoon`) rather than inside `closing`: macOS is inside `windowShouldClose:` there. |
 | The content scale | `AppWindow::Scale()`, `WindowOptions::rescaled` | The window's units per design pixel (Windows: the monitor's DPI over 96; Linux: the desktop's; macOS: 1, a window of points). `rescaled` is told when a window moves to a monitor of another scale, **on Windows only**: Linux reads the desktop's scale once, as the window opens (see below). |
-| A repeating timer the app can stop | `AppPlatform::AddTimer`, `CancelTimer` | `StartTimer` has no cancel and keeps it that way. `AddTimer` returns a token (never 0); `CancelTimer` stops it at once, from inside its own tick too. Natively `KillTimer` on Windows, `invalidate` on macOS and the loop's own table on Linux; the default on `AppPlatform` wraps `StartTimer`, so a platform of a suite's own keeps compiling and the cancelled timer stops calling the app. |
+| A repeating timer the app can stop | `AppPlatform::AddTimer`, `CancelTimer` | `StartTimer` has no cancel and keeps it that way. `AddTimer` returns a token (never 0); `CancelTimer` stops it at once, from inside its own tick too. Natively `KillTimer` on Windows, `invalidate` on macOS and the loop's own table on Linux; the default on `AppPlatform` wraps `StartTimer`, so a platform of a suite's own keeps compiling and the canceled timer stops calling the app. |
 | **Linux's VST3 `IRunLoop`**: file descriptors | `AppPlatform::CanWatchFileDescriptors`, `WatchFileDescriptor`, `UnwatchFileDescriptor` | `registerEventHandler(handler, fd)` is `WatchFileDescriptor(fd, [handler] { handler->onFDIsSet(fd); })` and `unregisterEventHandler` is `UnwatchFileDescriptor`; `registerTimer(handler, ms)` is `AddTimer(ms, [handler] { handler->onTimer(); })` and `unregisterTimer` is `CancelTimer`. The loop is the app's own `ppoll` (the same one a child window's `RunLoop::WatchFd` uses), so the handlers run on the main thread between X events. **Level triggered**: a descriptor left readable calls back on every turn, so the handler reads it or unwatches it; unwatching from inside the callback is safe. Elsewhere `CanWatchFileDescriptors` is false and `WatchFileDescriptor` answers 0 - VST3's `IRunLoop` is Linux's alone. |
 
 **What Windows and macOS do that Linux does not.** `WindowOptions::resized` (design pixels) is told for a size the app
@@ -272,7 +272,7 @@ needs.
 **What the suites prove.** On Linux, under `xvfb-run` (`tests/test_app_platform.cpp`): a window with no child window set
 to an exact odd size reads it back and tells no one; the person's resize, made by resizing the X window from another
 connection as a window manager does, reaches `resized_in_units` in pixels; a `WM_DELETE_WINDOW` reaches `closing`
-without closing the window and destroying it removes the X window; a timer cancelled from outside and from inside its own
+without closing the window and destroying it removes the X window; a timer canceled from outside and from inside its own
 tick stops; a pipe's descriptor is polled level triggered and unwatched from its own callback. Windows' and macOS' code
 for the same is compiled by CI and not run: CI's runners show no window to a service.
 

@@ -73,10 +73,10 @@ inline std::string Utf8Of(std::u32string_view text)
     text editor lays out and draws one line, so a field lands on the pixels the releases built on JUCE drew.
     The text is split into words and runs of space, each measured on its own and drawn from where the one before it
     ended, at the justification's offset; the field's border holds a viewport whose text scrolls sideways to keep the
-    caret in view (out past the edge by a fifth of the field's width, back by ten pixels short of it) and centres its
+    caret in view (out past the edge by a fifth of the field's width, back by ten pixels short of it) and centers its
     one line in the height there is; the selection is a fill behind the selected words, at half strength while the
-    window does not hold the keyboard, and they draw in the highlighted colour; the caret is a 2 px bar; the outline
-    is 2 px in the focused colour while the field has the keyboard and a hairline otherwise; the background fills all
+    window does not hold the keyboard, and they draw in the highlighted color; the caret is a 2 px bar; the outline
+    is 2 px in the focused color while the field has the keyboard and a hairline otherwise; the background fills all
     of it. Every step the layout takes - the caret moved, text put in or taken out, the field resized - scrolls as the
     JUCE editor's does, so the same sequence of steps lands the text on the same pixel.
 
@@ -85,23 +85,23 @@ inline std::string Utf8Of(std::u32string_view text)
     and Delete remove the selection or the character beside the caret (Alt: back to the word's start); Command-A
     selects everything. A press puts the caret where it lands (Shift: extends the selection), a drag selects, a double
     click selects the word. Return commits, as losing the keyboard does unless the owner says otherwise; Escape
-    cancels, and a field cancelled commits nothing until it has the keyboard again - what either means is the
-    owner's. The partly selected word is drawn in two colours split where the selected characters' width ends, which
+    cancels, and a field canceled commits nothing until it has the keyboard again - what either means is the
+    owner's. The partly selected word is drawn in two colors split where the selected characters' width ends, which
     is where the JUCE editor splits its glyphs to within the kerning between them.
 */
 class TextField final : public View
 {
   public:
-    /** What a field is dressed in: its colours, its font, its border and its indents. */
+    /** What a field is dressed in: its colors, its font, its border and its indents. */
     struct Style
     {
         gfx::Font    font{14.0f};                                 ///< the text's font
-        gfx::Color   text{gfx::Color::FromRgb(240, 240, 240)};    ///< the text's colour
+        gfx::Color   text{gfx::Color::FromRgb(240, 240, 240)};    ///< the text's color
         gfx::Color   background{gfx::Color::FromRgb(20, 20, 20)}; ///< the fill behind everything
         gfx::Color   outline{gfx::Color::FromRgb(120, 120, 120)}; ///< the hairline round a field without the keyboard
         gfx::Color   focused_outline{gfx::Color::FromRgb(200, 160, 60)};   ///< 2 px round one with it
         gfx::Color   highlight{gfx::Color::FromArgb(110, 200, 160, 60)};   ///< behind the selection
-        gfx::Color   highlighted_text{gfx::Color::FromRgb(255, 255, 255)}; ///< the colour of the selected characters
+        gfx::Color   highlighted_text{gfx::Color::FromRgb(255, 255, 255)}; ///< the color of the selected characters
         gfx::Color   caret{gfx::Color::FromRgb(240, 240, 240)};            ///< the caret's bar
         gfx::Justify justify{gfx::Justify::kTopLeft};                      ///< where the line sits in the field
         int          border_top{1};    ///< the border round the viewport the text scrolls in, in pixels
@@ -257,8 +257,8 @@ class TextField final : public View
 
     void FocusGained() override
     {
-        focused_   = true;
-        cancelled_ = false;
+        focused_  = true;
+        canceled_ = false;
         if (select_all_when_focused)
         {
             MoveCaretTo(0, false);
@@ -271,7 +271,7 @@ class TextField final : public View
     {
         focused_ = false;
         Repaint();
-        if (!cancelled_ && commit_on_focus_lost)
+        if (!canceled_ && commit_on_focus_lost)
         {
             Commit();
         }
@@ -340,10 +340,10 @@ class TextField final : public View
             return true;
         case Key::kEscape:
             MoveCaretTo(caret_, false);
-            cancelled_ = true;
+            canceled_ = true;
             if (on_cancel)
             {
-                const auto cancel = on_cancel; // a copy: cancelling may close the field
+                const auto cancel = on_cancel; // a copy: canceling may close the field
                 cancel();
             }
             return true;
@@ -732,7 +732,7 @@ class TextField final : public View
         return gfx::RoundToInt(proportion * static_cast<float>(width()));
     }
 
-    /** The scroll that keeps the caret in view and the line centred in the height. */
+    /** The scroll that keeps the caret in view and the line centered in the height. */
     void ScrollToCaret()
     {
         int              view_x   = -content_x_;
@@ -860,7 +860,7 @@ class TextField final : public View
     }
 
     /** The clipboard's text in place of the selection, as typing it would put it - what the restrictions let in, its
-        line breaks and tabs as spaces: a licence pasted from an email, wrapped, lands as the one line it is. */
+        line breaks and tabs as spaces: a license pasted from an email, wrapped, lands as the one line it is. */
     void Paste()
     {
         Host *h = host();
@@ -1027,7 +1027,7 @@ class TextField final : public View
         return path;
     }
 
-    /** The text holder's drawing, from the indent: the selection's fill, then each word in its colour.
+    /** The text holder's drawing, from the indent: the selection's fill, then each word in its color.
         @param c  the canvas, the text holder's top left at its origin */
     void DrawContent(gfx::Canvas &c)
     {
@@ -1065,7 +1065,7 @@ class TextField final : public View
                 DrawRun(c, atom.start, atom.length, line.x[i], top, style_.text);
                 continue;
             }
-            // The selected characters in the highlighted colour, any before or after them in the text's.
+            // The selected characters in the highlighted color, any before or after them in the text's.
             const int first = std::max(span.start, selection_.start);
             const int last  = std::min(span.end, selection_.end);
             if (last < span.end)
@@ -1087,8 +1087,8 @@ class TextField final : public View
         @param count   how many characters; none is drawn for zero or less
         @param x       where the first glyph starts, in pixels from the text's start
         @param top     where the characters' tops are, in pixels
-        @param colour  the colour of the run */
-    void DrawRun(gfx::Canvas &c, int start, int count, float x, float top, gfx::Color colour)
+        @param color  the color of the run */
+    void DrawRun(gfx::Canvas &c, int start, int count, float x, float top, gfx::Color color)
     {
         if (count <= 0)
         {
@@ -1096,7 +1096,7 @@ class TextField final : public View
         }
         const std::string run =
             Utf8Of(std::u32string_view(text_).substr(static_cast<std::size_t>(start), static_cast<std::size_t>(count)));
-        c.SetColor(colour);
+        c.SetColor(color);
         c.SetFont(style_.font);
         const float room = 2.0f * c.TextWidth(style_.font, run) + 16.0f; // wide enough that nothing is curtailed
         c.DrawText(run, gfx::RectF{x, top, room, style_.font.height}, gfx::Justify::kTopLeft, false);
@@ -1124,6 +1124,6 @@ class TextField final : public View
     int            content_x_{0};      ///< the text holder's x in the viewport, scrolled: never above 0
     int            content_y_{0};      ///< the text holder's y in the viewport: never above 0
     bool           focused_{false};    ///< whether the router has given the field the keyboard
-    bool           cancelled_{false};  ///< set by Escape until the field has the keyboard again
+    bool           canceled_{false};   ///< set by Escape until the field has the keyboard again
 };
 } // namespace reckless::view

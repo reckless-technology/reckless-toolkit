@@ -38,7 +38,7 @@ jobs=${JOBS:-$(nproc 2> /dev/null || sysctl -n hw.ncpu)}
 # never the dependency's main - and handed over as -D<CMake variable>=<that directory>.
 #
 # **Each dependency is its own clone, in its own git call, with only its own key as the ssh identity.** Do not offer two
-# deploy keys on one ssh command: GitHub authenticates a connection by the first key it recognises and then authorises it
+# deploy keys on one ssh command: GitHub authenticates a connection by the first key it recognizes and then authorizes it
 # only against that key's repository, so the other repository answers "Repository not found" depending on the order of
 # the keys. A dependency whose secret this run lacks skips its product, as a missing product key does.
 #
@@ -111,7 +111,7 @@ for entry in "${products[@]}"; do
         # the product's own files are checked out again, so git finds the submodule's empty directory as it left it.
         rm -f "$source_dir/external/reckless-toolkit" 2> /dev/null || true
         # Never into the submodule: the product's head moving its pin would have fetch reach for the toolkit's
-        # repository in the clone, which is never initialised here, and stop ("Could not access submodule").
+        # repository in the clone, which is never initialized here, and stop ("Could not access submodule").
         git -C "$source_dir" fetch --quiet --force --tags --no-recurse-submodules origin "$branch"
         git -C "$source_dir" checkout --quiet --force --detach FETCH_HEAD
         git -C "$source_dir" clean -ffdxq

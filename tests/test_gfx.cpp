@@ -1,6 +1,6 @@
 // The suite's drawing types with no toolkit round them (gfx): the rectangle's layout arithmetic - strips taken
-// off its sides held to what there is, sizes never under zero, an int rectangle's centre rounding down, whole pixels by
-// rounding half to even - the colour's shades, alphas and blends to the byte, the affine transform's composition, and
+// off its sides held to what there is, sizes never under zero, an int rectangle's center rounding down, whole pixels by
+// rounding half to even - the color's shades, alphas and blends to the byte, the affine transform's composition, and
 // the path's flattening, bounds and hit test - and text that is not UTF-8 repaired for a shaper, each ill-formed part
 // one U+FFFD.
 #include <cmath>
@@ -36,13 +36,13 @@ TEST(GfxRect, StripsComeOffTheSidesHeldToWhatThereIs)
     EXPECT_EQ(area, (RectI{50, 50, 200, 0})) << "a strip off the bottom leaves the top where it was";
 }
 
-TEST(GfxRect, SizesNeverGoUnderZeroAndCentresHalveInTheirType)
+TEST(GfxRect, SizesNeverGoUnderZeroAndCentersHalveInTheirType)
 {
     const RectI r{0, 0, 7, 9};
     EXPECT_EQ(r.Reduced(5), (RectI{5, 5, 0, 0})) << "reduced past nothing is nothing, not negative";
     EXPECT_EQ(r.Reduced(1, 2), (RectI{1, 2, 5, 5}));
     EXPECT_EQ(r.Expanded(2), (RectI{-2, -2, 11, 13}));
-    EXPECT_EQ(r.Centre(), (PointI{3, 4})) << "an int rectangle's centre rounds down";
+    EXPECT_EQ(r.Centre(), (PointI{3, 4})) << "an int rectangle's center rounds down";
     EXPECT_EQ(r.WithSizeKeepingCentre(4, 4), (RectI{1, 2, 4, 4}));
     EXPECT_EQ(r.WithCentre({10, 10}), (RectI{7, 6, 7, 9}));
     EXPECT_EQ(RectF(0, 0, 7, 9).Centre(), (PointF{3.5f, 4.5f}));
@@ -70,7 +70,7 @@ TEST(GfxRect, ContainmentOverlapAndRounding)
 TEST(GfxRect, EachSideMovesAsJucesRectangleMovesIt)
 {
     // The rest of the layout arithmetic the views lay panels out with, each as JUCE's Rectangle does it: a size never
-    // under zero with the moved side where it was asked, a centred size's offset halved toward zero in the type.
+    // under zero with the moved side where it was asked, a centered size's offset halved toward zero in the type.
     const RectI r{10, 20, 30, 40}; // right 40, bottom 60
     EXPECT_EQ(r.Expanded(3, 5), (RectI{7, 15, 36, 50}));
     EXPECT_EQ(r.Expanded(-20, -1), (RectI{30, 21, 0, 38})) << "never under zero: the corner moves on";

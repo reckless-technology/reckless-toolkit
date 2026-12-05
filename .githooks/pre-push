@@ -5,7 +5,7 @@
 # The ruleset on GitHub ("main takes pull requests") refuses the push as well; this hook says so before the round trip,
 # with the commands to use instead. Tags pass.
 #
-# Every commit in the organisation is authored and committed as jonny@recklesstechnology.com. The pre-commit hook
+# Every commit in the organization is authored and committed as jonny@recklesstechnology.com. The pre-commit hook
 # checks the identity a new commit is made under; this checks the commits themselves - a rebase, a cherry-pick or an
 # amend keeps an author and stamps a committer without running pre-commit - so nothing under another identity leaves
 # the clone. The commits checked are those the remote's tracking refs do not hold already. CI holds every pull request
