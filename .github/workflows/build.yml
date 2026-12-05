@@ -142,7 +142,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build/ci-toolkit -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
-            -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+          -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
       - name: Build
         run: cmake --build build/ci-toolkit -j ${{ steps.cpp.outputs.jobs }}
@@ -214,7 +214,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build/ci-toolkit -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
-            -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+          -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
       - name: Build
         run: cmake --build build/ci-toolkit -j ${{ steps.cpp.outputs.jobs }}
@@ -314,7 +314,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build/ci-toolkit-minimal -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
-            -DCMAKE_BUILD_TYPE=Release -DRECKLESS_TOOLKIT_GUI=OFF
+          -DCMAKE_BUILD_TYPE=Release -DRECKLESS_TOOLKIT_GUI=OFF
           -DRECKLESS_BUILD_AUDIO=OFF -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
       - name: Build
