@@ -12,7 +12,7 @@ Many rows of one height, scrolled, over a model the owner keeps (`view::ListMode
 |---|---|
 | `RowCount()` | how many rows there are |
 | `CellText(row, column)` | a cell's text, for the view's own painting and for a copy of the selection |
-| `CellColour(row, column)` | a cell's own text colour - a score's - or the style's |
+| `CellColour(row, column)` | a cell's own text color - a score's - or the style's |
 | `CellBackground(row, column)` | a fill behind one cell - the move a game stands at |
 | `PaintRow(canvas, row, bounds, selected)` | a row painted whole by the model, in place of its cells |
 
@@ -34,8 +34,8 @@ in view, and a repaint of one row's area asks for that row. When the model's row
   `stick_to_bottom`, a list at its bottom stays there as rows arrive and as it is resized, and a list the person has
   scrolled up stays where it is - an engine's log.
 
-`panel::ListViewStyle(palette, font)` dresses a list in the series' look: the rows on the plate's colour, as the
-series' screens are, in the ink; the header on the panel's colour in the font's bold; every other row striped and the
+`panel::ListViewStyle(palette, font)` dresses a list in the series' look: the rows on the plate's color, as the
+series' screens are, in the ink; the header on the panel's color in the font's bold; every other row striped and the
 columns parted by the ink at a fraction; the selection in the accent at the strength a menu lights its row; the
 rows one and a half times the font's height. The font is the caller's, so a list of figures may be set in a
 fixed-pitch face.
@@ -65,7 +65,7 @@ character's start, never inside one (`NextCodePointStart`, `PreviousCodePointSta
 - **Scrolling**: the wheel (three lines a notch) and the series' scroll bar; every move of the caret scrolls as
   little as shows it.
 
-`panel::TextViewStyle(palette, font)` dresses it as the lists are: the plate's colour, the ink, lines 1.35 times the
+`panel::TextViewStyle(palette, font)` dresses it as the lists are: the plate's color, the ink, lines 1.35 times the
 font's height, an outline the accent lights while the view has the keyboard, the selection in the accent - at half
 strength while another view has the keyboard - and the caret in the accent.
 
@@ -74,6 +74,6 @@ strength while another view has the keyboard - and the caret in the accent.
 ## The review images
 
 `reckless_list_text_views_test` (CTest `list_text_views`, built with the GUI) draws each view on Skia and holds its
-colours to the palette and its wrapping to Skia's own measure; with `RECKLESS_SCREENSHOT_DIR` set it writes the review
+colors to the palette and its wrapping to Skia's own measure; with `RECKLESS_SCREENSHOT_DIR` set it writes the review
 images there, which are committed here beside this page: `list-view.png` and `text-view.png`, at twice the design
 size.

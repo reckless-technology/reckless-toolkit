@@ -11,7 +11,7 @@ namespace reckless::look
     How the series' indicators move, written in seconds and stepped once a display frame with the time the frame took (a
     panel's Frame, view::FrameSteps), so a needle or a lamp is in the same place after the same milliseconds at any
     frame rate: the needle's second-order mechanism, the lamp's filament and the glow a header lamp shows on it, and the
-    peak programme reading. No toolkit; the meters and lamps on the views (panel/) step them.
+    peak program reading. No toolkit; the meters and lamps on the views (panel/) step them.
 */
 
 /** A second-order needle: a damped spring in seconds, the movement of a VU meter's mechanism - a rise that runs a
@@ -165,7 +165,7 @@ class LampLight
     LampGlow                    filament_glow_; ///< the filament's state.
 };
 
-/** A peak programme meter's reading with a hold: it rises to a new peak at once, holds it for hold_seconds, then lets
+/** A peak program meter's reading with a hold: it rises to a new peak at once, holds it for hold_seconds, then lets
     go of it as an RC discharge in seconds - each frame the reading first spends the frame on what is left of the hold
     and discharges for the remainder, keeping e^(-remainder / fall_seconds) of itself, then takes the frame's peak if
     that matches or tops it and starts the hold again - the law of the series' peak followers (reckless::PeakFollower,

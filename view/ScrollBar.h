@@ -23,7 +23,7 @@ namespace reckless::view
     thumb drags it, the range following the thumb's travel; a press before or after it moves a page (the showing size)
     that way, and, held, a page every 40 ms after the first 400 ms while the thumb has not reached the pointer. The
     wheel moves ten steps a notch, at least one. The thumb is a rounded rectangle (corner 4) a pixel inside its bounds,
-    in the V4 dark scheme's fill unless its owner gives it a colour (SetThumbColour), a quarter brighter under the
+    in the V4 dark scheme's fill unless its owner gives it a color (SetThumbColour), a quarter brighter under the
     pointer; the track is not drawn.
 
     `on_move` hears each move the person makes, with the range's new start; `watch` each mouse event, as the window's
@@ -32,7 +32,7 @@ namespace reckless::view
 class ScrollBar final : public View
 {
   public:
-    /** The thumb's colour: the JUCE V4 dark colour scheme's default fill, which the series' look leaves as it is. */
+    /** The thumb's color: the JUCE V4 dark color scheme's default fill, which the series' look leaves as it is. */
     static constexpr gfx::Color kThumb = gfx::Color::FromRgb(0x42, 0xa2, 0xc8);
 
     static constexpr double kFirstRepeatSeconds = 0.4;  ///< how long a press before or after the thumb waits to repeat
@@ -88,22 +88,22 @@ class ScrollBar final : public View
         return false;
     }
 
-    /** The thumb's colour in place of the V4 dark scheme's fill (kThumb) a bar is made with - an app's accent - drawn
+    /** The thumb's color in place of the V4 dark scheme's fill (kThumb) a bar is made with - an app's accent - drawn
         a quarter brighter under the pointer, as the fill is.
-        @param colour  the thumb's colour */
-    void SetThumbColour(gfx::Color colour)
+        @param color  the thumb's color */
+    void SetThumbColour(gfx::Color color)
     {
-        if (!(colour == thumb_colour_))
+        if (!(color == thumb_color_))
         {
-            thumb_colour_ = colour;
+            thumb_color_ = color;
             Repaint();
         }
     }
 
-    /** @return  the thumb's colour: kThumb unless the owner gave it another */
+    /** @return  the thumb's color: kThumb unless the owner gave it another */
     gfx::Color thumb_colour() const noexcept
     {
-        return thumb_colour_;
+        return thumb_color_;
     }
 
     /** The distance one step of the wheel moves the range.
@@ -214,7 +214,7 @@ class ScrollBar final : public View
         {
             return;
         }
-        c.SetColor(over_ ? thumb_colour_.Brighter(0.25f) : thumb_colour_);
+        c.SetColor(over_ ? thumb_color_.Brighter(0.25f) : thumb_color_);
         c.FillRoundedRect(inside.ToFloat(), 4.0f);
     }
 
@@ -411,6 +411,6 @@ class ScrollBar final : public View
     double repeat_due_{-1.0};    ///< the time of the next page, in seconds; negative for none armed
     double now_{0.0};            ///< the last Step's time, in seconds
 
-    gfx::Color thumb_colour_{kThumb}; ///< the thumb's colour
+    gfx::Color thumb_color_{kThumb}; ///< the thumb's color
 };
 } // namespace reckless::view

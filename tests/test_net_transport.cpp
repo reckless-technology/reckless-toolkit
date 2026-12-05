@@ -149,7 +149,7 @@ TEST(PlatformTransport, ACancellationEndsARequestTheServerSitsOn)
     EXPECT_EQ(response.status, 0);
     EXPECT_LT(waited, 3.0) << "the cancellation waited for the server";
 
-    // And one cancelled before it starts never waits at all.
+    // And one canceled before it starts never waits at all.
     Cancellation before;
     before.Cancel();
     const Response refused = transport->Send(request, before);

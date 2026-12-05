@@ -6,7 +6,7 @@ if(POLICY CMP0156)
     cmake_policy(SET CMP0156 NEW)
 endif()
 # URL archives take the extraction time rather than their contents' historical timestamps, so a changed dependency
-# is newer than targets made from the one before it. CMake 3.24 made this CMP0135's NEW behaviour.
+# is newer than targets made from the one before it. CMake 3.24 made this CMP0135's NEW behavior.
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
@@ -15,7 +15,7 @@ endif()
 # and the user's files (core/), the drawing layer (gfx/) and the series' look on it (look/), the
 # views a panel is made of (view/) and the series' panel on them (panel/), the child window a panel is shown in on Skia
 # (window/, skia/), an app's platform layer (app/), the audio device layer (audio/), the controllers a program reads
-# beside the keyboard (input/), the network (net/), the update check (update/) and the licence (licence/), with the
+# beside the keyboard (input/), the network (net/), the update check (update/) and the license (licence/), with the
 # artwork they draw (assets/), the suites that hold them (tests/) and the CMake helpers a product builds its binaries
 # with (cmake/). Every directory is an include directory of its own and a header is included by its bare name
 # ("View.h").
@@ -71,18 +71,18 @@ option(RECKLESS_BUILD_AUDIO "Build the audio device layer and its suites" ON)
 # compiles none of it. The layer's headers (reckless_common_input) and their suite are there either way.
 option(RECKLESS_BUILD_INPUT "Build the controller back ends (input/) and their suite" ${PROJECT_IS_TOP_LEVEL})
 # Windows only: the audio device layer offers ASIO devices, through the toolkit's ASIO back end on Steinberg's ASIO SDK. The
-# SDK is dual-licensed, Steinberg's proprietary ASIO licence or GPLv3, and a closed product takes the proprietary one,
+# SDK is dual-licensed, Steinberg's proprietary ASIO license or GPLv3, and a closed product takes the proprietary one,
 # whose terms the build keeps: the SDK is fetched from Steinberg's own server at a pinned version with a hash, below,
-# and never committed or shipped (the licence forbids distributing it in part or whole), and Steinberg's usage
+# and never committed or shipped (the license forbids distributing it in part or whole), and Steinberg's usage
 # guidelines are kept where ASIO shows - the ASIO-compatible logo and the trademark line beside an ASIO device's choice
 # (app/SettingsWidgets.h's AsioNoticeView, look/LookTrademarks.h). RECKLESS_ASIO off builds without it;
 # RECKLESS_ASIO_SDK_DIR names an unzipped SDK (the folder holding common/iasiodrv.h) to build on instead of the fetch.
 option(RECKLESS_ASIO "Windows: the audio device layer offers ASIO devices, on Steinberg's ASIO SDK (fetched)" ON)
 set(RECKLESS_ASIO_SDK_DIR "" CACHE PATH "Windows: an unzipped Steinberg ASIO SDK to build on instead of fetching one")
 # Fetch the ASIO SDK wherever ASIO is on, even where nothing compiles it: a product's third-party notices quote the
-# licence of the SDK's host files, which its notices script reads from the fetched tree on any platform.
+# license of the SDK's host files, which its notices script reads from the fetched tree on any platform.
 option(RECKLESS_TOOLKIT_FETCH_ASIO_SDK "Fetch the ASIO SDK on every platform, for a product's notices" OFF)
-# Demo mode: a product gates an unlicensed binary (the switch, licence/DemoMode.h, which the licence's targets carry as
+# Demo mode: a product gates an unlicensed binary (the switch, licence/DemoMode.h, which the license's targets carry as
 # a compile definition so every translation unit that reads it agrees). Off until a product is sold.
 option(RECKLESS_DEMO_MODE "Gate an unlicensed product: the build's demo switch (licence/DemoMode.h)" OFF)
 
@@ -153,7 +153,7 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     endif()
 endif()
 
-# The ASIO SDK (the comment by RECKLESS_ASIO above says why it is fetched and what its licence asks): Steinberg's
+# The ASIO SDK (the comment by RECKLESS_ASIO above says why it is fetched and what its license asks): Steinberg's
 # download server keeps every release at a versioned name, so the zip is pinned by that name and its hash, like every
 # other fetch, and kept under FETCHCONTENT_BASE_DIR. Its single top-level folder is stripped, so the SDK's root, with
 # common/iasiodrv.h, is the source dir. On Windows the audio layer compiles its ASIO back end on the SDK's headers and
@@ -194,8 +194,8 @@ reckless_fetch_content(stb
     SOURCE_SUBDIR reckless-builds-this-itself)
 FetchContent_MakeAvailable(dr_libs stb)
 
-# A licence is checked by its Ed25519 signature (licence/): Monocypher, a small C library of modern cryptography under
-# the licence the user prefers of BSD 2-clause and CC0, fetched as its release tag with a hash; only its RFC 8032
+# A license is checked by its Ed25519 signature (licence/): Monocypher, a small C library of modern cryptography under
+# the license the user prefers of BSD 2-clause and CC0, fetched as its release tag with a hash; only its RFC 8032
 # Ed25519 (src/optional/monocypher-ed25519.c, SHA-512 inside) and the curve arithmetic under it in src/monocypher.c are
 # compiled (reckless_monocypher, below). 4.0.3 is the release that fixed a timing leak in EdDSA signing.
 reckless_fetch_content(monocypher
@@ -384,7 +384,7 @@ set_target_properties(reckless_common_audio_files PROPERTIES POSITION_INDEPENDEN
 
 # ---------------------------------------------------------------------------------------------------------------
 # Drawing: header only, namespace reckless::gfx, included by bare name - a panel's geometry (points, rectangles,
-# transforms), colour, paths, fonts and text placement, images and the Canvas every panel draws on, written against no
+# transforms), color, paths, fonts and text placement, images and the Canvas every panel draws on, written against no
 # toolkit, so the panels' drawing outlives the renderer underneath it (gfx/skia's SkiaCanvas draws a Canvas through
 # Skia), and the meters' artwork read from its SVG and drawn on any Canvas (SvgArt.h).
 # ---------------------------------------------------------------------------------------------------------------
@@ -477,8 +477,8 @@ target_link_libraries(reckless_update INTERFACE reckless_common_net reckless_com
                                                 reckless_common_view)
 
 # ---------------------------------------------------------------------------------------------------------------
-# The licence: namespace reckless::licence, included by bare name - a licence's text and its Ed25519 signature checked
-# against the public keys a build holds, offline (Licence.h, PublicKeys.h), and the licence a machine keeps for every
+# The license: namespace reckless::licence, included by bare name - a license's text and its Ed25519 signature checked
+# against the public keys a build holds, offline (Licence.h, PublicKeys.h), and the license a machine keeps for every
 # product on it (LicenceStore.h, its files under the user's and the machine's settings folders, whose platform part is
 # reckless_core_preset_files). The one compiled part is the signature's check (Ed25519.cpp), on Monocypher's Ed25519,
 # compiled once as C with its warnings left to it in reckless_monocypher - the curve arithmetic and RFC 8032's Ed25519,
@@ -510,7 +510,7 @@ set_target_properties(reckless_common_licence PROPERTIES POSITION_INDEPENDENT_CO
 
 # ---------------------------------------------------------------------------------------------------------------
 # The window's headers without the window: the shell every window's view tree is rooted in (window/ShellView.h, on the
-# views), the licence's card (LicenceDialog.h), the module's embedded files (Embedded.h) and what a module's panel is
+# views), the license's card (LicenceDialog.h), the module's embedded files (Embedded.h) and what a module's panel is
 # made with (ModulePanel.h), for code that names them with no Skia - the view suites. reckless_window_api (skia/) is
 # these with the renderer.
 # ---------------------------------------------------------------------------------------------------------------
@@ -528,7 +528,7 @@ target_link_libraries(reckless_app_headers INTERFACE reckless_window_headers rec
 # An app's shell on the platform's seam, written against no platform and no renderer, so a suite drives it on its own
 # platform (tests/FakeAppPlatform.h): the window opened round the app's views and its loop run, with the command line's
 # --smoke (app/AppRun.h), the root that zooms a layout down to a small screen and shows the series' tooltip
-# (app/AppRoot.h), the window's sizes from a View menu held on that root (app/AppWindowSizes.h), the app's colours and
+# (app/AppRoot.h), the window's sizes from a View menu held on that root (app/AppWindowSizes.h), the app's colors and
 # fonts (app/AppTheme.h), the widgets an app's window is made of (app/AppWidgets.h) and the update check an app runs
 # (app/AppUpdates.h). reckless_app_resources (below, with the GUI) adds what the views draw with on Skia.
 add_library(reckless_app_shell STATIC app/AppRun.cpp app/AppRoot.cpp app/AppWindowSizes.cpp)
@@ -720,7 +720,7 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     add_test(NAME look COMMAND reckless_look_test)
 
     # The views, the series' panel, a picture kept between paints and the window's shell (window/ShellView.h, header
-    # only, on the views alone) with the licence's card on a store of the suite's own, its licences the shared vectors';
+    # only, on the views alone) with the license's card on a store of the suite's own, its licenses the shared vectors';
     # and the raw keys a window delivers (window/RawKey.h), how it paces its frame callback (window/FramePacing.h) and
     # what it decides about drawing on the GPU (window/GpuDrawing.h), the list of rectangles it paints again
     # (window/DirtyRegion.h) and the request a view's host cuts to what shows (tests/test_dirty_region.cpp), whose
@@ -828,7 +828,7 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
                                                        GTest::gtest_main)
     add_test(NAME update COMMAND reckless_update_test)
 
-    # The licence's checker held to the vectors tools/licence.py writes (licence/tests/vectors.json), with Monocypher's
+    # The license's checker held to the vectors tools/licence.py writes (licence/tests/vectors.json), with Monocypher's
     # own signing beside it: the suite signs the vectors' payloads and holds the bytes.
     add_executable(reckless_licence_test tests/test_licence.cpp)
     target_link_libraries(reckless_licence_test PRIVATE reckless_common_licence reckless_monocypher

@@ -144,9 +144,9 @@ inline std::string DecimalsString(double value, int places)
 }
 
 /** Decibels to `places` decimals - "-6.0 dB", and "+3.0 dB" for a gain above unity when `signed_plus` asks for the
-    sign (a pedal's gain or volume, a tone shelf, an equaliser band). The sign is decided on the value as shown,
+    sign (a pedal's gain or volume, a tone shelf, an equalizer band). The sign is decided on the value as shown,
     rounded to `places`, never on the raw value: a 0 dB that a host's automation or a plain linear range sends through
-    the normalised round trip can come back a hair off zero, on either side as the machine's arithmetic rounds it, and
+    the normalized round trip can come back a hair off zero, on either side as the machine's arithmetic rounds it, and
     decided on the raw value it would read "+0.0 dB" on one machine and "0.0 dB" on another. A hair either side of zero
     shows as "0.0 dB" everywhere (the rounded negative zero is added to +0.0 so it prints unsigned).
     @param value        the level, in decibels

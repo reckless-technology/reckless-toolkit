@@ -33,7 +33,7 @@ namespace reckless::window
     does not exist, or is a folder, a device, a socket or a pipe is refused; a symbolic link is followed and the file it
     reaches must be a regular one. A relative path is made absolute against the working directory as the system reports
    it, and an absolute one is passed as it was spelled, but for its separators, which are the platform's own
-    (Windows makes '/' a backslash): nothing is canonicalised, so a symbolic link in the way (macOS's
+    (Windows makes '/' a backslash): nothing is canonicalized, so a symbolic link in the way (macOS's
     /var) stays as the product wrote it. What reaches an opener therefore begins with a root - '/' on Linux and macOS,
     where no option or scheme can be read from it, and a drive or share on Windows, where the shell is given the whole
     wide path and no parameters.

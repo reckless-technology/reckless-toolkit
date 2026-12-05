@@ -16,7 +16,7 @@ Scale: -30 dB ... +6 dB. Needle deflection follows a half-power law (sqrt of lin
 at 2/3 of the sweep like a classic VU face and spreads the quiet end more evenly than a pure voltage law. The same
 mapping is look::LevelMeterScale::Position / AngleDegrees in look/LookMeters.h. The face's decibels are the
 meter's own, not dBFS: the panel reads them 6 dB over the digital level (panel::LevelMeterView::kZeroDbfs, -6 dBFS
-on the 0 and full scale on the +6) as a peak programme reading, instant up and an RC discharge down with a 750 ms
+on the 0 and full scale on the +6) as a peak program reading, instant up and an RC discharge down with a 750 ms
 time constant (panel::LevelMeterView::kFallSeconds).
 
 The scale's figures (-30 -20 -10 -3 0 +3 +6) and the legend (IN or OUT with "PEAK" under it) are not in the SVG: the
@@ -37,7 +37,7 @@ PIVOT = (500.0, 880.0)
 SWEEP = 34.0            # degrees either side of vertical
 ARC_R = 560.0
 DB_MIN, DB_MAX = -30.0, 6.0
-INK = "#1a1005"         # the GR meter's tick/arc colour
+INK = "#1a1005"         # the GR meter's tick/arc color
 RED = "#c8102e"         # the GR meter's needle tip red
 
 MAJOR = [-30, -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3, 6]
@@ -45,9 +45,9 @@ MINOR = [-25, -15, -8, -6, -4, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 4, 5]
 
 # Where the panel draws the figures and the legend, in the artwork's units (look/LookMeters.cpp mirrors these).
 FIGURES = [-30, -20, -10, -3, 0, 3, 6]
-FIGURE_RADIUS = 648.0   # the figures' centres, on each tick's ray, upright
+FIGURE_RADIUS = 648.0   # the figures' centers, on each tick's ray, upright
 FIGURE_SIZE = 58.0
-LEGEND_Y = 594.0        # the legend's centre (IN or OUT)
+LEGEND_Y = 594.0        # the legend's center (IN or OUT)
 LEGEND_SIZE = 80.0
 
 

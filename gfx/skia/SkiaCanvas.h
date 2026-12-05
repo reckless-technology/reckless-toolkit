@@ -18,7 +18,7 @@ namespace reckless::gfx
 /**
     The suite's drawing (Canvas.h) on Skia: a gfx::Canvas drawing through an SkCanvas, and the images and the faces it
     draws with. What a panel asks for keeps the suite's meaning where Skia's own calls may take another - a stroke
-    centred on its outline, a rectangle's border inside it, a gradient blended on premultiplied colours, a font's height
+    centered on its outline, a rectangle's border inside it, a gradient blended on premultiplied colors, a font's height
     its ascent and descent together, its kerning a share of that height added after every glyph, text placed in its box
     by its justification - and is drawn by Skia's rasteriser.
 

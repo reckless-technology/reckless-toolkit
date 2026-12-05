@@ -929,7 +929,7 @@ TEST(ShellView, AHostsSizeIsReadAsAScaleAndAProposalHeldToTheAspect)
     EXPECT_EQ(s.shell->Constrain({10.0f, 5.0f}).y, 100.0f);
 }
 
-TEST(ShellView, AnOffAspectSizeLetterboxesThePanelCentred)
+TEST(ShellView, AnOffAspectSizeLetterboxesThePanelCentered)
 {
     Shell s;
     s.shell->SetBounds({600, 400});
@@ -939,7 +939,7 @@ TEST(ShellView, AnOffAspectSizeLetterboxesThePanelCentred)
     EXPECT_EQ(s.shell->zoom_view().bounds(), (RectI{50, 0, 600, 300}));
 }
 
-/** A canvas that keeps the transform in force and writes down every fill - its colour, its rectangle and the
+/** A canvas that keeps the transform in force and writes down every fill - its color, its rectangle and the
     transform it was drawn under - and draws nothing. */
 class FillRecorder final : public gfx::Canvas
 {
@@ -1127,7 +1127,7 @@ class FillRecorder final : public gfx::Canvas
     std::vector<std::pair<gfx::Affine, gfx::Color>> saved_;
 };
 
-/** The toy panel filling itself in a colour of its own as it paints. */
+/** The toy panel filling itself in a color of its own as it paints. */
 class FilledPanel final : public view::Panel
 {
   public:
@@ -1144,11 +1144,11 @@ class FilledPanel final : public view::Panel
     }
 };
 
-TEST(ShellView, PaintsTheLetterboxInItsColourAndThePanelUnderItsZoomWhereItSits)
+TEST(ShellView, PaintsTheLetterboxInItsColorAndThePanelUnderItsZoomWhereItSits)
 {
-    // The shell paints its colour across the window first - the strip beside a letterboxed panel - and the panel over
+    // The shell paints its color across the window first - the strip beside a letterboxed panel - and the panel over
     // it: at 100 % under no transform at all, so the shell adds nothing to the panel's pixels; at a zoom under that
-    // scale, moved to where the letterbox centres it.
+    // scale, moved to where the letterbox centers it.
     FilledPanel        panel;
     Store              store;
     window::ShellStyle style;
@@ -1159,7 +1159,7 @@ TEST(ShellView, PaintsTheLetterboxInItsColourAndThePanelUnderItsZoomWhereItSits)
     FillRecorder at_one;
     view::PaintTree(shell, at_one);
     ASSERT_EQ(at_one.fills.size(), 2u);
-    EXPECT_EQ(at_one.fills[0].color, style.letterbox) << "the letterbox's colour first, across the window";
+    EXPECT_EQ(at_one.fills[0].color, style.letterbox) << "the letterbox's color first, across the window";
     EXPECT_TRUE(at_one.fills[0].transform.IsIdentity());
     EXPECT_EQ(at_one.fills[1].color, FilledPanel::kFace) << "then the panel over it";
     EXPECT_EQ(at_one.fills[1].rect, (gfx::RectF{0.0f, 0.0f, 400.0f, 200.0f}));
@@ -1203,7 +1203,7 @@ TEST(ShellView, TheSizeRidesOnTheUiChildAndTheHostHearsWhenItSettles)
     EXPECT_GT(s.panel.frames, 0) << "the panel's frames ride on the shell's";
 }
 
-TEST(ScrollBar, ItsThumbIsTheFillUnlessItsOwnerGivesItAColour)
+TEST(ScrollBar, ItsThumbIsTheFillUnlessItsOwnerGivesItAColor)
 {
     Bar b;
     EXPECT_EQ(b.bar.thumb_colour(), view::ScrollBar::kThumb) << "a bar as made: the V4 scheme's fill";
@@ -1219,7 +1219,7 @@ TEST(ScrollBar, ItsThumbIsTheFillUnlessItsOwnerGivesItAColour)
     b.bar.Paint(lit);
     ASSERT_EQ(lit.rounded_fills.size(), 1u);
     EXPECT_EQ(lit.rounded_fills[0].color, amber);
-    EXPECT_EQ(lit.rounded_fills[0].rect, plain.rounded_fills[0].rect) << "the colour alone moves";
+    EXPECT_EQ(lit.rounded_fills[0].rect, plain.rounded_fills[0].rect) << "the color alone moves";
 
     b.bar.MouseEnter(b.At(10.0f));
     FillRecorder over;
@@ -1358,7 +1358,7 @@ TEST(ShellView, TheViewSubmenuNamesTheModesAndTheSizes)
     s.shell->Perform(window::ShellView::kModeScrollItem);
     for (int i = 3; i < 8; ++i)
     {
-        EXPECT_FALSE(s.shell->MenuItems()[0].submenu[static_cast<std::size_t>(i)].enabled) << "greyed in scroll mode";
+        EXPECT_FALSE(s.shell->MenuItems()[0].submenu[static_cast<std::size_t>(i)].enabled) << "grayed in scroll mode";
     }
 }
 
@@ -1501,13 +1501,13 @@ TEST(ShellView, ALayoutUnderAStillPointerFindsThePanelsViewUnderItAgain)
     EXPECT_EQ(s.panel.knob.entered, 2) << "the release finds the view under the pointer";
 }
 
-// ---- The licence ------------------------------------------------------------------------------------------------
+// ---- The license ------------------------------------------------------------------------------------------------
 
-/** The test vectors' first key and licences (licence/tests/vectors.json), and a store on them in a folder of
+/** The test vectors' first key and licenses (licence/tests/vectors.json), and a store on them in a folder of
     the test's own. */
-struct LicenceRig
+struct LicenseRig
 {
-    LicenceRig()
+    LicenseRig()
     {
         core::json::ParseResult parsed = core::json::Parse(core::ReadBytes(RECKLESS_LICENCE_VECTORS).value_or(""));
         EXPECT_TRUE(parsed.IsOk());
@@ -1521,12 +1521,12 @@ struct LicenceRig
         good              = parsed.value.Find("licences")->AsArray()->front().StringOr("text", "");
         rules.keys        = keys;
         rules.suite_major = 1;
-        folder            = reckless::test::ScratchPath("reckless-shell-licence");
+        folder            = reckless::test::ScratchPath("reckless-shell-license");
         std::filesystem::remove_all(folder);
         store = std::make_unique<licence::Store>(folder / "Licence.json", folder / "machine.json", rules);
     }
 
-    ~LicenceRig()
+    ~LicenseRig()
     {
         store.reset();
         std::error_code error;
@@ -1644,23 +1644,23 @@ TEST(ShellView, TheShellChecksOnlyWhileItsPanelShowsAndOffersTheNewerReleasesPag
     EXPECT_FALSE(s.shell->MenuItems()[1].submenu[4].ticked);
 }
 
-TEST(ShellView, TheLicenceItemIsOfferedOnlyWithALicenceToShow)
+TEST(ShellView, TheLicenseItemIsOfferedOnlyWithALicenseToShow)
 {
     Shell s;
-    EXPECT_EQ(s.shell->MenuItems().size(), 1u) << "no licence: the View submenu alone";
-    LicenceRig rig;
+    EXPECT_EQ(s.shell->MenuItems().size(), 1u) << "no license: the View submenu alone";
+    LicenseRig rig;
     s.shell->SetLicence(rig.store.get(), {});
     const auto items = s.shell->MenuItems();
     ASSERT_EQ(items.size(), 2u);
-    EXPECT_EQ(items[1].text, "Licence...");
+    EXPECT_EQ(items[1].text, "License...");
     EXPECT_EQ(items[1].id, window::ShellView::kLicenceItem);
     EXPECT_EQ(window::ShellView::kLicenceItem, 2201);
 }
 
-TEST(ShellView, TheLicenceCardInstallsAPastedLicenceAndRefusesAnAlteredOne)
+TEST(ShellView, TheLicenseCardInstallsAPastedLicenseAndRefusesAnAlteredOne)
 {
     Shell                    s;
-    LicenceRig               rig;
+    LicenseRig               rig;
     std::vector<std::string> opened;
     s.shell->SetLicence(rig.store.get(), [&](const std::string &url) { opened.push_back(url); });
     s.shell->Perform(window::ShellView::kLicenceItem);
@@ -1669,7 +1669,7 @@ TEST(ShellView, TheLicenceCardInstallsAPastedLicenceAndRefusesAnAlteredOne)
     EXPECT_EQ(card->lines().front(), "Not licensed");
     EXPECT_FALSE(card->remove_button().visible());
 
-    // An altered licence: refused in a person's words, nothing written.
+    // An altered license: refused in a person's words, nothing written.
     std::string       altered = rig.good; // a character of the signature: the payload still reads
     const std::size_t at      = altered.size() - 5;
     altered[at]               = altered[at] == 'A' ? 'B' : 'A';
@@ -1677,7 +1677,7 @@ TEST(ShellView, TheLicenceCardInstallsAPastedLicenceAndRefusesAnAlteredOne)
     EXPECT_EQ(card->note(), licence::VerdictText(licence::Verdict::kBadSignature));
     EXPECT_FALSE(std::filesystem::exists(rig.store->user_file()));
 
-    // A licence pasted as an email wraps it: the field keeps what a licence is made of, and Return installs it.
+    // A license pasted as an email wraps it: the field keeps what a license is made of, and Return installs it.
     s.window().clipboard = rig.good.substr(0, 60) + "\r\n" + rig.good.substr(60) + "\n";
     card->field().GrabKeyboardFocus();
     view::KeyEvent paste;
@@ -1696,18 +1696,18 @@ TEST(ShellView, TheLicenceCardInstallsAPastedLicenceAndRefusesAnAlteredOne)
 
     // Remove takes it off the machine: a click on the button, the card over the whole shell.
     const RectI       remove = card->remove_button().bounds();
-    const gfx::PointF centre{static_cast<float>(remove.x() + remove.width() / 2),
+    const gfx::PointF center{static_cast<float>(remove.x() + remove.width() / 2),
                              static_cast<float>(remove.y() + remove.height() / 2)};
-    s.window().router.Down(centre, 1, false, {});
-    s.window().router.Up(centre, {});
+    s.window().router.Down(center, 1, false, {});
+    s.window().router.Up(center, {});
     EXPECT_FALSE(rig.store->licensed());
     EXPECT_FALSE(std::filesystem::exists(rig.store->user_file()));
 }
 
-TEST(ShellView, EscapeClosesTheLicenceCardAndItCanOpenAgain)
+TEST(ShellView, EscapeClosesTheLicenseCardAndItCanOpenAgain)
 {
     Shell      s;
-    LicenceRig rig;
+    LicenseRig rig;
     s.shell->SetLicence(rig.store.get(), {});
     s.shell->Perform(window::ShellView::kLicenceItem);
     ASSERT_NE(s.shell->licence_dialog(), nullptr);

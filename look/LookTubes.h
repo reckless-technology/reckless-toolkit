@@ -18,7 +18,7 @@ namespace reckless::look
     straight out of its button, the exhaust tip on the dome, the silver getter flash inside the dome with the
     getter ring on its post under it, and two plate structures side by side between two mica spacers - the
     heaters show between them. The EL34 is the octal power pentode: 32 mm of glass 70 tall on a brown phenolic
-    base with the keyed spigot and eight pins, one big grey plate with its cooling fins between two micas, a window
+    base with the keyed spigot and eight pins, one big gray plate with its cooling fins between two micas, a window
     low on the plate the cathode's glow comes through, the same flash and ring in the dome.
 
     Draw() paints one to fit an area on a canvas: the glow inside the glass first (a warm gradient from the heater,
@@ -41,7 +41,7 @@ class TubeGlyph
         @return      the glyph, which lives for the process */
     static const TubeGlyph &Of(Kind kind);
 
-    /** The whole part - glass, base, pins - in millimetres: x centred on the tube's axis, y down from the top of
+    /** The whole part - glass, base, pins - in millimetres: x centered on the tube's axis, y down from the top of
         the glass (the tip reaches a little above zero).
         @return the part's bounds, in millimetres */
     gfx::RectF bounds() const noexcept
@@ -76,7 +76,7 @@ class TubeGlyph
         return plate_sample_;
     }
 
-    /** The tube placed in an area: the area, millimetres to its pixels (the tube scaled to fit it and centred in
+    /** The tube placed in an area: the area, millimetres to its pixels (the tube scaled to fit it and centered in
         it), that scale in pixels per millimetre, and where the heater lands. Taken once by FitTo and handed to
         Draw, so a caller that lights a halo from the heater before the tube (DrawTubeCell) and the Draw that
         follows share one fit. */
@@ -88,7 +88,7 @@ class TubeGlyph
         gfx::PointF heater;    ///< where the heater lands, in pixels
     };
 
-    /** The tube fitted to `area`: scaled to fit it and centred in it.
+    /** The tube fitted to `area`: scaled to fit it and centered in it.
         @param area  the area, in pixels
         @return      the fit, to hand to Draw */
     Fit FitTo(gfx::RectF area) const noexcept;
@@ -97,7 +97,7 @@ class TubeGlyph
         accent pulled toward orange-red - and outlined in `ink`.
         @param c     the canvas drawn on
         @param fit   the fit FitTo made for the area
-        @param ink   the outline's colour, the panel's ink
+        @param ink   the outline's color, the panel's ink
         @param lit   the accent the glow is drawn in
         @param glow  the heater's glow, 0 to 1, clamped */
     void Draw(gfx::Canvas &, const Fit &fit, gfx::Color ink, gfx::Color lit, double glow) const;
@@ -105,7 +105,7 @@ class TubeGlyph
     /** The same, fitted to `area` here.
         @param canvas  the canvas drawn on
         @param area    the area, in pixels
-        @param ink     the outline's colour, the panel's ink
+        @param ink     the outline's color, the panel's ink
         @param lit     the accent the glow is drawn in
         @param glow    the heater's glow, 0 to 1, clamped */
     void Draw(gfx::Canvas &canvas, gfx::RectF area, gfx::Color ink, gfx::Color lit, double glow) const
@@ -134,9 +134,9 @@ class TubeGlyph
     gfx::Path key_;       ///< the ridge on it
     gfx::Path highlight_; ///< the glass's reflection, stroked
 
-    gfx::Color  plate_colour_;        ///< the plates' fill.
+    gfx::Color  plate_color_;         ///< the plates' fill.
     gfx::Color  plate_edge_;          ///< the plates' edge and seams.
-    gfx::Color  pin_colour_;          ///< the pins' stroke.
+    gfx::Color  pin_color_;           ///< the pins' stroke.
     float       pin_width_ = 0.9f;    ///< the pins' stroke width, in millimetres.
     gfx::RectF  bounds_;              ///< the whole part, in millimetres.
     gfx::PointF heater_;              ///< where the light comes from, in millimetres.

@@ -227,7 +227,7 @@ class MetalPresenter final : public SkiaGpuPresenter
 };
 
 /** The layer each frame is presented in, made for `device` and added over `view`'s own layer, filling it: BGRA, the
-    layout the CPU raster hands the window too; in the device RGB colour space the CPU raster's image is tagged with, so
+    layout the CPU raster hands the window too; in the device RGB color space the CPU raster's image is tagged with, so
     the two paths look alike on a wide-gamut screen; three drawables; shown at the display's blank; and a wait for a
     drawable that gives up after a second rather than holding the window's thread for ever. Its contents set the right
     way up: a flipped view's layer flips its sublayers' contents, which the layer's own flip then undoes.

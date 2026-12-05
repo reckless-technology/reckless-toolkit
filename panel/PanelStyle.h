@@ -21,13 +21,13 @@ namespace reckless::panel
     The series' look for the views a panel is built from, in one place: the caption and the value box as JUCE's labels
     draw them, the field a value box opens as JUCE's text editor draws it, the plate and its legend as JUCE's combo box
     draws them, the button's plate and text as JUCE's text button draws them, and the menu and the dialog in the
-    plugin's palette. Each is the look's numbers (look) and the palette's colours, the numbers the series' look
+    plugin's palette. Each is the look's numbers (look) and the palette's colors, the numbers the series' look
     gave JUCE's components in the releases built on JUCE.
 */
 
-/** A label as the JUCE label leaves its room - a pixel above and below, five at each side - centred, in the ink on
+/** A label as the JUCE label leaves its room - a pixel above and below, five at each side - centered, in the ink on
     nothing, in `font`.
-    @param palette  the plugin's palette; its ink colours the text
+    @param palette  the plugin's palette; its ink colors the text
     @param font     the label's font
     @return         the style */
 inline view::Label::Style LabelStyle(const look::Palette &palette, gfx::Font font)
@@ -39,9 +39,9 @@ inline view::Label::Style LabelStyle(const look::Palette &palette, gfx::Font fon
     return style;
 }
 
-/** The field a knob's value box opens: the JUCE editor as the series' boxes have it (look::colors' editor colours)
+/** The field a knob's value box opens: the JUCE editor as the series' boxes have it (look::colors' editor colors)
     - white text over the box's transparent background made opaque, the box's transparent outline, the selection
-    and the caret in the editor's blue and the focused outline in its grey.
+    and the caret in the editor's blue and the focused outline in its gray.
     @param font  the field's font
     @return      the style */
 inline view::TextField::Style ValueEditorStyle(gfx::Font font)
@@ -60,7 +60,7 @@ inline view::TextField::Style ValueEditorStyle(gfx::Font font)
 }
 
 /** The series' knob: the caption in the caption font, bold; the value box in the label's own font; both under the
-    text scale, centred, in the ink; the box `box_width` wide, opening the series' editor.
+    text scale, centered, in the ink; the box `box_width` wide, opening the series' editor.
     @param palette    the plugin's palette
     @param box_width  the value box's width, in design pixels
     @return           the style */
@@ -98,7 +98,7 @@ inline view::MenuStyle MenuStyle(const look::Palette &palette)
     return style;
 }
 
-/** The series' legend plate (look::DrawSwitchPlate in the palette's colours), darker while a press holds it.
+/** The series' legend plate (look::DrawSwitchPlate in the palette's colors), darker while a press holds it.
     @param palette  the plugin's palette
     @return         the painter, which keeps a copy of the palette */
 inline view::Switch::PlatePainter PlatePainter(const look::Palette &palette)
@@ -109,8 +109,8 @@ inline view::Switch::PlatePainter PlatePainter(const look::Palette &palette)
 }
 
 /** A plate's menu, its caption (a knob's), and the legend it shows its choice in, as JUCE's combo box's label: inset
-    clear of the arrow, a pixel of border, centred, squeezed to look::kLegendMinimumSqueeze before it is cut, in the ink
-    on nothing, in the plate font - 0.85 of the plate's height held to 16 px - under the text scale twice, since the
+    clear of the arrow, a pixel of border, centered, squeezed to look::kLegendMinimumSqueeze before it is cut, in the
+   ink on nothing, in the plate font - 0.85 of the plate's height held to 16 px - under the text scale twice, since the
     combo box's font is scaled once as the plate's and again as every label's is, for the series' plate height.
     @param palette  the plugin's palette
     @return         the style */
@@ -200,7 +200,7 @@ inline view::Button::Painter MenuButtonPainter(const look::Palette &palette)
     };
 }
 
-/** A question over the panel in the palette: its panel colour under the ink, the accent round the card, the series'
+/** A question over the panel in the palette: its panel color under the ink, the accent round the card, the series'
     buttons, and a line to type into in the editor's look.
     @param palette  the plugin's palette
     @return         the style */

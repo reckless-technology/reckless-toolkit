@@ -16,7 +16,7 @@ namespace reckless::gfx
 {
 /**
     What the toolkit's two SVG readers share - the meters' artwork (SvgArt.h) and the icons' drawings (SvgImage.h):
-    the text read as a tree of elements, refusing what is not plain markup, and the numbers, colours and references
+    the text read as a tree of elements, refusing what is not plain markup, and the numbers, colors and references
     their attributes hold, read whatever the process's locale. Each reader derives from it privately and reads the tree
     into what it draws by its own rules.
 */
@@ -249,7 +249,7 @@ class SvgSyntax
         std::size_t      at_{0}; ///< the read position, a byte offset into the document
     };
 
-    // ---- Numbers, colours and references -------------------------------------------------------------------------
+    // ---- Numbers, colors and references -------------------------------------------------------------------------
 
     /** @param c  a character
         @return     true for 0 to 9 */
@@ -367,8 +367,8 @@ class SvgSyntax
     }
 
     /** `#rgb` or `#rrggbb`, opaque; none for anything else.
-        @param text  the colour's text
-        @return      the colour, or none */
+        @param text  the color's text
+        @return      the color, or none */
     static std::optional<Color> HexColour(std::string_view text)
     {
         if ((text.size() != 4 && text.size() != 7) || text[0] != '#')

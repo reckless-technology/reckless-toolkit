@@ -30,7 +30,7 @@ class Path
         kRect,        ///< v0..v3: x, y, width, height
         kRoundedRect, ///< v0..v4: x, y, width, height, the corner radius
         kEllipse,     ///< v0..v3: the bounding rectangle
-        kCentredArc,  ///< v0..v6: centre x, y, radii x, y, rotation, from and to angles (radians clockwise from
+        kCentredArc,  ///< v0..v6: center x, y, radii x, y, rotation, from and to angles (radians clockwise from
                       ///< twelve o'clock); `flag` a new sub-path at its start
         kTriangle,    ///< v0..v5: three corners
         kTransform,   ///< v0..v5: m00, m01, m02, m10, m11, m12, applied to everything before it
@@ -50,7 +50,7 @@ class Path
     {
         Op                   op;          ///< what it does
         std::array<float, 7> v{};         ///< its values, as the operation names them; the rest zero
-        bool                 flag{false}; ///< a centred arc's start-a-new-sub-path flag; false otherwise
+        bool                 flag{false}; ///< a centered arc's start-a-new-sub-path flag; false otherwise
     };
 
     /** Begin a new sub-path.
@@ -142,11 +142,11 @@ class Path
         Add(Op::kEllipse, {r.x(), r.y(), r.width(), r.height()});
     }
 
-    /** An arc of the ellipse centred on (cx, cy) with radii rx, ry, turned by `rotation`, from `from` to `to`
+    /** An arc of the ellipse centered on (cx, cy) with radii rx, ry, turned by `rotation`, from `from` to `to`
         radians clockwise from twelve o'clock; a new sub-path at its start when `start_new_sub_path`, else joined to
         the last point by a line.
-        @param cx                the centre's x
-        @param cy                the centre's y
+        @param cx                the center's x
+        @param cy                the center's y
         @param rx                the horizontal radius
         @param ry                the vertical radius
         @param rotation          the ellipse's turn, in radians
@@ -414,8 +414,8 @@ class Path
     }
 
     /** Points along an arc of an ellipse turned by `rotation`, angles clockwise from twelve o'clock.
-        @param cx         the centre's x
-        @param cy         the centre's y
+        @param cx         the center's x
+        @param cy         the center's y
         @param rx         the horizontal radius
         @param ry         the vertical radius
         @param rotation   the ellipse's turn, in radians

@@ -116,7 +116,7 @@ class RecordingCanvas final : public Canvas
 
     void SetColor(Color c) override
     {
-        colour_ = c;
+        color_ = c;
     }
 
     void SetGradient(const reckless::gfx::Gradient &) override
@@ -222,12 +222,12 @@ class RecordingCanvas final : public Canvas
 
     void DrawImage(const Image &image, RectF dest, bool) override
     {
-        log_.drawn.push_back({image.width(), image.height(), dest, false, {}, colour_});
+        log_.drawn.push_back({image.width(), image.height(), dest, false, {}, color_});
     }
 
     void DrawImageTransformed(const Image &image, const Affine &t) override
     {
-        log_.drawn.push_back({image.width(), image.height(), {}, true, t, colour_});
+        log_.drawn.push_back({image.width(), image.height(), {}, true, t, color_});
     }
 
     void BeginTransparencyLayer(float) override
@@ -252,7 +252,7 @@ class RecordingCanvas final : public Canvas
     Log                &log_;
     float               scale_;
     bool                makes_;
-    Color               colour_{};
+    Color               color_{};
     reckless::gfx::Font font_{};
 };
 

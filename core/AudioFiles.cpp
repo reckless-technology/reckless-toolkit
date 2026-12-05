@@ -1340,7 +1340,7 @@ std::vector<std::uint8_t> EncodeWav(const std::vector<std::vector<double>> &chan
         {
             PutLe(out, 22, 2);                               // the extension's size
             PutLe(out, static_cast<std::uint32_t>(bits), 2); // the valid bits in each container
-            PutLe(out, count == 1 ? 0x4u : 0x3u, 4); // the front centre for mono, the front left and right for stereo
+            PutLe(out, count == 1 ? 0x4u : 0x3u, 4); // the front center for mono, the front left and right for stereo
             out.insert(out.end(), kPcmSubFormat.begin(), kPcmSubFormat.end());
         }
         PutLe(out, Id("data"), 4);

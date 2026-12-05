@@ -22,19 +22,19 @@ namespace reckless::view
     affirmative button answers with the text (or with an empty string for a question with no text); Escape, the other
     button or a press on the veil answers with nothing. The answer runs once, after the event that gave it
     (Host::CallSoon), with the dialog already hidden and the keyboard given up; it stays in the tree until its owner
-    destroys it, which the answer is the place for. Its look - the card's colours, the font and the buttons' painter -
+    destroys it, which the answer is the place for. Its look - the card's colors, the font and the buttons' painter -
     is the panel's.
 */
 class Dialog final : public View
 {
   public:
-    /** The dialog's look: the card's colours, the font, the sizes and the buttons' painter. */
+    /** The dialog's look: the card's colors, the font, the sizes and the buttons' painter. */
     struct Style
     {
         gfx::Color       veil{gfx::Color::FromArgb(140, 0, 0, 0)};   ///< the translucent fill over the whole panel
         gfx::Color       card{gfx::Color::FromRgb(36, 34, 30)};      ///< the card's fill
         gfx::Color       outline{gfx::Color::FromRgb(200, 160, 60)}; ///< the card's outline
-        gfx::Color       text{gfx::Color::FromRgb(240, 230, 200)};   ///< the question's colour
+        gfx::Color       text{gfx::Color::FromRgb(240, 230, 200)};   ///< the question's color
         gfx::Font        font{15.0f};                                ///< the question's font
         int              width{320};                                 ///< the card's width at most, in design pixels
         int              padding{16};                                ///< the card's margin, in design pixels
@@ -208,7 +208,7 @@ class Dialog final : public View
     }
 
   private:
-    /** @return  the card's rectangle, in the dialog's local coordinates: centred, as tall as its contents need */
+    /** @return  the card's rectangle, in the dialog's local coordinates: centered, as tall as its contents need */
     gfx::RectI Card() const
     {
         const int height = style_.padding * 3 + static_cast<int>(style_.font.height * 2.2f) + style_.button_height +

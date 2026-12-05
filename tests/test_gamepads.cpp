@@ -285,7 +285,7 @@ TEST(GamepadDevice, AnAxisWhoseRestIsGivenIsNotJudged)
     std::vector<GamepadEdge> edges;
     device.SetAxis(0, 0, edges);
     EXPECT_EQ(device.axes()[0].rest, GamepadAxisRest::kCentre);
-    ASSERT_EQ(edges.size(), 1u) << "a stick the back end said is centred, read at an end, is held";
+    ASSERT_EQ(edges.size(), 1u) << "a stick the back end said is centered, read at an end, is held";
     EXPECT_EQ(edges[0].control.kind, GamepadControlKind::kAxisNegative);
     device.SetAxis(1, 0, edges);
     device.SetAxis(-1, 0, edges);

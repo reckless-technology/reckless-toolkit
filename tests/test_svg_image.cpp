@@ -396,7 +396,7 @@ TEST(SvgImage, TheKingIsFilledWithItsGradientAndStrokedRoundInItsOutline)
     EXPECT_FLOAT_EQ(outline.stroke.thickness, 2.4f);
     EXPECT_EQ(outline.stroke.join, Stroke::Join::kCurved);
     EXPECT_EQ(outline.stroke.cap, Stroke::Cap::kRounded);
-    // The highlight line across the base: no fill, a stroke at 55 % of its colour.
+    // The highlight line across the base: no fill, a stroke at 55 % of its color.
     bool found = false;
     for (const Call &c : calls)
     {
@@ -487,7 +487,7 @@ TEST(SvgImage, AGradientsStopsAndUnitsFollowTheSpecification)
     EXPECT_FLOAT_EQ(g.stops[1].first, 0.2f) << "an offset before the last held at it";
     EXPECT_EQ(g.stops[1].second, Color::FromArgb(128, 0, 255, 0));
     EXPECT_FLOAT_EQ(g.stops[2].first, 0.8f);
-    EXPECT_EQ(g.start_color, Color::FromRgb(255, 0, 0)) << "the first stop's colour before it";
+    EXPECT_EQ(g.start_color, Color::FromRgb(255, 0, 0)) << "the first stop's color before it";
     EXPECT_EQ(g.end_color, Color::FromRgb(0, 0, 255)) << "the last stop's after it";
 
     calls = Drawn(Doc(R"~(<rect x="10" y="20" width="40" height="10" fill="url(#u)"/>)~", defs));
@@ -496,7 +496,7 @@ TEST(SvgImage, AGradientsStopsAndUnitsFollowTheSpecification)
     EXPECT_EQ(calls[0].gradient->end, PointF(0.0f, 50.0f));
 
     calls = Drawn(Doc(R"~(<rect width="10" height="10" fill="url(#one)"/>)~", defs));
-    EXPECT_EQ(calls[0].color, Color::FromRgb(0x12, 0x34, 0x56)) << "one stop: its colour, solid";
+    EXPECT_EQ(calls[0].color, Color::FromRgb(0x12, 0x34, 0x56)) << "one stop: its color, solid";
     EXPECT_TRUE(Drawn(Doc(R"~(<rect width="10" height="10" fill="url(#none)"/>)~", defs)).empty())
         << "no stops: painted as none";
     EXPECT_TRUE(Drawn(Doc(R"~(<path d="M0 5 L50 5" fill="none" stroke="url(#a)"/>)~", defs)).empty())
@@ -580,7 +580,7 @@ TEST(SvgImage, AnArcLiesOnItsEllipseAndSweepsTheWayItsFlagsSay)
     {
         below += p.y > 60.0f ? 1 : 0;
     }
-    EXPECT_GT(below, 0) << "the large arc goes round under the centre";
+    EXPECT_GT(below, 0) << "the large arc goes round under the center";
     // An ellipse turned 45 degrees, from one end of its major axis to the other about (50, 50): every point on
     // x'^2 / 40^2 + y'^2 / 20^2 = 1 in the ellipse's own axes.
     const float h       = 40.0f * std::sqrt(0.5f);
@@ -657,7 +657,7 @@ TEST(SvgImage, TheViewBoxFitsAnAreaAsPreserveAspectRatioAsks)
     };
     const RectF wide{10.0f, 20.0f, 200.0f, 100.0f};
     EXPECT_EQ(fit(R"~(viewBox="0 0 100 100")~", wide, {0.0f, 0.0f}), PointF(60.0f, 20.0f))
-        << "centred, as large as fits";
+        << "centered, as large as fits";
     EXPECT_EQ(fit(R"~(viewBox="0 0 100 100")~", wide, {100.0f, 100.0f}), PointF(160.0f, 120.0f));
     EXPECT_EQ(fit(R"~(viewBox="50 50 100 100")~", wide, {50.0f, 50.0f}), PointF(60.0f, 20.0f)) << "the box's origin";
     EXPECT_EQ(fit(R"~(viewBox="0 0 100 100" preserveAspectRatio="xMinYMax")~", wide, {0.0f, 0.0f}),

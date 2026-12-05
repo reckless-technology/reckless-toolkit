@@ -161,7 +161,7 @@ class CaseWatchdog final : public ::testing::EmptyTestEventListener
     static constexpr std::chrono::seconds kCaseLimit{30}; ///< a case's hard limit: the longest takes about 3 s
 
     std::mutex                            mutex_;              ///< guards the members below
-    std::condition_variable               changed_;            ///< signalled when they change
+    std::condition_variable               changed_;            ///< signaled when they change
     std::string                           name_;               ///< the case running, empty between cases
     std::chrono::steady_clock::time_point deadline_;           ///< when it must be done
     bool                                  is_stopping_{false}; ///< the run is over

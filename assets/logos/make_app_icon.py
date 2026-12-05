@@ -1,7 +1,7 @@
 """The Standalone apps' icon, RecklessAppIcon.png (1024 px), RecklessAppIcon256.png and
 RecklessAppIcon64.png: the
 three-dimensional company logo - the red roundel with the bevelled white R and the
-superscript t - on transparency, centred on a square canvas.
+superscript t - on transparency, centered on a square canvas.
 
 Run by hand, not by the build: the source drawing lives in another repository
 (reckless-technology/hardware, libraries/RTL logos/Reckless3Dlogo.jpg, 323 x 303) and the
@@ -21,7 +21,7 @@ the 64 is the logo at the top of every page of the source documentation (the roo
 
 The two traps make_mark.py documents, handled the same way:
 
-  * The R is white and ENCLOSED by the red, and its bevel is grey: the background is the
+  * The R is white and ENCLOSED by the red, and its bevel is gray: the background is the
     near-white region CONNECTED TO THE BORDER, found by a scanline fill from the corner, so
     the letter and its shading, unreachable from outside, stay opaque.
   * Every pixel on the logo's outer boundary is red - the silhouette is the two red discs -
@@ -69,11 +69,11 @@ print(f"ground {int(bg.sum())} px, logo {int((~bg).sum())} px of {bg.size}")
 coverage = np.clip((255.0 - a[..., 1]) / (255.0 - RED[1]), 0.0, 1.0)
 alpha = np.where(~bg, 1.0, coverage)
 
-# ---- colour: the ground repainted red so the edge blends red, never white ----------
+# ---- color: the ground repainted red so the edge blends red, never white ----------
 rgb = a.copy()
 rgb[bg] = RED
 
-# ---- crop to the logo, then centre it on each square canvas ------------------------
+# ---- crop to the logo, then center it on each square canvas ------------------------
 ys, xs = np.nonzero(alpha > 0.02)
 box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
 cw, ch = box[2] - box[0], box[3] - box[1]
@@ -93,4 +93,4 @@ for name, side in SIZES.items():
     c = np.asarray(canvas).astype(int)
     opaque_white = (c[..., 0] > 230) & (c[..., 1] > 230) & (c[..., 2] > 230) & (c[..., 3] > 200)
     print(f"{name}: {side}x{side}, logo {size[0]}x{size[1]}; CHECK corner alpha {c[0, 0, 3]} (want 0), "
-          f"centre alpha {c[side // 2, side // 2, 3]} (want 255), opaque white px {int(opaque_white.sum())} (want > 0)")
+          f"center alpha {c[side // 2, side // 2, 3]} (want 255), opaque white px {int(opaque_white.sum())} (want > 0)")

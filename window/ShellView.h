@@ -57,16 +57,16 @@ class ShellStore
     virtual void SetScrollMode(bool scroll) = 0;
 };
 
-/** How the shell is dressed: the panel's colour beside a letterboxed panel and under scroll bars, and its tooltips. */
+/** How the shell is dressed: the panel's color beside a letterboxed panel and under scroll bars, and its tooltips. */
 struct ShellStyle
 {
     /** The strip beside a letterboxed panel, the corner between two scroll bars and the bars' track. */
     gfx::Color          letterbox{gfx::Color::FromRgb(0, 0, 0)};
     view::TooltipStyle  tooltip{}; ///< how the shell's tooltip is drawn
-    view::Dialog::Style dialog{};  ///< how the licence's card is drawn
+    view::Dialog::Style dialog{};  ///< how the license's card is drawn
 };
 
-/** The shell's dress for `panel`: a series panel's colour and its palette's tooltip; the defaults for any other.
+/** The shell's dress for `panel`: a series panel's color and its palette's tooltip; the defaults for any other.
     @param panel  the panel to dress the shell for; read for its palette, not kept
     @return       the style */
 inline ShellStyle ShellStyleOf(view::Panel &panel)
@@ -90,8 +90,8 @@ inline ShellStyle ShellStyleOf(view::Panel &panel)
     at the machine chose once for the suite, rule for rule as the releases built on JUCE did:
 
     - **Scale to fit.** The panel shown at a scale s, 50 to 200 %, in a ZoomView (view/ZoomView.h: the panel
-      never learns it), centred on whole pixels in a window that is the design size times s; a size off the panel's
-      aspect - a host's, rounded - letterboxes it in the panel's own colour. A size the host proposes is held to the
+      never learns it), centered on whole pixels in a window that is the design size times s; a size off the panel's
+      aspect - a host's, rounded - letterboxes it in the panel's own color. A size the host proposes is held to the
       aspect and the limits as JUCE's VST3 wrapper holds one to the shell's constrainer (Constrain), and a size the host
       gives makes s the fit, unless it is within a pixel's rounding of the scale in force, which then stands. A panel
       that resizes itself (view::Panel::on_design_size: the Amp's two views, the Oldsverb's SHIMMER row, a drawer) is
@@ -106,7 +106,7 @@ inline ShellStyle ShellStyleOf(view::Panel &panel)
     (panel::HostPresetModel). The View submenu, which the settings' gear beside the PRESETS plate lists (MenuItems,
     Perform; panel::SettingsPlateView):
     Scale to fit and Scroll bars, the current one ticked, and the sizes 75, 100, 125, 150 and 200 %, the current one
-    ticked, greyed in scroll mode; a mode chosen is written for the next window to open, the panel moved into or out of
+    ticked, grayed in scroll mode; a mode chosen is written for the next window to open, the panel moved into or out of
     the viewport, and the window asked for what the mode remembers.
 
     The shell's units are the window's own over the display's scale: points on macOS, pixels over the host's scale on
@@ -152,7 +152,7 @@ class ShellView final : public view::View
     static constexpr int kModeScrollItem = view::PresetModel::kExtensionBase + 1; ///< Scroll bars
     /** The first of the sizes' ids, in kSizes' order. */
     static constexpr int kSizeItemBase = view::PresetModel::kExtensionBase + 10;
-    /** The Licence... item's id: the licence's card (LicenceDialog). */
+    /** The License... item's id: the license's card (LicenceDialog). */
     static constexpr int kLicenceItem = view::PresetModel::kExtensionBase + 200;
     /** The Updates submenu's items' ids: the download page for a newer release, a check now, checks by the clock. */
     static constexpr int kUpdatePageItem = view::PresetModel::kExtensionBase + 210;
@@ -168,7 +168,7 @@ class ShellView final : public view::View
 
     /** The shell round `panel`, laid out at the size the store remembers.
         @param panel  the panel to hold, which outlives the shell
-        @param style  the letterbox colour and the tooltip's look
+        @param style  the letterbox color and the tooltip's look
         @param store  what the shell keeps across windows, which outlives the shell
         @param clock  seconds on a steady scale; the steady clock by default, a suite's own to step time by hand */
     ShellView(view::Panel &panel, ShellStyle style, ShellStore &store, Clock clock = SteadySeconds)
@@ -205,13 +205,13 @@ class ShellView final : public view::View
         panel_.on_design_size = nullptr;
     }
 
-    /** The machine's licence the settings' menu offers as Licence... (kLicenceItem), and how the card opens the shop.
-        @param store     the licence (a product's shared store, licence::Shared() in vst-plugins' formats), outliving
+    /** The machine's license the settings' menu offers as License... (kLicenceItem), and how the card opens the shop.
+        @param store     the license (a product's shared store, licence::Shared() in vst-plugins' formats), outliving
                          the shell; null for no item
         @param open_url  opens a page in the person's browser; null hides the card's Buy... */
     void SetLicence(licence::Store *store, std::function<void(const std::string &)> open_url)
     {
-        licence_  = store;
+        license_  = store;
         open_url_ = std::move(open_url);
     }
 
@@ -228,23 +228,23 @@ class ShellView final : public view::View
         updates_open_url_ = std::move(open_url);
     }
 
-    /** The licence's card over the window, its own while it is up (OpenLicence).
+    /** The license's card over the window, its own while it is up (OpenLicence).
         @return  the card, or null while none is up */
     LicenceDialog *licence_dialog() noexcept
     {
-        return licence_dialog_.get();
+        return license_dialog_.get();
     }
 
-    /** The licence's card over the whole window, in front of the panel: nothing without a licence to show, and one
+    /** The license's card over the whole window, in front of the panel: nothing without a license to show, and one
         card at a time. */
     void OpenLicence()
     {
-        if (licence_ == nullptr || licence_dialog_)
+        if (license_ == nullptr || license_dialog_)
         {
             return;
         }
-        licence_dialog_ = std::make_unique<LicenceDialog>(*this, *licence_, style_.dialog, open_url_,
-                                                          [this] { licence_dialog_.reset(); });
+        license_dialog_ = std::make_unique<LicenceDialog>(*this, *license_, style_.dialog, open_url_,
+                                                          [this] { license_dialog_.reset(); });
     }
 
     /** The format's word that the shell's window should be this size, in shell units: a mode or a size the person
@@ -354,8 +354,8 @@ class ShellView final : public view::View
     }
 
     /** The shell's items as the settings' gear lists them.
-        @return  View, holding the two modes, a rule and the sizes, the current ones ticked; and Licence..., where
-                 the shell has a licence to show (SetLicence) */
+        @return  View, holding the two modes, a rule and the sizes, the current ones ticked; and License..., where
+                 the shell has a license to show (SetLicence) */
     std::vector<view::MenuItem> MenuItems() const
     {
         view::MenuItem submenu;
@@ -376,9 +376,9 @@ class ShellView final : public view::View
         {
             items.push_back(UpdatesSubmenu());
         }
-        if (licence_ != nullptr)
+        if (license_ != nullptr)
         {
-            items.push_back(Item(kLicenceItem, "Licence...", true, false));
+            items.push_back(Item(kLicenceItem, "License...", true, false));
         }
         return items;
     }
@@ -445,16 +445,16 @@ class ShellView final : public view::View
 
     // ---- View ------------------------------------------------------------------------------------------------------
 
-    /** Fills the shell with the letterbox colour.
+    /** Fills the shell with the letterbox color.
         @param c  the canvas to paint on */
     void Paint(gfx::Canvas &c) override
     {
         // The strip beside a letterboxed panel, the corner between two scroll bars and the bars' track in the panel's
-        // colour; under a panel that covers the window, the panel paints over it.
+        // color; under a panel that covers the window, the panel paints over it.
         c.FillAll(style_.letterbox);
     }
 
-    /** Lays out the panel for the mode: the zoom centred on whole pixels, or the viewport with its bars. In scale mode
+    /** Lays out the panel for the mode: the zoom centered on whole pixels, or the viewport with its bars. In scale mode
         a size off the scale in force becomes the new scale. */
     void Resized() override
     {
@@ -490,9 +490,9 @@ class ShellView final : public view::View
                              area.height()});
             RememberScale();
         }
-        if (licence_dialog_)
+        if (license_dialog_)
         {
-            licence_dialog_->SetBounds(LocalBounds());
+            license_dialog_->SetBounds(LocalBounds());
         }
         laying_out_ = false;
         PointerStill();
@@ -653,7 +653,7 @@ class ShellView final : public view::View
     /** One View submenu item.
         @param id       the item's id
         @param text     the item's label
-        @param enabled  false greys it
+        @param enabled  false grays it
         @param ticked   true marks it as the current choice
         @return         the item */
     static view::MenuItem Item(int id, std::string text, bool enabled, bool ticked)
@@ -1025,7 +1025,7 @@ class ShellView final : public view::View
     }
 
     view::Panel         &panel_;      ///< the panel the shell holds
-    ShellStyle           style_;      ///< the letterbox colour and the tooltip's look
+    ShellStyle           style_;      ///< the letterbox color and the tooltip's look
     ShellStore          &store_;      ///< what the shell keeps across windows
     Clock                clock_;      ///< seconds on a steady scale
     view::View           holder_;     ///< the viewport's content area: the panel's zoom inside it in scroll mode
@@ -1047,9 +1047,9 @@ class ShellView final : public view::View
     bool            inside_{false};     ///< the pointer over the shell, as its last event left it
     bool            held_{false};       ///< a button down on one of the shell's views
     bool            laying_out_{false}; ///< true inside Resized(), so the layout does not recurse
-    licence::Store *licence_ = nullptr; ///< the licence the menu offers; null for none
+    licence::Store *license_ = nullptr; ///< the license the menu offers; null for none
     std::function<void(const std::string &)> open_url_;           ///< opens the shop from the card
-    std::unique_ptr<LicenceDialog>           licence_dialog_;     ///< the licence's card while it is up
+    std::unique_ptr<LicenceDialog>           license_dialog_;     ///< the license's card while it is up
     update::Checker                         *updates_ = nullptr;  ///< the update check the menu offers; null for none
     std::function<void(const std::string &)> updates_open_url_;   ///< opens a newer release's page
     double                                   update_poll_in_ = 0; ///< seconds to the next poll of the update check

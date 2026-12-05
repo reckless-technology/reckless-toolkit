@@ -42,7 +42,7 @@ MenuBar SampleBar(std::vector<std::string> &log)
                  MenuEntry::Item("Quit", 14, Shortcut::Primary('q'))}));
     MenuEntry flip = MenuEntry::Item("Flip Board", 21, Shortcut::Plain('f'), [&log] { log.push_back("flip"); });
     flip.checked   = true;
-    MenuEntry gone = MenuEntry::Item("Analyse", 22, Shortcut::Primary('a', true));
+    MenuEntry gone = MenuEntry::Item("Analyze", 22, Shortcut::Primary('a', true));
     gone.enabled   = false;
     bar.menus.push_back(
         MenuEntry::Menu("View", {flip, gone, MenuEntry::Item("Engine Log", 23, Shortcut::Plain(ShortcutKey::kF5))}));

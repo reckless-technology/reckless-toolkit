@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The suite's licence format from outside the plugins: the reference signer and the test vectors.
+"""The suite's license format from outside the plugins: the reference signer and the test vectors.
 
-A licence is one line, RTL1.<payload>.<signature> (docs/licence/licence-format.md): the payload a compact JSON
+A license is one line, RTL1.<payload>.<signature> (docs/licence/licence-format.md): the payload a compact JSON
 object in base64url without padding, the signature Ed25519 (RFC 8032) over the ASCII bytes "RTL1." + the payload's
 text, in base64url without padding. The plugins check it (licence/Licence.h) against the public keys they
 carry; the licensing service makes it. This script is a third implementation, on the `cryptography` package (OpenSSL's
@@ -13,7 +13,7 @@ Ed25519), so the C++ checker, the service and this agree on bytes made by an imp
                                                      its public half printed as the C++ PublicKeys.h wants it
     python3 tools/licence.py sign <seed-file> --kid ID --name NAME --email EMAIL [--major N] [--issued YYYY-MM-DD]
                                   [--serial RT-...] [--serial-secret-file F --counter N] [--source manual]
-                                                     a licence, printed
+                                                     a license, printed
 
 Run it with a Python that has `cryptography` (pip install cryptography; the repository's .venv). A seed file is a
 private key: it never goes into a repository, and the service's lives in its own secret store.
@@ -55,7 +55,7 @@ def payload_text(payload):
     return json.dumps(ordered, ensure_ascii=False, separators=(",", ":"))
 
 
-def make_licence(seed, payload):
+def make_license(seed, payload):
     key = Ed25519PrivateKey.from_private_bytes(seed)
     signed = PREFIX + b64url(payload_text(payload).encode("utf-8"))
     return signed + "." + b64url(key.sign(signed.encode("ascii")))
@@ -65,7 +65,7 @@ def public_of(seed):
     return Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
-def normalised_email(email):
+def normalized_email(email):
     """An address as a serial is made from it: trimmed, its ASCII letters in lower case (nothing else is folded, so
     every implementation agrees whatever its Unicode tables)."""
     return "".join(c.lower() if "A" <= c <= "Z" else c for c in email.strip())
@@ -73,9 +73,9 @@ def normalised_email(email):
 
 def serial_of(secret, email, counter):
     """RT- and twelve Crockford base-32 characters in threes of four: the first 60 bits of HMAC-SHA256 under the
-    service's serial secret of the normalised address, a line feed and the counter in decimal - the same address gives
+    service's serial secret of the normalized address, a line feed and the counter in decimal - the same address gives
     a new serial by its counter, and a serial says nothing of the address without the secret."""
-    digest = hmac.new(secret, f"{normalised_email(email)}\n{counter}".encode("utf-8"), hashlib.sha256).digest()
+    digest = hmac.new(secret, f"{normalized_email(email)}\n{counter}".encode("utf-8"), hashlib.sha256).digest()
     bits = int.from_bytes(digest[:8], "big") >> 4
     chars = "".join(CROCKFORD[(bits >> (5 * (11 - i))) & 31] for i in range(12))
     return f"RT-{chars[0:4]}-{chars[4:8]}-{chars[8:12]}"
@@ -98,25 +98,25 @@ def vectors():
         payload.update(changes)
         return payload
 
-    good = make_licence(seed1, base)
+    good = make_license(seed1, base)
     head, signature = good.rsplit(".", 1)
     other_payload = b64url(payload_text(variant(email="someone.else@example.com")).encode("utf-8"))
 
     cases = [
         ("valid", good, "valid"),
         ("valid, a name and an address outside ASCII",
-         make_licence(seed1, variant(name="Zoë Ångström-Łukasiewicz", email="zoë+plugins@exämple.de")), "valid"),
-        ("valid, members the checker does not know", make_licence(seed1, variant(note="press copy", seats=3)),
+         make_license(seed1, variant(name="Zoë Ångström-Łukasiewicz", email="zoë+plugins@exämple.de")), "valid"),
+        ("valid, members the checker does not know", make_license(seed1, variant(note="press copy", seats=3)),
          "valid"),
-        ("valid, a later major version", make_licence(seed1, variant(major=7)), "valid"),
+        ("valid, a later major version", make_license(seed1, variant(major=7)), "valid"),
         ("valid, wrapped at 40 characters as an email wraps it",
          "\r\n".join(good[i:i + 40] for i in range(0, len(good), 40)), "valid"),
         ("valid, with spaces and tabs round it", "  \t" + good + " \n", "valid"),
-        ("revoked serial", make_licence(seed1, variant(serial="RT-0000-0000-REVK")), "revoked"),
-        ("another product", make_licence(seed1, variant(product="amp")), "wrong-product"),
-        ("an earlier major version", make_licence(seed1, variant(major=0)), "older-major-version"),
-        ("a key the build does not hold", make_licence(seed2, variant(kid="test-2")), "unknown-key"),
-        ("signed by another key than its kid names", make_licence(seed2, base), "bad-signature"),
+        ("revoked serial", make_license(seed1, variant(serial="RT-0000-0000-REVK")), "revoked"),
+        ("another product", make_license(seed1, variant(product="amp")), "wrong-product"),
+        ("an earlier major version", make_license(seed1, variant(major=0)), "older-major-version"),
+        ("a key the build does not hold", make_license(seed2, variant(kid="test-2")), "unknown-key"),
+        ("signed by another key than its kid names", make_license(seed2, base), "bad-signature"),
         ("its payload swapped for another under the same signature", PREFIX + other_payload + "." + signature,
          "bad-signature"),
         ("its signature's first byte altered",
@@ -129,22 +129,22 @@ def vectors():
          if ("-" in head or "_" in head) else head + "+." + signature, "malformed"),
         ("a third dot", good + ".AAAA", "malformed"),
         ("a short signature", head + "." + signature[:40], "malformed"),
-        ("version 2 of the payload", make_licence(seed1, variant(v=2)), "malformed"),
-        ("a fractional major version", make_licence(seed1, variant(major=1.5)), "malformed"),
-        ("no email", make_licence(seed1, {k: v for k, v in base.items() if k != "email"}), "malformed"),
-        ("an empty name", make_licence(seed1, variant(name="")), "malformed"),
+        ("version 2 of the payload", make_license(seed1, variant(v=2)), "malformed"),
+        ("a fractional major version", make_license(seed1, variant(major=1.5)), "malformed"),
+        ("no email", make_license(seed1, {k: v for k, v in base.items() if k != "email"}), "malformed"),
+        ("an empty name", make_license(seed1, variant(name="")), "malformed"),
         ("a payload that is not JSON", PREFIX + b64url(b"not json") + "." + signature, "malformed"),
         ("empty", "", "malformed"),
     ]
     return {
         "comment": "Written by tools/licence.py vectors from two fixed test keys that no build accepts. "
-                   "Every implementation of the licence format is held to these bytes: docs/licence/"
+                   "Every implementation of the license format is held to these bytes: docs/licence/"
                    "licence-format.md.",
         "format": "RTL1",
         "keys": [{"kid": "test-1", "seed": seed1.hex(), "public": public_of(seed1).hex()},
                  {"kid": "test-2", "seed": seed2.hex(), "public": public_of(seed2).hex()}],
         "rules": {"keys": ["test-1"], "revoked": ["RT-0000-0000-REVK"], "suite_major": 1, "product": "suite"},
-        "signing": [{"kid": "test-1", "payload": payload_text(p), "licence": make_licence(seed1, p)}
+        "signing": [{"kid": "test-1", "payload": payload_text(p), "licence": make_license(seed1, p)}
                     for p in (base, variant(name="Zoë Ångström-Łukasiewicz", email="zoë+plugins@exämple.de"))],
         "serials": {"secret": serial_secret.hex(),
                     "cases": [{"email": e, "counter": c, "serial": serial_of(serial_secret, e, c)}
@@ -197,7 +197,7 @@ def sign(args):
         serial = serial_of(read_seed(args.serial_secret_file), args.email, args.counter)
     payload = {"v": 1, "kid": args.kid, "serial": serial, "name": args.name, "email": args.email.strip(),
                "product": "suite", "major": args.major, "issued": args.issued, "source": args.source}
-    print(make_licence(seed, payload))
+    print(make_license(seed, payload))
 
 
 def main():

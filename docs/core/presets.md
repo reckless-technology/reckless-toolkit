@@ -44,7 +44,7 @@ a file holds. A session's document:
   parameter's as the shortest decimal that reads back to the double it holds (0.3), so a restore lands on that double
   exactly, and a choice's index and a toggle's 0 or 1 as whole numbers.
 - `state` is what the core saves beside its parameters (`PluginCore::SaveState`), left out when it saves nothing: the
-  EQ's analyser switch, the Comp's link flag, the Wah's pedal, the Cab's response and recipe, the NAM's capture, the
+  EQ's analyzer switch, the Comp's link flag, the Wah's pedal, the Cab's response and recipe, the NAM's capture, the
   Space's response and recipe, the board's settings and its pedals. A loaded response's samples are an object of their
   rate, the file's length and each channel's samples as little-endian doubles in base-64 (`core::ResponseDocument`), so
   a document carries the response whole and a restore builds the kernel a fresh load of the file builds, bit for bit.
@@ -101,7 +101,7 @@ machine's, beside nothing of the user's (`presets::InstalledFactoryRoot`, `Prese
 | Linux | `tools/make-deb.sh` | `/usr/share/reckless-technology/presets/<x>/` - the first directory of `$XDG_DATA_DIRS` holding `reckless-technology/presets`, `/usr/share` where none does |
 
 Each installer's uninstaller takes them off again (the macOS uninstaller leaving `/Library/Application
-Support/reckless-technology` itself while a machine-wide licence is in it), and each installer's test holds its
+Support/reckless-technology` itself while a machine-wide license is in it), and each installer's test holds its
 payload to the staged files byte for byte (`tools/test-installer-windows.ps1`, `tools/test-installer-mac.sh`,
 `tools/test-deb.sh`), as `tools/check-release-zip.py` holds each zip's `presets/` to the plugins' `Presets` folders.
 
@@ -192,7 +192,7 @@ the board's drawer - and the board's window asks its own of whether it is modifi
   same answer, made once a change. The revision counts every write of the window's - the preset's name, the `ui` - every
   restore, every move of a parameter that reaches the core (HostParameters' `Revision`) and every word from
   the core that what its `SaveState` writes has moved (`PluginCore::SavedStateChanged`, counted in `SavedStateRevision`:
-  the EQ's analyser switch, the Wah's pedal on a controller, the Comp's link flag, a core's own store - the Cab's, the
+  the EQ's analyzer switch, the Wah's pedal on a controller, the Comp's link flag, a core's own store - the Cab's, the
   NAM's, the Space's `core::SessionProperties` - the Pedalboard's settings and its board, `BoardState::revision`), and a
   write behind the parameters' back that touches the session (`HostSession::Touch`: a board's macro turning a pedal's
   knob).
@@ -206,7 +206,7 @@ the board's drawer - and the board's window asks its own of whether it is modifi
   the preset is the factory's alone, says so and leaves the session on the preset); Reset to defaults is the plugin as made: the document of no
   parameters and no state - `format` and `plugin` alone - loaded by the road a preset takes, so every parameter lands
   at its default, the core is handed an empty state, which every core reads as a fresh core's (`PluginCore::LoadState`:
-  the Cab's synthesised cabinet, the Space's built-in cathedral, the NAM with no capture, the Comp's link following
+  the Cab's synthesized cabinet, the Space's built-in cathedral, the NAM with no capture, the Comp's link following
   the layout, the board empty; each plugin's `<x>_session` holds it, `TheDocumentOfNothingIsThePluginAsMade`), the
   instance's `ui` is kept - the window's size and the Amp's view - and the host is told as of a restore; the session
   is left on no preset; Show presets folder makes the folder and shows it in the platform's file manager

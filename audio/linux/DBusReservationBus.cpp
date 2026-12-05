@@ -107,7 +107,7 @@ dbus::Connection *OpenPrivateWithin(const std::string &address, int timeout_ms)
     struct Attempt
     {
         std::mutex              mutex;               ///< guards the members
-        std::condition_variable done_signal;         ///< signalled when the open has returned
+        std::condition_variable done_signal;         ///< signaled when the open has returned
         bool                    is_done{false};      ///< the open returned
         bool                    is_abandoned{false}; ///< the caller stopped waiting
         dbus::Connection       *connection{nullptr}; ///< what it opened

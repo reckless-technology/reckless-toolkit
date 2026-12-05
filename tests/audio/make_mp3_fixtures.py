@@ -16,7 +16,7 @@ what was encoded - each tagged file trimmed to the signal's own length, its onse
 The signals are noise shaped like responses - an onset, a few damped resonances, an exponential decay - from a
 fixed seed, and for the last file chords struck every quarter second, so the files are the same each time the
 script runs with the same encoder. They are the suite's own;
-the encoder's licence does not reach what it encodes.
+the encoder's license does not reach what it encodes.
 
     python3 make_mp3_fixtures.py <path to lame>      writes the five .mp3 files beside this script
 """

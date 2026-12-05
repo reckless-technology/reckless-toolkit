@@ -1,6 +1,6 @@
 // A drawing's SVG (gfx/SvgImage.h) and the monospaced family drawn on Skia (gfx/skia): the two chess pieces kept as
 // fixtures, and every piece of a directory RECKLESS_SVG_PIECES names, drawn into a transparent picture at two sizes -
-// opaque in the body in the piece's colour, dark on the outline, transparent outside, covering the same share of the
+// opaque in the body in the piece's color, dark on the outline, transparent outside, covering the same share of the
 // square at both - and, with RECKLESS_SCREENSHOT_DIR set too, all of them on light and dark squares as a PNG for review
 // (svg-pieces.png); Monaspace Xenon, opt in, a serif's text measured and drawn exactly as it was before and after the
 // family's faces are set, every printable ASCII character one advance in the regular face and in the bold, and text
@@ -141,7 +141,7 @@ SkColor Under(const Raster &r, int size, float x, float y)
     return r.At(static_cast<int>(std::floor(x * s)), static_cast<int>(std::floor(y * s)));
 }
 
-/** The brightest of a colour's three channels. */
+/** The brightest of a color's three channels. */
 unsigned Brightest(SkColor c)
 {
     return std::max({SkColorGetR(c), SkColorGetG(c), SkColorGetB(c)});
@@ -198,7 +198,7 @@ TEST(SvgImageOnSkia, TheKingDrawsItsBodyItsOutlineAndNothingOutside)
         const SkColor neck = Under(r, size, 50.0f, 60.0f);
         EXPECT_EQ(SkColorGetA(neck), 255u);
         EXPECT_GT(SkColorGetR(neck), 220u) << "the light gradient";
-        EXPECT_GT(SkColorGetR(neck), SkColorGetB(neck)) << "warm: ivory, not grey";
+        EXPECT_GT(SkColorGetR(neck), SkColorGetB(neck)) << "warm: ivory, not gray";
         EXPECT_EQ(SkColorGetA(Under(r, size, 20.0f, 30.0f)), 0u) << "beside the crown";
     }
     EXPECT_NEAR(Render(*king, 64).Coverage(), Render(*king, 160).Coverage(), 0.01) << "the same share at both sizes";
@@ -255,7 +255,7 @@ TEST(SvgImageOnSkia, PiecesForReview)
     }
     const std::string dir    = Env("RECKLESS_SVG_PIECES");
     auto              pieces = PiecesIn(dir.empty() ? std::string(RECKLESS_SVG_FIXTURES) : dir);
-    // In a board's back-rank order of kinds - king, queen, rook, bishop, knight, pawn - by the letter after the colour.
+    // In a board's back-rank order of kinds - king, queen, rook, bishop, knight, pawn - by the letter after the color.
     const auto rank = [](const std::filesystem::path &p) {
         const std::string stem = p.stem().string();
         return stem.size() > 1 ? std::string_view("KQRBNP").find(stem[1]) : std::string_view::npos;

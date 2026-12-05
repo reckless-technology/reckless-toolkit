@@ -44,14 +44,14 @@ namespace reckless::gfx
       fill-rule (nonzero, evenodd), stroke, stroke-width, stroke-opacity, stroke-linejoin (miter, round, bevel),
       stroke-linecap (butt, round, square), stroke-miterlimit (4, the specification's and Skia's own), stroke-dasharray
       (none, or lengths); and, not inherited, opacity, which draws the element and everything in it as one layer;
-    - colours `#rgb`, `#rrggbb`, black, white, none, and `url(#id)` of a gradient; numbers plain or in px; an id on
+    - colors `#rgb`, `#rrggbb`, black, white, none, and `url(#id)` of a gradient; numbers plain or in px; an id on
       anything; comments, an XML declaration.
 
     And as the specification draws them: a shape with no fill is filled black, and with no stroke not stroked; a stroke
     of a width of zero is not drawn; a gradient in the shape's bounds is the blend that bounds' own units make of it -
-    its lines of one colour slanted with a box that is not square - and paints nothing on a shape with no width or no
-    height; a gradient's colour is its first stop's before the first and its last stop's after the last, each stop's
-    offset held at least the one before it, one stop is a solid colour and none paints nothing; a stroke's width, its
+    its lines of one color slanted with a box that is not square - and paints nothing on a shape with no width or no
+    height; a gradient's color is its first stop's before the first and its last stop's after the last, each stop's
+    offset held at least the one before it, one stop is a solid color and none paints nothing; a stroke's width, its
     dashes and the gradients scale with the element's transforms and the transform the document is drawn through. Each
     shape is filled, then stroked, in the document's order. Nothing is clipped to the viewBox.
 */
@@ -85,7 +85,7 @@ class SvgImage : private SvgSyntax
     }
 
     /** The transform that puts the viewBox in `area` as the root's preserveAspectRatio asks: by default the whole
-        drawing as large as fits, its aspect kept, centred - or filling `area` for "slice", or stretched to it for
+        drawing as large as fits, its aspect kept, centered - or filling `area` for "slice", or stretched to it for
         "none".
         @param area  where the drawing goes, in the canvas's units
         @return      the transform from the drawing's units onto the canvas's */
@@ -147,7 +147,7 @@ class SvgImage : private SvgSyntax
     }
 
   private:
-    /** A fill or a stroke's paint: a solid colour or a gradient. */
+    /** A fill or a stroke's paint: a solid color or a gradient. */
     using Paint = std::variant<Color, Gradient>;
 
     /** A shape as it is drawn: its outline in its own units, the transform from them to the drawing's, its fill and
@@ -179,12 +179,12 @@ class SvgImage : private SvgSyntax
 
     /** Make a paint the canvas's brush.
         @param c      the canvas
-        @param paint  the colour or gradient */
+        @param paint  the color or gradient */
     static void SetPaint(Canvas &c, const Paint &paint)
     {
-        if (const auto *colour = std::get_if<Color>(&paint))
+        if (const auto *color = std::get_if<Color>(&paint))
         {
-            c.SetColor(*colour);
+            c.SetColor(*color);
         }
         else
         {
@@ -518,9 +518,9 @@ class SvgImage : private SvgSyntax
             return true;
         }
 
-        /** A colour the reader reads: `#rgb`, `#rrggbb`, black or white.
-            @param text  the colour's text
-            @return      the colour, or none for any other text */
+        /** A color the reader reads: `#rgb`, `#rrggbb`, black or white.
+            @param text  the color's text
+            @return      the color, or none for any other text */
         static std::optional<Color> ColourOf(std::string_view text)
         {
             if (text == "black")
@@ -608,8 +608,8 @@ class SvgImage : private SvgSyntax
                     return Refuse("<stop> with children");
                 }
                 const std::string   *colour_text = stop.Find("stop-color");
-                std::optional<Color> colour      = colour_text != nullptr ? ColourOf(*colour_text) : colors::kBlack;
-                if (!colour)
+                std::optional<Color> color       = colour_text != nullptr ? ColourOf(*colour_text) : colors::kBlack;
+                if (!color)
                 {
                     return Refuse("a stop-color that is not #rgb, #rrggbb, black or white: " + *colour_text);
                 }
@@ -638,7 +638,7 @@ class SvgImage : private SvgSyntax
                 {
                     offset = std::max(offset, def.stops.back().first);
                 }
-                def.stops.emplace_back(offset, colour->WithMultipliedAlpha(opacity));
+                def.stops.emplace_back(offset, color->WithMultipliedAlpha(opacity));
             }
             gradients_[*id] = std::move(def);
             return true;
@@ -681,7 +681,7 @@ class SvgImage : private SvgSyntax
             return RectF::LeftTopRightBottom(l, t, r, b);
         }
 
-        /** `text` - a fill's or a stroke's - as the paint for the outline `path` at `opacity`: none, a colour, or a
+        /** `text` - a fill's or a stroke's - as the paint for the outline `path` at `opacity`: none, a color, or a
             gradient placed on the outline's bounds or in the drawing's units.
             @param text     the fill or stroke attribute
             @param path     the outline the paint is for, in its own units
@@ -695,9 +695,9 @@ class SvgImage : private SvgSyntax
             {
                 return true;
             }
-            if (const auto colour = ColourOf(text))
+            if (const auto color = ColourOf(text))
             {
-                out = colour->WithMultipliedAlpha(opacity);
+                out = color->WithMultipliedAlpha(opacity);
                 return true;
             }
             const std::string id = UrlId(text);
@@ -725,9 +725,9 @@ class SvgImage : private SvgSyntax
                 {
                     return true; // a box with no area: the gradient paints nothing
                 }
-                // The blend is linear in the box's own units, so it is linear in the shape's: the colour at a point is
+                // The blend is linear in the box's own units, so it is linear in the shape's: the color at a point is
                 // its offset along G = (dx / w, dy / h) / |d|^2 from the start, which a gradient from the start to the
-                // start plus G / |G|^2 gives exactly - its lines of one colour slanted as the box's units slant them.
+                // start plus G / |G|^2 gives exactly - its lines of one color slanted as the box's units slant them.
                 const double dx = def.x2 - def.x1, dy = def.y2 - def.y1;
                 const double d2 = dx * dx + dy * dy;
                 start           = {box.x() + box.width() * def.x1, box.y() + box.height() * def.y1};
@@ -744,7 +744,7 @@ class SvgImage : private SvgSyntax
             }
             if (Same(start, end))
             {
-                out = def.stops.back().second.WithMultipliedAlpha(opacity); // no direction: the last stop's colour
+                out = def.stops.back().second.WithMultipliedAlpha(opacity); // no direction: the last stop's color
                 return true;
             }
             Gradient g;
@@ -752,9 +752,9 @@ class SvgImage : private SvgSyntax
             g.end         = end;
             g.start_color = def.stops.front().second.WithMultipliedAlpha(opacity);
             g.end_color   = def.stops.back().second.WithMultipliedAlpha(opacity);
-            for (const auto &[offset, colour] : def.stops)
+            for (const auto &[offset, color] : def.stops)
             {
-                g.stops.emplace_back(offset, colour.WithMultipliedAlpha(opacity));
+                g.stops.emplace_back(offset, color.WithMultipliedAlpha(opacity));
             }
             out = std::move(g);
             return true;
@@ -980,7 +980,7 @@ class SvgImage : private SvgSyntax
         }
 
         /** An SVG arc from `from` as cubic curves of a quarter turn or less, by the specification's conversion from
-            its endpoints to its centre - a line for a radius of zero, nothing for an arc that ends where it starts.
+            its endpoints to its center - a line for a radius of zero, nothing for an arc that ends where it starts.
             @param out    the outline, added to
             @param from   the arc's start, the current point
             @param rx     the horizontal radius
@@ -1448,8 +1448,8 @@ class SvgImage : private SvgSyntax
 
     std::vector<Step> steps_;          ///< the drawing, in order
     RectF             view_box_;       ///< the drawing's own units
-    float             align_x_{0.5f};  ///< where the viewBox sits across a wider area: 0 left, 0.5 centred, 1 right
-    float             align_y_{0.5f};  ///< where it sits down a taller area: 0 top, 0.5 centred, 1 bottom
+    float             align_x_{0.5f};  ///< where the viewBox sits across a wider area: 0 left, 0.5 centered, 1 right
+    float             align_y_{0.5f};  ///< where it sits down a taller area: 0 top, 0.5 centered, 1 bottom
     bool              slice_{false};   ///< true to fill the area, cutting the viewBox, rather than fit inside it
     bool              stretch_{false}; ///< true to stretch the viewBox to the area, its aspect not kept
 };

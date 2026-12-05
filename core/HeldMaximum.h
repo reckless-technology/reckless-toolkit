@@ -25,7 +25,7 @@ namespace reckless::core
     everything that landed in between (the Pedalboard's suite consumes so); the microseconds are the smaller
     cost.
 
-    Relaxed atomics throughout: a meter is a picture, not a synchronisation.
+    Relaxed atomics throughout: a meter is a picture, not a synchronization.
 */
 class HeldMaximum
 {

@@ -17,7 +17,7 @@ namespace reckless::app
     and its windows' frames, in one coordinate space with y down.
 */
 
-/** The work area `frame` overlaps most, else the one nearest its centre; null with no areas.
+/** The work area `frame` overlaps most, else the one nearest its center; null with no areas.
     @param frame  the window's frame, in screen pixels, y down
     @param areas  the displays' work areas, in the same coordinates; the span must outlive the returned pointer
     @return       a pointer into `areas`, or nullptr when `areas` is empty */
@@ -164,8 +164,8 @@ inline const gfx::RectI *OpeningArea(gfx::RectI frame, bool placed, std::span<co
     return placed ? AreaFor(frame, areas) : &areas.front();
 }
 
-/** A dialog's frame of `size`, centred over its owner's frame `owner` and kept 12 pixels inside the work area the
-    owner is on, as JUCE centres a dialog round the component that opened it - without JUCE's shrinking a dialog
+/** A dialog's frame of `size`, centered over its owner's frame `owner` and kept 12 pixels inside the work area the
+    owner is on, as JUCE centers a dialog round the component that opened it - without JUCE's shrinking a dialog
     larger than the area, which here keeps its top left on it, since its content has one size.
     @param owner  the owner window's frame, in screen pixels
     @param size   the dialog's width and height, in pixels

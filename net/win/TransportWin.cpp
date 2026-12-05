@@ -57,7 +57,7 @@ std::string ErrorText(DWORD code)
 {
     if (code == ERROR_WINHTTP_OPERATION_CANCELLED)
     {
-        return "cancelled";
+        return "canceled";
     }
     if (code == ERROR_WINHTTP_TIMEOUT)
     {
@@ -222,7 +222,7 @@ class WinTransport final : public Transport
                 const DWORD code   = GetLastError();
                 response           = Response();
                 response.cancelled = cancellation.cancelled() || code == ERROR_WINHTTP_OPERATION_CANCELLED;
-                response.error     = response.cancelled ? std::string("cancelled") : ErrorText(code);
+                response.error     = response.cancelled ? std::string("canceled") : ErrorText(code);
             }
         }
         shared->Close();

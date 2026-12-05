@@ -209,12 +209,12 @@ class TextView final : public View
         int        padding{4};           ///< the room between the edge and the text, in pixels
         int        scroll_bar_width{10}; ///< the scroll bar's thickness, as the shell's, in pixels
         bool       word_wrap{true};      ///< wrap at the view's width; false for a paragraph a line, cut at the edge
-        gfx::Color text{gfx::Color::FromRgb(240, 240, 240)};             ///< the text's colour
+        gfx::Color text{gfx::Color::FromRgb(240, 240, 240)};             ///< the text's color
         gfx::Color background{gfx::Color::FromRgb(20, 20, 20)};          ///< the fill behind everything
         gfx::Color outline{};                                            ///< 1 px round the view; transparent for none
         gfx::Color focused_outline{gfx::Color::FromRgb(200, 160, 60)};   ///< round it while it has the keyboard
         gfx::Color highlight{gfx::Color::FromArgb(110, 200, 160, 60)};   ///< behind the selection
-        gfx::Color highlighted_text{gfx::Color::FromRgb(255, 255, 255)}; ///< the selected text's colour
+        gfx::Color highlighted_text{gfx::Color::FromRgb(255, 255, 255)}; ///< the selected text's color
         gfx::Color caret{gfx::Color::FromRgb(240, 240, 240)};            ///< the caret's bar
     };
 

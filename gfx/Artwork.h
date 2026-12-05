@@ -10,12 +10,12 @@
 
 namespace reckless::gfx
 {
-/** A soft shadow a shape casts on what is under it: the shape's outline, the shadow's colour where it is solid, how
+/** A soft shadow a shape casts on what is under it: the shape's outline, the shadow's color where it is solid, how
     many pixels its edge is blurred over, and how far it falls from the shape - in the canvas's own units. */
 struct Shadow
 {
     Path   path;      ///< the outline of the shape that casts it
-    Color  color;     ///< the shadow's colour where it is solid
+    Color  color;     ///< the shadow's color where it is solid
     int    radius{0}; ///< the pixels the edge is blurred over, each way
     PointI offset{};  ///< how far the shadow falls from the shape, in pixels
 };

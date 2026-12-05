@@ -10,8 +10,8 @@ namespace reckless::panel
 {
 /**
     The series' look for the views that show many lines - a list of rows (view::ListView) and lines of text
-    (view::TextView) - in a palette: on the plate's colour as the series' screens are, printed in the ink; a list's
-    header on the panel's colour in the ink's bold, every other row striped and the columns parted by the ink at a
+    (view::TextView) - in a palette: on the plate's color as the series' screens are, printed in the ink; a list's
+    header on the panel's color in the ink's bold, every other row striped and the columns parted by the ink at a
     fraction; the selection in the accent at the strength a menu lights its row, and the edge lit in the accent while
     the view has the keyboard. The font is the caller's - the serif, or a fixed-pitch face for figures that line up -
     and the rows' and the lines' heights follow it.
@@ -41,7 +41,7 @@ inline view::ListView::Style ListViewStyle(const look::Palette &palette, gfx::Fo
     return style;
 }
 
-/** Lines of text in the palette, in `font`: on the plate's colour in the ink, lines 1.35 times the font's height, an
+/** Lines of text in the palette, in `font`: on the plate's color in the ink, lines 1.35 times the font's height, an
     outline in the ink at a fraction that the accent lights while the view has the keyboard, the selection in the
     accent as a list's, and the caret in the accent.
     @param palette  the product's palette

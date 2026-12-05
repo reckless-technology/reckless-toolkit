@@ -192,7 +192,7 @@ TEST(ChildWindowFramePacing, TicksOnTheDisplayLinkOfTheOneCiPlatformWithAWindowS
 {
     // macOS is the one platform whose CI runner has a real window server, so a display link can genuinely be made and
     // ticked here. What is held is that the frames arrive and keep arriving inside a generous window - never a rate:
-    // the runner is virtualised, and a rate measured on it would mean nothing. Both ways round, and the unasked
+    // the runner is virtualized, and a rate measured on it would mean nothing. Both ways round, and the unasked
     // window first: one that was asked for nothing runs its callback from the NSTimer it always had, which is what
     // keeps a product that does not opt in unchanged.
     for (const bool does_ask : {false, true})

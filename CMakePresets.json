@@ -27,7 +27,7 @@
         },
         {
             "name": "debug",
-            "displayName": "Debug: optimised with symbols, the debugger's tree",
+            "displayName": "Debug: optimized with symbols, the debugger's tree",
             "inherits": "base",
             "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}
         },
@@ -39,7 +39,7 @@
         },
         {
             "name": "coverage",
-            "displayName": "Coverage: gcc's or clang's --coverage, unoptimised, nothing windowed (CI's coverage job)",
+            "displayName": "Coverage: gcc's or clang's --coverage, unoptimized, nothing windowed (CI's coverage job)",
             "inherits": "base",
             "condition": {"type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows"},
             "binaryDir": "${sourceDir}/build/cov",

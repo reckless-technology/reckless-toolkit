@@ -1,4 +1,4 @@
-// The suite's drawing on Skia (gfx/skia): what a panel draws lands where it asked - a fill's colour inside its
+// The suite's drawing on Skia (gfx/skia): what a panel draws lands where it asked - a fill's color inside its
 // shape and nothing outside, a border inside its rectangle, the state saved and restored with the brush, a clip,
 // text in the series' serif at a width that grows with the text and with the bold, text that is not UTF-8 measured and
 // drawn with U+FFFD for each ill-formed part rather than thrown out of the paint, text cut with an ellipsis inside its
@@ -119,7 +119,7 @@ TEST(SkiaCanvas, StateAndClipsSaveAndRestore)
     EXPECT_EQ(s.At(25, 5), SK_ColorRED);
     EXPECT_EQ(s.At(75, 5), SK_ColorBLACK) << "clipped";
     c.FillRect(RectI{0, 20, 100, 10});
-    EXPECT_EQ(s.At(75, 25), SK_ColorWHITE) << "the colour and the clip both restored";
+    EXPECT_EQ(s.At(75, 25), SK_ColorWHITE) << "the color and the clip both restored";
     c.AddTransform(Affine::Scale(2.0f));
     EXPECT_FLOAT_EQ(c.PhysicalPixelScale(), 2.0f);
     EXPECT_EQ(c.ClipBounds(), (RectI{0, 0, 50, 50})) << "the clip in the transformed units";
@@ -149,7 +149,7 @@ TEST(SkiaCanvas, TextIsTheSerifAtItsWidth)
         lit += s.At(x, 30) != SK_ColorBLACK ? 1 : 0;
     }
     EXPECT_GT(lit, 4) << "the glyphs drawn across the middle row";
-    EXPECT_EQ(s.At(5, 30), SK_ColorBLACK) << "centred, so nothing at the left edge";
+    EXPECT_EQ(s.At(5, 30), SK_ColorBLACK) << "centered, so nothing at the left edge";
 }
 
 TEST(SkiaCanvas, TextThatIsNotUtf8IsMeasuredAndDrawnWithAReplacementForEachBrokenPart)
@@ -183,7 +183,7 @@ TEST(SkiaCanvas, TextThatIsNotUtf8IsMeasuredAndDrawnWithAReplacementForEachBroke
 TEST(SkiaCanvas, TextCutWithAnEllipsisStaysInsideItsAreaHoweverItIsJustified)
 {
     // A name too long for its box is cut a glyph at a time until an ellipsis where the last cut glyph stood fits: the
-    // dots end inside the box, so the text neither runs past its right edge nor, justified right or centred, starts
+    // dots end inside the box, so the text neither runs past its right edge nor, justified right or centered, starts
     // left of its left one; and it keeps as many glyphs as fit, so the dots end within a glyph of the right edge.
     LoadFaces();
     const RectF       area{100.0f, 0.0f, 150.0f, 40.0f};
@@ -356,7 +356,7 @@ TEST(SkiaCanvas, AShrunkImageIsTheAverageOfEveryPixelItCovers)
 {
     // What the header's mark and the trade mark logos are drawn from (look::ShrunkImage): an image halved while it is
     // twice the size asked, then resampled once - on Skia's bilinear read at 2:1 a box filter. Columns one pixel wide,
-    // black and white in turn, average to mid grey over every block, so the shrink comes out flat - where a single
+    // black and white in turn, average to mid gray over every block, so the shrink comes out flat - where a single
     // resample from 512 to 48 reads a few of the hundred pixels each one covers and comes out barred.
     Image stripes = MakeImage(512, 512);
     {
@@ -430,18 +430,18 @@ TEST(SkiaArtwork, ADocumentItsShadowAndTheDrawingOverItLandWhereTheyAsked)
     EXPECT_EQ(s.At(140, 40), SkColorSetRGB(224, 160, 56)) << "the square at twice its size";
     EXPECT_EQ(s.At(118, 40), SK_ColorWHITE) << "and nothing beside it";
     EXPECT_EQ(s.At(180, 20), SkColorSetRGB(255, 0, 0)) << "the panel's own drawing over the rest";
-    const auto grey = [&](int x, int y) { return static_cast<int>(SkColorGetR(s.At(x, y))); };
-    EXPECT_NEAR(grey(32, 43), 128, 1) << "the shadow's middle half-black";
-    EXPECT_EQ(grey(4, 43), 255) << "out of the blur's reach";
-    EXPECT_GT(grey(12, 43), grey(14, 43)) << "the edge soft: lighter outward";
-    EXPECT_GT(grey(12, 43), 128);
-    EXPECT_LT(grey(12, 43), 255);
+    const auto gray = [&](int x, int y) { return static_cast<int>(SkColorGetR(s.At(x, y))); };
+    EXPECT_NEAR(gray(32, 43), 128, 1) << "the shadow's middle half-black";
+    EXPECT_EQ(gray(4, 43), 255) << "out of the blur's reach";
+    EXPECT_GT(gray(12, 43), gray(14, 43)) << "the edge soft: lighter outward";
+    EXPECT_GT(gray(12, 43), 128);
+    EXPECT_LT(gray(12, 43), 255);
     // JUCE's blur of the edge: six passes of the three-tap box spread the mask's step at x = 12 to 27, 59, 103, 152,
-    // 196 and 228 of 255 from x = 9 to 14, which over white at half-black is these greys.
-    EXPECT_NEAR(grey(9, 43), 241, 2);
-    EXPECT_NEAR(grey(10, 43), 225, 2);
-    EXPECT_NEAR(grey(14, 43), 141, 2);
-    EXPECT_GT(grey(32, 11), grey(32, 69)) << "it falls down: a pixel inside the shape's top lighter than its bottom";
+    // 196 and 228 of 255 from x = 9 to 14, which over white at half-black is these grays.
+    EXPECT_NEAR(gray(9, 43), 241, 2);
+    EXPECT_NEAR(gray(10, 43), 225, 2);
+    EXPECT_NEAR(gray(14, 43), 141, 2);
+    EXPECT_GT(gray(32, 11), gray(32, 69)) << "it falls down: a pixel inside the shape's top lighter than its bottom";
 
     // On dark round the bar: its edge sharp, where the filter's glow would light the dark a few pixels out.
     c.SetColor(colors::kBlack);
@@ -462,7 +462,7 @@ TEST(SkiaArtwork, ADocumentItsShadowAndTheDrawingOverItLandWhereTheyAsked)
 TEST(SkiaArtwork, AGradientsLeadingStopStartsItAsTheJuceBuildDrawsIt)
 {
     // A vignette whose first stop sits halfway out: transparent there in SVG, but JUCE's SVG parser starts the gradient
-    // at that stop's colour, so it darkens from the centre - half-dark halfway out, where SVG has nothing - and the
+    // at that stop's color, so it darkens from the center - half-dark halfway out, where SVG has nothing - and the
     // meters' faces are drawn so.
     static constexpr std::string_view kSvg =
         R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
@@ -475,7 +475,7 @@ TEST(SkiaArtwork, AGradientsLeadingStopStartsItAsTheJuceBuildDrawsIt)
     s.canvas().clear(SK_ColorWHITE);
     SkiaCanvas c(s.canvas());
     DrawArtwork(c, ArtworkLayer{Bytes(kSvg), {}, {}});
-    EXPECT_NEAR(static_cast<int>(SkColorGetR(s.At(50, 50))), 255, 6) << "clear at the centre";
+    EXPECT_NEAR(static_cast<int>(SkColorGetR(s.At(50, 50))), 255, 6) << "clear at the center";
     EXPECT_NEAR(static_cast<int>(SkColorGetR(s.At(75, 50))), 128, 4) << "half-dark halfway out";
     EXPECT_NEAR(static_cast<int>(SkColorGetR(s.At(62, 50))), 191, 4) << "a quarter of the way, a quarter dark";
 }
@@ -483,7 +483,7 @@ TEST(SkiaArtwork, AGradientsLeadingStopStartsItAsTheJuceBuildDrawsIt)
 TEST(SkiaArtwork, TheMetersFaceAndGlassDrawOnSkia)
 {
     // The gain-reduction meter's face and glass at a fifth of their size: the window lit amber at its middle, the
-    // bezel a dark grey, and the glass's sheen lightening the window's top left.
+    // bezel a dark gray, and the glass's sheen lightening the window's top left.
     const auto face  = ReadFile(RECKLESS_ASSETS_DIR "/meters/vu_meter_face.svg");
     const auto glass = ReadFile(RECKLESS_ASSETS_DIR "/meters/vu_meter_glass.svg");
     ASSERT_FALSE(face.empty());
@@ -496,7 +496,7 @@ TEST(SkiaArtwork, TheMetersFaceAndGlassDrawOnSkia)
     EXPECT_GT(SkColorGetR(middle), SkColorGetG(middle));
     EXPECT_GT(SkColorGetG(middle), SkColorGetB(middle));
     const SkColor bezel = s.At(14, 100);
-    EXPECT_LT(SkColorGetR(bezel), 64u) << "the bezel, a dark grey";
+    EXPECT_LT(SkColorGetR(bezel), 64u) << "the bezel, a dark gray";
     EXPECT_NEAR(static_cast<int>(SkColorGetR(bezel)), static_cast<int>(SkColorGetB(bezel)), 4);
     const SkColor before = s.At(24, 44);
     DrawArtwork(c, ArtworkLayer{glass, Affine::Scale(0.2f), {}});

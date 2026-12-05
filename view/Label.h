@@ -29,7 +29,7 @@ namespace reckless::view
 class Label : public View
 {
   public:
-    /** The label's look: its font, its border and its colours. */
+    /** The label's look: its font, its border and its colors. */
     struct Style
     {
         gfx::Font        font{15.0f};                         ///< the text's font
@@ -39,7 +39,7 @@ class Label : public View
         int              border_bottom{1};                    ///< and inside the bottom edge, in design pixels
         int              border_right{5};                     ///< and inside the right edge, in design pixels
         float            min_horizontal_scale{0.0f}; ///< how far a long text is squeezed; 0 for the backend's floor
-        gfx::Color       text{gfx::colors::kBlack};  ///< the text's colour
+        gfx::Color       text{gfx::colors::kBlack};  ///< the text's color
         gfx::Color       background{};               ///< transparent unless given
         gfx::Color       outline{};                  ///< the outline round the label's edge
         TextField::Style editor{};                   ///< the field an edit opens, its font the label's

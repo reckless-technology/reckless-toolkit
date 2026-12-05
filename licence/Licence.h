@@ -15,7 +15,7 @@
 
 namespace reckless::licence
 {
-// A licence to the suite, as the person who bought it holds it: one line of text,
+// A license to the suite, as the person who bought it holds it: one line of text,
 //
 //     RTL1.<payload>.<signature>
 //
@@ -25,29 +25,29 @@ namespace reckless::licence
 // `serial`, `name`, `email`, `product` ("suite"), `major` (the newest major version of the suite it opens) and
 // `issued` (the date, YYYY-MM-DD); a member it does not know is passed over, so a later issuer may add one. The
 // licensing service writes the members in that order with `source` after them; the order matters to nothing that
-// checks a licence, only to whoever reproduces one byte for byte (the test vectors).
+// checks a license, only to whoever reproduces one byte for byte (the test vectors).
 //
-// The plugins hold public keys alone (PublicKeys.h): a licence cannot be made from anything in a binary, only checked.
-// A licence is per person and per suite, not per machine; it is checked offline, and nothing is sent anywhere. The
+// The plugins hold public keys alone (PublicKeys.h): a license cannot be made from anything in a binary, only checked.
+// A license is per person and per suite, not per machine; it is checked offline, and nothing is sent anywhere. The
 // format is docs/licence/licence-format.md; licence/tests/vectors.json the bytes both ends are held to.
 
-/** The text every licence starts with, the format's version in it. */
+/** The text every license starts with, the format's version in it. */
 inline constexpr std::string_view kPrefix = "RTL1.";
 
-/** The product a licence to the whole suite names. */
+/** The product a license to the whole suite names. */
 inline constexpr std::string_view kSuiteProduct = "suite";
 
-/** The longest licence text read, in characters before white space is taken out: twenty times a real one's length. */
+/** The longest license text read, in characters before white space is taken out: twenty times a real one's length. */
 inline constexpr std::size_t kMaxTextLength = 8192;
 
-/** A key a licence may be signed by: its id, as a licence's `kid` names it, and its public half. */
+/** A key a license may be signed by: its id, as a license's `kid` names it, and its public half. */
 struct PublicKey
 {
-    std::string_view id;    ///< the id a licence's `kid` names, such as "rt-2026-1"
+    std::string_view id;    ///< the id a license's `kid` names, such as "rt-2026-1"
     PublicKeyBytes   bytes; ///< the public key
 };
 
-/** What a licence says: the payload's members. */
+/** What a license says: the payload's members. */
 struct Licence
 {
     std::string kid;       ///< the id of the key that signed it
@@ -59,35 +59,35 @@ struct Licence
     std::string issued;    ///< the date it was issued, YYYY-MM-DD
 };
 
-/** A licence's standing, best first. */
+/** A license's standing, best first. */
 enum class Verdict
 {
-    kValid,            ///< a licence this build accepts
-    kMalformed,        ///< not a licence: not RTL1 text, not base64url, not a JSON object of the members it needs
+    kValid,            ///< a license this build accepts
+    kMalformed,        ///< not a license: not RTL1 text, not base64url, not a JSON object of the members it needs
     kUnknownKey,       ///< signed by a key this build does not hold
     kBadSignature,     ///< its signature is not its key's over its payload: altered, or made up
-    kWrongProduct,     ///< a licence to something other than the suite
+    kWrongProduct,     ///< a license to something other than the suite
     kRevoked,          ///< its serial is withdrawn: refunded, charged back or replaced
-    kOlderMajorVersion ///< a licence to an earlier major version of the suite than this one
+    kOlderMajorVersion ///< a license to an earlier major version of the suite than this one
 };
 
-/** A licence's text checked: its standing and, where the payload could be read, what it says. */
+/** A license's text checked: its standing and, where the payload could be read, what it says. */
 struct Checked
 {
     Verdict                verdict = Verdict::kMalformed; ///< its standing
     std::optional<Licence> licence;                       ///< what it says, wherever its payload could be read
 };
 
-/** What a licence is checked against: the keys the build holds, the serials withdrawn, the build's major version. */
+/** What a license is checked against: the keys the build holds, the serials withdrawn, the build's major version. */
 struct Rules
 {
-    std::span<const PublicKey>        keys;            ///< the keys a licence may be signed by
+    std::span<const PublicKey>        keys;            ///< the keys a license may be signed by
     std::span<const std::string_view> revoked;         ///< the serials withdrawn
-    int                               suite_major = 0; ///< the major version of the suite checking the licence
+    int                               suite_major = 0; ///< the major version of the suite checking the license
     std::string_view                  product     = kSuiteProduct; ///< the product the build is
 };
 
-/** The words a person reads for a verdict, in the licence dialog.
+/** The words a person reads for a verdict, in the license dialog.
     @param verdict  the verdict
     @return         one short sentence */
 inline std::string_view VerdictText(Verdict verdict) noexcept
@@ -95,21 +95,21 @@ inline std::string_view VerdictText(Verdict verdict) noexcept
     switch (verdict)
     {
     case Verdict::kValid:
-        return "The licence is valid.";
+        return "The license is valid.";
     case Verdict::kMalformed:
-        return "That is not a Reckless Technology licence.";
+        return "That is not a Reckless Technology license.";
     case Verdict::kUnknownKey:
-        return "The licence was not issued by Reckless Technology.";
+        return "The license was not issued by Reckless Technology.";
     case Verdict::kBadSignature:
-        return "The licence has been altered.";
+        return "The license has been altered.";
     case Verdict::kWrongProduct:
-        return "The licence is not for this product.";
+        return "The license is not for this product.";
     case Verdict::kRevoked:
-        return "The licence has been withdrawn.";
+        return "The license has been withdrawn.";
     case Verdict::kOlderMajorVersion:
-        return "The licence is for an earlier version: this one needs an upgrade.";
+        return "The license is for an earlier version: this one needs an upgrade.";
     }
-    return "That is not a Reckless Technology licence.";
+    return "That is not a Reckless Technology license.";
 }
 
 /** `bytes` in base64url with no padding (RFC 4648 section 5): the core's standard base-64 with '+' as '-', '/' as '_'
@@ -150,7 +150,7 @@ inline std::optional<core::json::Bytes> DecodeBase64Url(std::string_view text)
     return bytes;
 }
 
-/** `text` with every ASCII space, tab and line break taken out: a licence wrapped by an email or pasted with its line
+/** `text` with every ASCII space, tab and line break taken out: a license wrapped by an email or pasted with its line
     ends reads as the one line it is.
     @param text  the text as it came
     @return      the text without white space */
@@ -208,10 +208,10 @@ inline std::optional<Licence> ReadPayload(std::string_view payload)
     return licence;
 }
 
-/** A licence's text checked against `rules`: its form, its key, its signature, then what it opens. White space in the
+/** A license's text checked against `rules`: its form, its key, its signature, then what it opens. White space in the
     text is passed over (WithoutWhiteSpace). The signature is checked before anything the payload says is believed, so
     a verdict past kBadSignature is the issuer's word.
-    @param text   the licence as the person has it
+    @param text   the license as the person has it
     @param rules  the keys, the withdrawn serials and the build's version
     @return       the verdict and, wherever the payload could be read, what it says */
 inline Checked Check(std::string_view text, const Rules &rules)

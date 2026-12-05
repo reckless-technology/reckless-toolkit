@@ -3,7 +3,7 @@
 # its uninstaller among them (the script's SignTool line runs this one on each file, from wherever the product holds
 # the toolkit: external/reckless-toolkit/tools/esigner-sign.ps1). The credentials come from the environment, never the
 # command line, each product's release workflow holding its own copies of the secrets: ESIGNER_USERNAME and
-# ESIGNER_PASSWORD (the SSL.com account), ESIGNER_TOTP_SECRET (the enrolment's OTP secret, so no one need be at the
+# ESIGNER_PASSWORD (the SSL.com account), ESIGNER_TOTP_SECRET (the enrollment's OTP secret, so no one need be at the
 # keyboard) and, where the account holds more than one certificate, ESIGNER_CREDENTIAL_ID. RECKLESS_CODESIGNTOOL is the
 # folder CodeSignTool was unpacked into. The file is signed in place with SSL.com's RFC 3161 timestamp, then held as
 # Windows checks it: a valid signature, in Jonathan Reckless's name.

@@ -26,8 +26,8 @@ enum class GamepadControlKind : std::uint8_t
 {
     kNone,         ///< no control: what a control that has not been set is
     kButton,       ///< a button, down while it is pressed
-    kAxisNegative, ///< an axis's negative half: down while it is pushed far enough below its centre (left, or up)
-    kAxisPositive, ///< an axis's positive half: down while it is pushed far enough above its centre (right, or down)
+    kAxisNegative, ///< an axis's negative half: down while it is pushed far enough below its center (left, or up)
+    kAxisPositive, ///< an axis's positive half: down while it is pushed far enough above its center (right, or down)
     kHatUp,        ///< a hat pushed up, or up and to one side
     kHatDown,      ///< a hat pushed down, or down and to one side
     kHatLeft,      ///< a hat pushed left, or left and up or down
@@ -66,7 +66,7 @@ inline std::string GamepadControlName(GamepadControl control)
     case GamepadControlKind::kButton:
         return "Button " + number;
     case GamepadControlKind::kAxisNegative:
-        return "Axis " + number + " \xE2\x88\x92"; // U+2212 in UTF-8, spelt out so no source code page can change it
+        return "Axis " + number + " \xE2\x88\x92"; // U+2212 in UTF-8, spelled out so no source code page can change it
     case GamepadControlKind::kAxisPositive:
         return "Axis " + number + " +";
     case GamepadControlKind::kHatUp:

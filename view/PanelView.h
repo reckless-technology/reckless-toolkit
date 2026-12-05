@@ -29,7 +29,7 @@ struct PanelContext
     /** The suite's version, "MAJOR.MINOR.BUILD". */
     std::string version;
 
-    /** Whether the plugin plays in demo mode now - a demo build and no valid licence - which its header says beside
+    /** Whether the plugin plays in demo mode now - a demo build and no valid license - which its header says beside
         the version; asked once a display frame. Null for never: the suites' hosts and the render tool. */
     std::function<bool()> demo;
 
@@ -69,7 +69,7 @@ struct PanelContext
         @param folder  the folder's path */
     std::function<void(const std::string &folder)> reveal_folder;
 
-    /** A web page opened in the person's own browser, as a native app hands a sign-in to it: the TONE3000 catalogue,
+    /** A web page opened in the person's own browser, as a native app hands a sign-in to it: the TONE3000 catalog,
         a tone's page; nothing where the format opens none.
         @param url  the page's URL, http or https */
     std::function<void(const std::string &url)> open_url;
@@ -103,7 +103,7 @@ class Panel : public View
     }
 
     /** The window's word, each display frame before Frame, whether the panel is on a screen a person can see - in a
-        window that shows and is not minimised; never a panel kept off screen, as the Pedalboard keeps one for its
+        window that shows and is not minimized; never a panel kept off screen, as the Pedalboard keeps one for its
         miniature - and false as the window lets it go: what the window tells the panel's core too
         (core::PanelWatch). ShownChanged hears each change.
         @param on_screen  true when a person can see the panel */

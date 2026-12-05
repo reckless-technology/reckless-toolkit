@@ -23,13 +23,13 @@ namespace reckless::panel
     The clip indicators in a bay under a panel's header, as a view - the Amp's and the Distortion's: each a tube
     (look::DrawTubeCell - the 12AX7 or the EL34 as geometry in millimetres, the glass clear, standing on the indicators'
     floor tube_height under its cell's top, captioned under it) whose heater glows with how hard its stage is driven, or
-    a lens (look::DrawLedCell, the Amp's gate LED) in the colour its panel sets, the cells in a row in the order they
+    a lens (look::DrawLedCell, the Amp's gate LED) in the color its panel sets, the cells in a row in the order they
     were added.
 
     A tube is fed a target once a display frame - its stage's glow, ClipGlow of the stage's per-block peak - and
     follows it through the series' filament (look::LampLight: 20 ms up, 80 ms down), so a frame reads a glow and not a
     flicker, and the bay repaints only that tube's light, and only when its glow moved by more than the threshold. A
-    lit tube's halo reaches past its cell - over its neighbour, the bay's frame and the margin above it, a little over
+    lit tube's halo reaches past its cell - over its neighbor, the bay's frame and the margin above it, a little over
     half a tube's height from the heater at full glow - and is painted so, unclipped, in the panel's own coordinates: so
     the bay is laid over the whole panel it sits in (PlaceOver), its cells in the panel's coordinates, and paints there
     with nothing clipped and nothing moved, and it takes no mouse. Added to the panel before the knobs and the screens,
@@ -42,7 +42,7 @@ class IndicatorBay final : public view::View
     using Tube = look::TubeGlyph::Kind;
 
     /** A bay with no indicators yet.
-        @param lit          the colour that lights the tubes' heaters and halos (the series' amber)
+        @param lit          the color that lights the tubes' heaters and halos (the series' amber)
         @param tube_height  the EL34's height, in design pixels (look::kBayTubeHeight in a bay)
         @param threshold    the change in glow, 0 to 1, worth a repaint */
     explicit IndicatorBay(gfx::Color lit, int tube_height = look::kBayTubeHeight, double threshold = 0.005)
@@ -99,21 +99,21 @@ class IndicatorBay final : public view::View
         }
     }
 
-    /** Lens `index` shown in `colour` at `glow` (0 dark, 1 lit), painted again when either changed and it shows.
+    /** Lens `index` shown in `color` at `glow` (0 dark, 1 lit), painted again when either changed and it shows.
         @param index   the lens's index; ignored for a tube or an index past the end
-        @param colour  the lens's colour
+        @param color  the lens's color
         @param glow    the lens's glow, 0 to 1 */
-    void SetLens(std::size_t index, gfx::Color colour, double glow)
+    void SetLens(std::size_t index, gfx::Color color, double glow)
     {
         if (index >= cells_.size() || cells_[index].tube)
         {
             return;
         }
         auto      &cell = cells_[index];
-        const bool same = cell.lens_colour == colour && !(cell.lens_glow < glow) && !(glow < cell.lens_glow);
+        const bool same = cell.lens_colour == color && !(cell.lens_glow < glow) && !(glow < cell.lens_glow);
         if (!same)
         {
-            cell.lens_colour = colour;
+            cell.lens_colour = color;
             cell.lens_glow   = glow;
             if (cell.shown)
             {
@@ -214,7 +214,7 @@ class IndicatorBay final : public view::View
         std::string         caption;        ///< the text under the indicator
         std::optional<Tube> tube;           ///< the tube drawn; empty for a lens
         look::LampLight     light;          ///< a tube's filament and its glow
-        gfx::Color          lens_colour;    ///< a lens's colour
+        gfx::Color          lens_colour;    ///< a lens's color
         double              lens_glow{0.0}; ///< a lens's glow, 0 to 1
         gfx::RectI          area{};         ///< the cell, in the panel's coordinates
         bool                shown{true};    ///< whether it is drawn
@@ -230,7 +230,7 @@ class IndicatorBay final : public view::View
         return cell.Expanded(reach, reach);
     }
 
-    gfx::Color        lit_;         ///< the colour of a lit heater and its halo
+    gfx::Color        lit_;         ///< the color of a lit heater and its halo
     int               tube_height_; ///< the EL34's height, in design pixels
     double            threshold_;   ///< the change in glow worth a repaint
     std::vector<Cell> cells_;       ///< the indicators, in the order added

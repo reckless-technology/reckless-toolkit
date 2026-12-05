@@ -188,7 +188,7 @@ std::size_t OnHeader(char *data, std::size_t size, std::size_t count, void *user
     @param download_now   the bytes come down; unread
     @param upload_total   the bytes to go up; unread
     @param upload_now     the bytes gone up; unread
-    @return               1 once the request is cancelled, else 0 */
+    @return               1 once the request is canceled, else 0 */
 int OnProgress(void *user, long long download_total, long long download_now, long long upload_total,
                long long upload_now)
 {
@@ -215,7 +215,7 @@ class LinuxTransport final : public Transport
         if (cancellation.cancelled())
         {
             response.cancelled = true;
-            response.error     = "cancelled";
+            response.error     = "canceled";
             return response;
         }
         CurlHandle *easy = curl.easy_init();
@@ -272,7 +272,7 @@ class LinuxTransport final : public Transport
         {
             response           = Response();
             response.cancelled = code == kCurlAbortedByCallback || cancellation.cancelled();
-            response.error     = response.cancelled      ? std::string("cancelled")
+            response.error     = response.cancelled      ? std::string("canceled")
                                  : code == kCurlTimedOut ? std::string("the server did not answer in time")
                                                          : std::string(curl.easy_strerror(code));
         }

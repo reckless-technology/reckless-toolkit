@@ -101,7 +101,7 @@ Jack Load()
     return jack;
 }
 
-/** The library, opened on the first call from any thread (a function-local static is initialised once).
+/** The library, opened on the first call from any thread (a function-local static is initialized once).
     @return  the functions, loaded once */
 const Jack &Library()
 {

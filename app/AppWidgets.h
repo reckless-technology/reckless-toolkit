@@ -19,7 +19,7 @@
 namespace reckless::app
 {
 /**
-    A section of an app's window: a frame in the theme's track colour, the plate's colour faint inside it, its title in
+    A section of an app's window: a frame in the theme's track color, the plate's color faint inside it, its title in
     the accent on the frame's top edge, as the series frames a bank of knobs. Its children are laid out by its owner
     inside ContentArea().
 */
@@ -29,7 +29,7 @@ class Section final : public view::View
     static constexpr int kTitleHeight = 18; ///< the title's band, in design pixels
     static constexpr int kPadding     = 10; ///< the room inside the frame, in design pixels
 
-    /** @param theme  the colours it is drawn in
+    /** @param theme  the colors it is drawn in
         @param title  the section's title, shown as given */
     Section(const Theme &theme, std::string title) : theme_(theme), title_(std::move(title))
     {
@@ -67,7 +67,7 @@ class Section final : public view::View
     }
 
   private:
-    Theme       theme_; ///< the colours
+    Theme       theme_; ///< the colors
     std::string title_; ///< the title
 };
 
@@ -75,13 +75,13 @@ class Section final : public view::View
 class TextLine final : public view::View
 {
   public:
-    /** @param colour     the text's colour
+    /** @param colour     the text's color
         @param font       the text's font
         @param justify    where it sits
         @param max_lines  the most lines it wraps to */
     explicit TextLine(gfx::Color colour, gfx::Font font = fonts::Small(),
                       gfx::Justify justify = gfx::Justify::kCentredLeft, int max_lines = 1)
-        : colour_(colour), font_(font), justify_(justify), max_lines_(max_lines)
+        : color_(colour), font_(font), justify_(justify), max_lines_(max_lines)
     {
         SetInterceptsMouse(false, false);
     }
@@ -96,12 +96,12 @@ class TextLine final : public view::View
         }
     }
 
-    /** @param colour  the text's colour; repaints when it differs */
+    /** @param colour  the text's color; repaints when it differs */
     void SetColour(gfx::Color colour)
     {
-        if (colour.argb() != colour_.argb())
+        if (colour.argb() != color_.argb())
         {
-            colour_ = colour;
+            color_ = colour;
             Repaint();
         }
     }
@@ -119,10 +119,10 @@ class TextLine final : public view::View
         return text_;
     }
 
-    /** @return  the text's colour */
+    /** @return  the text's color */
     gfx::Color colour() const noexcept
     {
-        return colour_;
+        return color_;
     }
 
     /** The text in its box: on one line cut with an ellipsis, or fitted to the lines it may take.
@@ -130,7 +130,7 @@ class TextLine final : public view::View
     void Paint(gfx::Canvas &c) override
     {
         c.SetFont(font_);
-        c.SetColor(colour_);
+        c.SetColor(color_);
         if (max_lines_ <= 1)
         {
             c.DrawText(text_, LocalBounds().ToFloat(), justify_, true);
@@ -143,21 +143,21 @@ class TextLine final : public view::View
 
   private:
     std::string  text_;      ///< the text
-    gfx::Color   colour_;    ///< its colour
+    gfx::Color   color_;     ///< its color
     gfx::Font    font_;      ///< its font
     gfx::Justify justify_;   ///< where it sits
     int          max_lines_; ///< the most lines
 };
 
 /**
-    A horizontal slider on whole numbers from `minimum` to `maximum` in the theme: a groove in the track colour, the
+    A horizontal slider on whole numbers from `minimum` to `maximum` in the theme: a groove in the track color, the
     part below the value in the accent at rest, the handle in the accent. A press jumps the value to the pointer and a
     drag follows it; the wheel steps it; `on_change` hears each new value from the person's hand.
 */
 class Slider final : public view::View
 {
   public:
-    /** @param theme    the colours it is drawn in
+    /** @param theme    the colors it is drawn in
         @param minimum  the least value
         @param maximum  the greatest
         @param value    where it starts */
@@ -274,7 +274,7 @@ class Slider final : public view::View
         }
     }
 
-    Theme theme_;   ///< the colours
+    Theme theme_;   ///< the colors
     int   minimum_; ///< the least value
     int   maximum_; ///< the greatest
     int   value_;   ///< the value
@@ -288,7 +288,7 @@ class Slider final : public view::View
 class ChoicePlate
 {
   public:
-    /** @param theme    the colours it is drawn in
+    /** @param theme    the colors it is drawn in
         @param caption  the caption; empty for none */
     ChoicePlate(const Theme &theme, std::string caption)
         : plate_(control_, std::move(caption), panel::PlatePainter(theme.Palette()),
@@ -368,7 +368,7 @@ class ChoicePlate
 };
 
 /** The series' button in the theme, `text` running `clicked`.
-    @param theme    the colours it is drawn in
+    @param theme    the colors it is drawn in
     @param text     the button's text
     @param clicked  its action
     @param toggle   true for a toggle, lit by a lamp while on

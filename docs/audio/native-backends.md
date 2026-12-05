@@ -55,7 +55,7 @@ on the whole graph that outlives the stream. A device's ports are its client's
 by exact name, where RtAudio's pattern counted any client whose name held the device's.
 
 ASIO, held by the Windows job's device suite on the SDK's sample driver: the driver list taken during static
-initialisation as RtAudio's was (the suite registers its test driver in registry views that exist only until main),
+initialization as RtAudio's was (the suite registers its test driver in registry views that exist only until main),
 the SDK's own `asioDrivers` global pointed at it, so the two workarounds `RtAudioDevice.cpp` carried for RtAudio are
 gone, and the input read from the half of the buffer the driver has just filled - a block sooner than RtAudio, which
 read the half before.
@@ -480,7 +480,7 @@ channels and rates.
 
 **A buffer size cannot be chosen in WASAPI's shared mode** but at the driver's small periods (IAudioClient3, at the
 endpoint's mix rate), and there only where the driver offers more than one period. On the BEHRINGER UMC 1820 `GetSharedModeEnginePeriod` reports smallest, default, step and
-largest all 480 frames, so a block of 256 opens at 480. Exclusive mode and ASIO honour it exactly. Measured, same
+largest all 480 frames, so a block of 256 opens at 480. Exclusive mode and ASIO honor it exactly. Measured, same
 binary, block asked 256: low latency 480, exclusive 256, ASIO 256.
 
 **The settings' device names were composed by RtAudio.** A product's settings keep the API name and the device name,

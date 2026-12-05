@@ -237,7 +237,7 @@ TEST(PostQueue, NothingRunsOnceACloseFromAnotherThreadHasReturned)
 {
     // Posts racing a close from another thread: whatever got in before the close may have run; once Close has
     // returned, nothing more does, and every later post is refused. The poster posts a bounded number, so a runner
-    // slower than it - an unoptimised build counting every line - meets batches that stay bounded too.
+    // slower than it - an unoptimized build counting every line - meets batches that stay bounded too.
     constexpr int    kPosts = 20000;
     PostQueue        queue;
     std::atomic<int> posted{0};

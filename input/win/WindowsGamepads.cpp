@@ -183,7 +183,7 @@ class HidPad
         return pad;
     }
 
-    /** Its read cancelled and waited for, and everything closed. */
+    /** Its read canceled and waited for, and everything closed. */
     ~HidPad()
     {
         if (handle_ != INVALID_HANDLE_VALUE)

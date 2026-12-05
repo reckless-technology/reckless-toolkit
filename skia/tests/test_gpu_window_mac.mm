@@ -86,14 +86,14 @@ class GpuDrawingVariable
     std::optional<std::string> was_; ///< the value it had, where it had one.
 };
 
-/** The four colours of the known frame, its quarters from the top left, along and down. */
+/** The four colors of the known frame, its quarters from the top left, along and down. */
 constexpr Color kQuarterColors[4] = {Color::FromRgb(230, 20, 30), Color::FromRgb(20, 210, 40),
                                      Color::FromRgb(30, 40, 220), Color::FromRgb(240, 230, 20)};
 
 /** Whether `pixel`, 0xAARRGGBB, is `expected` within a few levels a channel.
     @param pixel     the pixel read
-    @param expected  the colour drawn
-    @return          true when it is that colour */
+    @param expected  the color drawn
+    @return          true when it is that color */
 bool IsColor(std::uint32_t pixel, Color expected)
 {
     const auto is_close = [](int a, int b) { return std::abs(a - b) <= 6; };
@@ -102,9 +102,9 @@ bool IsColor(std::uint32_t pixel, Color expected)
            is_close(static_cast<int>(pixel & 0xFFu), expected.blue());
 }
 
-/** Whether every quarter read is the colour drawn there.
+/** Whether every quarter read is the color drawn there.
     @param quarters  the four pixels read, 0xAARRGGBB
-    @return          true when each is its quarter's colour */
+    @return          true when each is its quarter's color */
 bool AreTheKnownFrame(const std::uint32_t *quarters)
 {
     for (int quarter = 0; quarter < 4; ++quarter)
@@ -127,7 +127,7 @@ std::string TextOfPixels(const std::uint32_t *quarters)
     return text;
 }
 
-/** The known frame: a quarter of each colour, with what it learnt of the canvas it was painted on - whether the canvas
+/** The known frame: a quarter of each color, with what it learned of the canvas it was painted on - whether the canvas
     is on the GPU, whether its pixels can be written by hand, and the middle of each quarter read back off it - and,
     when asked, the GPU's context abandoned after painting, as a lost device leaves it. */
 class KnownFrame final : public reckless::view::View
@@ -362,7 +362,7 @@ TEST(GpuWindow, DrawsAKnownFrameThroughMetalThatTheCanvasAndTheDrawableBothGiveB
     EXPECT_FALSE([layer contentsAreFlipped]) << "the frame the right way up over a flipped view";
     CGColorSpaceRef device_rgb = CGColorSpaceCreateDeviceRGB();
     EXPECT_TRUE(layer.colorspace != nullptr && CFEqual(layer.colorspace, device_rgb))
-        << "the colour space the CPU raster's image is tagged with, so the two paths look alike";
+        << "the color space the CPU raster's image is tagged with, so the two paths look alike";
     CGColorSpaceRelease(device_rgb);
     NSNumber     *display = view.window.screen.deviceDescription[@"NSScreenNumber"];
     id<MTLDevice> driving = CGDirectDisplayCopyCurrentMetalDevice(

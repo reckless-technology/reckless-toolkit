@@ -5,7 +5,7 @@
 // the message loop, ended by WM_QUIT. The process declares itself aware of each
 // monitor's DPI, as a JUCE Standalone does, so its windows are drawn at the display's pixels rather than stretched: a
 // window opens at the DPI of the monitor it opens on and is sized again when it moves to one of another
-// (WM_DPICHANGED). A window is put back wholly on the monitor it is most on, a dialog centred over its owner and kept
+// (WM_DPICHANGED). A window is put back wholly on the monitor it is most on, a dialog centered over its owner and kept
 // inside that monitor (WindowPlace.h). The main window is resized by its frame, each size dragged to held to its
 // owner's constraint on the content (WM_SIZING) - and a size given it any other way, a snap to a side of the screen,
 // held as JUCE's window holds one (WM_WINDOWPOSCHANGING) - and each size taken told (WM_SIZE). The end of a session
@@ -323,7 +323,7 @@ SIZE OuterSize(DWORD style, DWORD ex_style, int width, int height, UINT dpi, boo
     return {r.right - r.left, r.bottom - r.top};
 }
 
-/** The style a top-level window of `options` has: captioned, a system menu, minimisable unless a dialog, a sizing
+/** The style a top-level window of `options` has: captioned, a system menu, minimizable unless a dialog, a sizing
     frame where it is given a constraint.
     @param options  the window's options
     @return         the window style */
@@ -395,7 +395,7 @@ struct WindowHooks
 class WinWindow final : public AppWindow
 {
   public:
-    /** Create the window and show it: where it stood, else centred over its owner, else on the main monitor.
+    /** Create the window and show it: where it stood, else centered over its owner, else on the main monitor.
         @param options  the title, the content's design size, the owner, the constraint and the callbacks
         @param hooks    the app's ending, the shortcuts, the menu bar's commands and the menu bar it opens with */
     WinWindow(const WindowOptions &options, WindowHooks hooks)
@@ -415,8 +415,8 @@ class WinWindow final : public AppWindow
         }
 
         // The monitor it opens on, and so its DPI and its size: the one where it stood, else its owner's, else the
-        // main one. Then its place: where it stood, wholly on the monitor it is most on; else centred over its owner,
-        // inside the owner's monitor; else centred on the main monitor's work area.
+        // main one. Then its place: where it stood, wholly on the monitor it is most on; else centered over its owner,
+        // inside the owner's monitor; else centered on the main monitor's work area.
         const HMONITOR monitor              = options.position || owner == nullptr
                                                   ? OpeningMonitor(options)
                                                   : MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
@@ -498,7 +498,7 @@ class WinWindow final : public AppWindow
     {
         if (IsIconic(hwnd_) || is_full_screen_)
         {
-            return normal_position_; // minimised, it stands at -32000; full screen, over the monitor: where it stood
+            return normal_position_; // minimized, it stands at -32000; full screen, over the monitor: where it stood
         }
         RECT r{};
         GetWindowRect(hwnd_, &r);
@@ -510,7 +510,7 @@ class WinWindow final : public AppWindow
         (BecomeDpiAware), `GetWindowRect`, `SetWindowPos` and every monitor's rectangle (ScreenAreas) are in the same
         physical pixels, whatever a monitor's scaling. The size is left alone, so a window put on a monitor of
         another DPI is sized for it by WM_DPICHANGED, which may move its top left to where Windows suggests: the
-        position is put again after, so the window ends where it was asked to. A full-screen or minimised window is
+        position is put again after, so the window ends where it was asked to. A full-screen or minimized window is
         left alone: its place is the one it comes back to.
         @param x  the left of the window rectangle, in screen pixels
         @param y  the top of the window rectangle, in screen pixels
@@ -555,7 +555,7 @@ class WinWindow final : public AppWindow
         SetFullScreen(false); // a size of the app's own is the window's
         if (IsZoomed(hwnd_) || IsIconic(hwnd_))
         {
-            ShowWindow(hwnd_, SW_RESTORE); // a maximised or minimised window's size is not its own to set
+            ShowWindow(hwnd_, SW_RESTORE); // a maximized or minimized window's size is not its own to set
         }
         // The work area the window is most on now, before it grows: the frame at the new size moved onto it, in from
         // any edge it would cross. WM_SIZE tells the owner the size taken, as a drag's does.
@@ -643,7 +643,7 @@ class WinWindow final : public AppWindow
 
     /** The window's menu bar replaced by `menu`, the one before destroyed, and the frame sized again round the
         content, which keeps its size - the first bar a window opened with none is given included, whose row the frame
-        grows by rather than the content giving it up. A maximised window's frame is the work area's and stays: the
+        grows by rather than the content giving it up. A maximized window's frame is the work area's and stays: the
         row comes out of the content there, and its new size is told as a resize.
         @param menu  the new bar, which the window owns from now on; null for none */
     void SetMenuBar(HMENU menu)
@@ -804,7 +804,7 @@ class WinWindow final : public AppWindow
             {
                 // A size given some other way - a snap to a side of the screen, another program's - held as a drag is,
                 // its top left where it was asked for, as a JUCE Standalone's window holds it: not while a mouse button
-                // is down (WM_SIZING holds the drag), nor minimised, nor a size of the window's own.
+                // is down (WM_SIZING holds the drag), nor minimized, nor a size of the window's own.
                 auto *place = reinterpret_cast<WINDOWPOS *>(lparam);
                 if ((place->flags & SWP_NOSIZE) == 0 && place->x > -32000 && place->y > -32000 && !MouseButtonDown())
                 {
@@ -969,7 +969,7 @@ class WinWindow final : public AppWindow
     {
         if (IsIconic(hwnd_))
         {
-            ShowWindow(hwnd_, SW_RESTORE); // a minimised window's placement is not the one to come back to
+            ShowWindow(hwnd_, SW_RESTORE); // a minimized window's placement is not the one to come back to
         }
         placement_.length = sizeof(placement_);
         GetWindowPlacement(hwnd_, &placement_);
@@ -1013,7 +1013,7 @@ class WinWindow final : public AppWindow
         if (has_menu_ != windowed_has_menu_)
         {
             // The frame it stood in was sized for a bar it has no longer, or for none: the frame round the content
-            // now, at the same top left, which a maximised window's placement keeps for when it is restored.
+            // now, at the same top left, which a maximized window's placement keeps for when it is restored.
             const SIZE outer                   = Outer();
             placement_.rcNormalPosition.right  = placement_.rcNormalPosition.left + outer.cx;
             placement_.rcNormalPosition.bottom = placement_.rcNormalPosition.top + outer.cy;
@@ -1139,7 +1139,7 @@ class WinWindow final : public AppWindow
     DWORD                                 style_;                 ///< the window style.
     DWORD                                 ex_style_;              ///< the extended window style.
     bool                                  has_menu_;              ///< the window carries a menu bar.
-    std::pair<int, int>                   normal_position_{0, 0}; ///< where it stood when last it was not minimised
+    std::pair<int, int>                   normal_position_{0, 0}; ///< where it stood when last it was not minimized
     bool                                  setting_size_{false};   ///< inside SetOwnSize
     std::function<void(bool)>             full_screen_changed_;   ///< told each change of full screen; may be empty.
     bool                                  may_go_full_screen_;    ///< opened with full screen allowed, and no dialog.

@@ -1,4 +1,4 @@
-# The actions the workflow uses are pinned by major (actions/checkout@v7); every job runs on the organisation's own
+# The actions the workflow uses are pinned by major (actions/checkout@v7); every job runs on the organization's own
 # machines, so an action is code run there with the runner's credentials, and a major that moves should arrive as a
 # pull request to read, not be discovered when a job breaks. Its commit is Dependabot's, and every commit here is
 # Jonny Reckless <jonny@recklesstechnology.com>, so the build workflow's first check stops it: read it, then make it

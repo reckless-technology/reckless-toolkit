@@ -140,7 +140,7 @@ TEST(HidUsages, AFieldIsSignedWhereItsMinimumIs)
     static_assert(hid::SignedValue(0xFFFFFFFFu, 32, -1) == -1, "a whole word is taken as it is");
 }
 
-TEST(HidUsages, AHatOfEightCountsClockwiseFromUpAndOutsideItsRangeIsCentred)
+TEST(HidUsages, AHatOfEightCountsClockwiseFromUpAndOutsideItsRangeIsCentered)
 {
     static_assert(hid::HatOfSwitch(0, 0, 7) == Hat(true, false, false, false));
     static_assert(hid::HatOfSwitch(1, 0, 7) == Hat(true, true, false, false));
@@ -157,7 +157,7 @@ TEST(HidUsages, AHatOfEightCountsClockwiseFromUpAndOutsideItsRangeIsCentred)
     static_assert(hid::HatOfSwitch(0, 1, 8) == GamepadHat{});
 }
 
-TEST(HidUsages, AHatOfFourCountsUpRightDownLeftAndAnyOtherIsCentred)
+TEST(HidUsages, AHatOfFourCountsUpRightDownLeftAndAnyOtherIsCentered)
 {
     static_assert(hid::HatOfSwitch(0, 0, 3) == Hat(true, false, false, false));
     static_assert(hid::HatOfSwitch(1, 0, 3) == Hat(false, true, false, false));

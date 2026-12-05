@@ -70,9 +70,9 @@ class LevelBarsView final : public view::View
     /** Half a figure's row, in design pixels: how far a figure reaches over and under the bars' top and bottom. */
     static constexpr int kFigureReach = 7;
 
-    /** One bar per caption ("IN", "OUT"), on a screen of `screen` (the plugin's plate colour).
+    /** One bar per caption ("IN", "OUT"), on a screen of `screen` (the plugin's plate color).
         @param captions  the text under each bar, in order; the strings must be valid for the call only
-        @param screen    the screen's colour */
+        @param screen    the screen's color */
     LevelBarsView(std::initializer_list<const char *> captions, gfx::Color screen) : screen_(screen)
     {
         bars_.reserve(captions.size());
@@ -168,7 +168,7 @@ class LevelBarsView final : public view::View
         return inner.Reduced(0.0f, static_cast<float>(kFigureReach));
     }
 
-    /** Bar `bar`'s column: the bars and the scale one group centred on the screen - bar 0, the scale, bar 1, then any
+    /** Bar `bar`'s column: the bars and the scale one group centered on the screen - bar 0, the scale, bar 1, then any
         more at kBarGap.
         @param bar  the bar's index, less than bar_count()
         @return     the column, in the view's local design pixels, as tall as BarsArea() */
@@ -230,7 +230,7 @@ class LevelBarsView final : public view::View
                 c.FillRect(gfx::RectF{column.x(), std::round(bottom - HeightPixels(db)) - 0.5f, column.width(), 1.0f});
             }
 
-            // The peak line, in its zone's colour, on the bar's top when nothing is held over it.
+            // The peak line, in its zone's color, on the bar's top when nothing is held over it.
             const double peak = peak_db(b);
             if (peak > kMinDb)
             {
@@ -305,10 +305,10 @@ class LevelBarsView final : public view::View
         float           painted_peak_px{-1.0f};  ///< the line's height when the meter last asked to repaint
     };
 
-    /** A mark's colour: red from the 0 up, the series' ink under it.
+    /** A mark's color: red from the 0 up, the series' ink under it.
         @param reading_db  the mark's reading, in the face's decibels
         @param alpha       the opacity, 0 to 1
-        @return            the colour */
+        @return            the color */
     static gfx::Color ZoneColour(double reading_db, float alpha) noexcept
     {
         return (reading_db >= kRedFromDb ? look::meter_art::kRed : look::colors::kInk).WithAlpha(alpha);
@@ -323,6 +323,6 @@ class LevelBarsView final : public view::View
     }
 
     std::vector<Bar> bars_;   ///< the bars, in the order of the captions
-    gfx::Color       screen_; ///< the screen's colour
+    gfx::Color       screen_; ///< the screen's color
 };
 } // namespace reckless::panel

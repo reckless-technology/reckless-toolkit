@@ -213,10 +213,10 @@ TEST(FakeAppPlatform, ACancellableTimerIsAPlatformsDefaultOverStartTimerAndStops
     // A platform that gives no cancel of its own - this one gives none - still stops a timer AddTimer started from
     // calling the app, and tells a platform nothing to cancel by.
     FakeAppPlatform platform;
-    int             kept      = 0;
-    int             cancelled = 0;
-    const int       keep      = platform.AddTimer(10, [&kept] { ++kept; });
-    const int       stop      = platform.AddTimer(10, [&cancelled] { ++cancelled; });
+    int             kept     = 0;
+    int             canceled = 0;
+    const int       keep     = platform.AddTimer(10, [&kept] { ++kept; });
+    const int       stop     = platform.AddTimer(10, [&canceled] { ++canceled; });
     EXPECT_NE(keep, 0);
     EXPECT_NE(stop, 0);
     EXPECT_NE(keep, stop);
@@ -227,7 +227,7 @@ TEST(FakeAppPlatform, ACancellableTimerIsAPlatformsDefaultOverStartTimerAndStops
     platform.CancelTimer(1000);
     platform.Tick();
     EXPECT_EQ(kept, 3);
-    EXPECT_EQ(cancelled, 1) << "ticked once before it was cancelled";
+    EXPECT_EQ(canceled, 1) << "ticked once before it was canceled";
 }
 
 TEST(FakeAppPlatform, ADescriptorWatchIsFiredByTheSuiteAndStopsWhenUnwatched)

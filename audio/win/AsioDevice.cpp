@@ -46,7 +46,7 @@ constexpr unsigned int kRates[] = {4000,  5512,  8000,  9600,  11025, 16000,  22
                                    32000, 44100, 48000, 88200, 96000, 176400, 192000};
 
 /** The registry's ASIO drivers as the program starts, as RtAudio's static list was taken: the SDK's driver list, read
-    during static initialisation, and the SDK's global pointed at it so that ASIOExit releases a driver through the list
+    during static initialization, and the SDK's global pointed at it so that ASIOExit releases a driver through the list
     that loaded it. The device suite's test driver is registered in registry views that exist only until main begins,
     which is when this list must be read. */
 struct DriverList
@@ -75,7 +75,7 @@ struct DriverList
     AsioDrivers drivers; ///< the SDK's list of the registry's drivers, which loads and releases them
 };
 
-/** The program's driver list, read during static initialisation (DriverList says why). */
+/** The program's driver list, read during static initialization (DriverList says why). */
 DriverList g_driver_list;
 
 /** What loading a driver once found: its channels and the rates it takes. */
@@ -116,7 +116,7 @@ std::string Utf8FromAnsi(const char *ansi)
     return text;
 }
 
-/** The driver's names for its channels one way, from the driver the probe has loaded and initialised: ASIO's own
+/** The driver's names for its channels one way, from the driver the probe has loaded and initialized: ASIO's own
     per-channel name (ASIOGetChannelInfo), which needs no buffers made and no stream started.
     @param is_input  true for the input channels, false for the outputs
     @param channels  how many it has
@@ -161,7 +161,7 @@ std::vector<std::string> DriverNames()
     return names;
 }
 
-/** Driver `name` loaded and initialised: the SDK's current driver until ASIOExit.
+/** Driver `name` loaded and initialized: the SDK's current driver until ASIOExit.
     @param name  the driver's name
     @param why   set to the reason when it will not load
     @return      true when it loaded */

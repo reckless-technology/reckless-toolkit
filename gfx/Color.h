@@ -6,9 +6,9 @@
 namespace reckless::gfx
 {
 /**
-    A colour as eight-bit alpha, red, green and blue, not premultiplied - the panels' every fill, stroke and text.
+    A color as eight-bit alpha, red, green and blue, not premultiplied - the panels' every fill, stroke and text.
     Its arithmetic is the series' look's, to the byte: a brighter or darker shade, an alpha set from a fraction
-    (rounded half to even), and a blend between two colours made on their premultiplied channels and unpremultiplied
+    (rounded half to even), and a blend between two colors made on their premultiplied channels and unpremultiplied
     after, so a panel drawn through any backend lands on the same pixels.
 */
 class Color
@@ -16,28 +16,28 @@ class Color
   public:
     constexpr Color() = default; ///< Transparent black.
 
-    /** A colour from its packed word.
+    /** A color from its packed word.
         @param argb  alpha in the top byte, then red, green and blue, not premultiplied */
     constexpr explicit Color(std::uint32_t argb) noexcept : argb_(argb)
     {
     }
 
-    /** An opaque colour.
+    /** An opaque color.
         @param r  red, 0 to 255
         @param g  green, 0 to 255
         @param b  blue, 0 to 255
-        @return   the colour at alpha 255 */
+        @return   the color at alpha 255 */
     static constexpr Color FromRgb(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept
     {
         return FromArgb(0xff, r, g, b);
     }
 
-    /** A colour from its four channels.
+    /** A color from its four channels.
         @param a  alpha, 0 (clear) to 255 (opaque)
         @param r  red, 0 to 255
         @param g  green, 0 to 255
         @param b  blue, 0 to 255
-        @return   the colour, not premultiplied */
+        @return   the color, not premultiplied */
     static constexpr Color FromArgb(std::uint8_t a, std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept
     {
         return Color((std::uint32_t{a} << 24) | (std::uint32_t{r} << 16) | (std::uint32_t{g} << 8) | std::uint32_t{b});
@@ -80,9 +80,9 @@ class Color
         return static_cast<float>(alpha()) / 255.0f;
     }
 
-    /** The colour with its alpha replaced.
+    /** The color with its alpha replaced.
         @param alpha  the new alpha, 0 to 255
-        @return       the colour with the same red, green and blue */
+        @return       the color with the same red, green and blue */
     constexpr Color WithAlpha(std::uint8_t alpha) const noexcept
     {
         return Color((argb_ & 0x00ffffffu) | (std::uint32_t{alpha} << 24));
@@ -90,7 +90,7 @@ class Color
 
     /** The alpha set to `fraction` of full, rounded half to even and held to 0..255.
         @param fraction  the new alpha as a fraction of full, held to 0 to 1
-        @return          the colour with the same red, green and blue */
+        @return          the color with the same red, green and blue */
     Color WithAlpha(float fraction) const noexcept
     {
         return WithAlpha(ByteOf(fraction));
@@ -98,7 +98,7 @@ class Color
 
     /** The alpha multiplied by `multiplier` (at least 0), rounded half to even and held to 255.
         @param multiplier  the factor, zero or more
-        @return            the colour with the same red, green and blue */
+        @return            the color with the same red, green and blue */
     Color WithMultipliedAlpha(float multiplier) const noexcept
     {
         const int scaled = RoundHalfEven(multiplier * static_cast<float>(alpha()));
@@ -113,7 +113,7 @@ class Color
         const float scale = 1.0f / (1.0f + amount);
         const auto  lift  = [scale](std::uint8_t c) {
 // clang's default contracts `255 - scale * x` into a fused multiply-add, which its constant folder evaluates exactly
-// but a target with no FMA (the x86-64 baseline) evaluates in two roundings, so one colour came out a step apart
+// but a target with no FMA (the x86-64 baseline) evaluates in two roundings, so one color came out a step apart
 // whether it was folded or computed; GCC never contracts here. Contraction off makes both agree on both compilers.
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -133,10 +133,10 @@ class Color
         return FromArgb(alpha(), drop(red()), drop(green()), drop(blue()));
     }
 
-    /** `proportion` of the way from this colour to `other`: their premultiplied channels blended in 256ths and the
+    /** `proportion` of the way from this color to `other`: their premultiplied channels blended in 256ths and the
         result unpremultiplied; the ends themselves at 0 and 1.
-        @param other       the colour at proportion 1
-        @param proportion  the way from this colour to `other`, held to 0 to 1
+        @param other       the color at proportion 1
+        @param proportion  the way from this color to `other`, held to 0 to 1
         @return            the blend */
     Color InterpolatedWith(Color other, float proportion) const noexcept
     {
@@ -161,9 +161,9 @@ class Color
         return Color(Unpremultiplied((odd << 8) | even));
     }
 
-    /** Two colours are equal when their packed words are.
-        @param a  the first colour
-        @param b  the second colour
+    /** Two colors are equal when their packed words are.
+        @param a  the first color
+        @param b  the second color
         @return   true when every channel agrees */
     friend constexpr bool operator==(Color a, Color b) noexcept
     {
@@ -189,9 +189,9 @@ class Color
                    : (fraction >= 1.0f ? 255 : static_cast<std::uint8_t>(RoundHalfEven(fraction * 255.0f)));
     }
 
-    /** A colour's channels multiplied by its alpha.
-        @param argb  the packed colour, not premultiplied
-        @return      the packed colour, premultiplied */
+    /** A color's channels multiplied by its alpha.
+        @param argb  the packed color, not premultiplied
+        @return      the packed color, premultiplied */
     static std::uint32_t Premultiplied(std::uint32_t argb) noexcept
     {
         const std::uint32_t alpha = argb >> 24;
@@ -209,8 +209,8 @@ class Color
     }
 
     /** The inverse of Premultiplied(): each channel divided by the alpha and held to 255.
-        @param argb  the packed colour, premultiplied
-        @return      the packed colour, not premultiplied */
+        @param argb  the packed color, premultiplied
+        @return      the packed color, not premultiplied */
     static std::uint32_t Unpremultiplied(std::uint32_t argb) noexcept
     {
         const std::uint32_t alpha = argb >> 24;

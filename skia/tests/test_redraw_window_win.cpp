@@ -131,7 +131,7 @@ class Fixture
     Fixture &operator=(const Fixture &) = delete;
 
     /** The window made and shown, and drawn once; false where it was not made or nothing was painted. Whether its
-        pixels can be read back is learnt here, from that first whole paint. */
+        pixels can be read back is learned here, from that first whole paint. */
     bool Start()
     {
         top = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 100, 100, kWidth, kHeight,

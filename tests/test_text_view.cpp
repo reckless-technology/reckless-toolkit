@@ -367,7 +367,7 @@ TEST(TextView, EditableItTakesTypingLineFeedsDeletionsCutsAndPastes)
     EXPECT_EQ(s.text.text(), kept);
 }
 
-TEST(TextView, TheCaretShowsWhileEditableAndFocusedAndTheSelectionInItsColours)
+TEST(TextView, TheCaretShowsWhileEditableAndFocusedAndTheSelectionInItsColors)
 {
     TextScene s;
     s.text.SetText("e4 e5");
@@ -406,5 +406,5 @@ TEST(TextView, TheCaretShowsWhileEditableAndFocusedAndTheSelectionInItsColours)
     {
         highlighted += d.colour == style.highlighted_text ? 1 : 0;
     }
-    EXPECT_EQ(highlighted, 1) << "the line drawn again in the highlighted colour, clipped to the selection";
+    EXPECT_EQ(highlighted, 1) << "the line drawn again in the highlighted color, clipped to the selection";
 }

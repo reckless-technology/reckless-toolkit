@@ -47,7 +47,7 @@ TEST(LocalFile, AnExistingRegularFileIsAcceptedAsAnAbsolutePath)
 
 TEST(LocalFile, ARelativePathIsMadeAbsoluteAgainstTheWorkingDirectoryAndNeverReadsAsAnOption)
 {
-    // The path is made absolute, not canonicalised: it is spelled from the working directory as the system reports it
+    // The path is made absolute, not canonicalized: it is spelled from the working directory as the system reports it
     // (which may reach a folder through a different name than the one the test made it by, as macOS's /var is
     // /private/var), so the files are compared by identity, not by spelling.
     const fs::path folder = ScratchPath("relative");
@@ -81,7 +81,7 @@ TEST(LocalFile, AnAbsolutePathIsPassedWholeAsItWasSpelled)
     // Kept as spelled but for separators, which the platform may make its own (Windows: '/' to '\\'), so the
     // expectation is spelled the same way; and it is one path, spaces and all, not split.
     fs::path expected = file;
-    EXPECT_EQ(found->native(), expected.make_preferred().native()) << "not rewritten, canonicalised or split";
+    EXPECT_EQ(found->native(), expected.make_preferred().native()) << "not rewritten, canonicalized or split";
     EXPECT_NE(found->native().find(fs::path("Program Files").native()), fs::path::string_type::npos);
     EXPECT_TRUE(fs::equivalent(*found, file));
 }

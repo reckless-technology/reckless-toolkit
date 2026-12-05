@@ -1,5 +1,5 @@
 {
-  "comment": "Written by tools/licence.py vectors from two fixed test keys that no build accepts. Every implementation of the licence format is held to these bytes: docs/licence/licence-format.md.",
+  "comment": "Written by tools/licence.py vectors from two fixed test keys that no build accepts. Every implementation of the license format is held to these bytes: docs/licence/licence-format.md.",
   "format": "RTL1",
   "keys": [
     {

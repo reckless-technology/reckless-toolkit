@@ -361,12 +361,12 @@ TEST(AppPlatform, ATimerTheAppCancelsTicksNoMoreAndMayCancelItselfInItsOwnTick)
     EXPECT_NE(own_token, 0);
     EXPECT_NE(steady, own_token);
     RunFor(*platform, 0.15);
-    EXPECT_GE(steady_ticks, 4) << "a timer runs until it is cancelled";
-    EXPECT_EQ(own_ticks, 3) << "the one that cancelled itself stopped on the third tick";
+    EXPECT_GE(steady_ticks, 4) << "a timer runs until it is canceled";
+    EXPECT_EQ(own_ticks, 3) << "the one that canceled itself stopped on the third tick";
     platform->CancelTimer(steady);
     const int stopped_at = steady_ticks;
     RunFor(*platform, 0.06);
-    EXPECT_EQ(steady_ticks, stopped_at) << "a cancelled timer ticks no more";
+    EXPECT_EQ(steady_ticks, stopped_at) << "a canceled timer ticks no more";
     platform->CancelTimer(steady); // twice, and a token never given, are ignored
     platform->CancelTimer(987654);
 }

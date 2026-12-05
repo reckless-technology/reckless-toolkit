@@ -79,7 +79,7 @@ class MacTransport final : public Transport
         session_ = [NSURLSession sessionWithConfiguration:configuration delegate:delegate_ delegateQueue:nil];
     }
 
-    /** The session invalidated, any task still in flight cancelled. */
+    /** The session invalidated, any task still in flight canceled. */
     ~MacTransport() override
     {
         [session_ invalidateAndCancel];
@@ -108,7 +108,7 @@ class MacTransport final : public Transport
         }
 
         // The completion fills a block of its own, shared with this frame, so a completion that comes after a
-        // cancelled wait has given up writes into memory that is still there.
+        // canceled wait has given up writes into memory that is still there.
         struct Outcome
         {
             Response             response;
@@ -123,7 +123,7 @@ class MacTransport final : public Transport
                           if (error != nil)
                           {
                               r.cancelled = error.code == NSURLErrorCancelled;
-                              r.error     = r.cancelled ? std::string("cancelled") : TextOf(error.localizedDescription);
+                              r.error     = r.cancelled ? std::string("canceled") : TextOf(error.localizedDescription);
                           }
                           else if (auto *http = [answer isKindOfClass:[NSHTTPURLResponse class]]
                                                     ? static_cast<NSHTTPURLResponse *>(answer)
@@ -157,7 +157,7 @@ class MacTransport final : public Transport
         {
             outcome->response           = Response();
             outcome->response.cancelled = true;
-            outcome->response.error     = "cancelled";
+            outcome->response.error     = "canceled";
         }
         return std::move(outcome->response);
     }

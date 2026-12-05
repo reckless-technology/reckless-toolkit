@@ -116,7 +116,7 @@ sets `wglSwapIntervalEXT` before the next swap, only when the interval has chang
 again after a loss, is told as it is made.
 
 `RECKLESS_GPU_SWAP_INTERVAL` overrides it, for diagnosis: `0` (never wait), `1` (always wait) or `auto`, which is the
-default and also what anything unrecognised or unset means.
+default and also what anything unrecognized or unset means.
 
 ### Interval 1 in full screen, measured
 
@@ -126,7 +126,7 @@ the machine and does not stand. The A/B below was taken the next day with Presen
 
 `Legion5i` (RTX 4070 Laptop), one 3840 x 2160 display at 59.94 Hz, Sentinel full screen with scripted play, about 30 s a
 run, 2026-11-09, PresentMon for the present mode, `AllowsTearing` and the display's changes, and Sentinel's frame log
-for the ticks (analyser: `tear-ab.py`, in the session's scratchpad, not in a repository):
+for the ticks (analyzer: `tear-ab.py`, in the session's scratchpad, not in a repository):
 
 | WGL swap interval | Tearing allowed | Display changes on exactly 1 refresh | Stalls > 25 ms | Ticks not 1 | Present-to-display latency p50 |
 |---|---|---|---|---|---|
@@ -207,7 +207,7 @@ the control that differs from the GPU run in nothing but the drawing. One round,
   full screen, outside five seconds of the game's own banner, whose state does not tick and which is set aside as Sentinel
   sets it aside. **The capture cannot read the GPU runs**: on a GPU canvas Sentinel's HD look draws its frame at 1080
   lines and scales it (its `PaintCapture` fallback, density 1 where the others are 2), and the scaling filters the tick
-  the probe writes into the corner, which the capture reads only to the colour. The GPU runs' figures are the frame log's
+  the probe writes into the corner, which the capture reads only to the color. The GPU runs' figures are the frame log's
   alone.
 - **One hitch, on the GPU only.** Both GPU runs have one frame of 65 and 82 ms, at the same moment of the scripted play,
   29.8 seconds in, nearly all of it in the present (60.5 and 76.2 ms). Nothing like it is on the CPU raster. It is
@@ -264,7 +264,7 @@ arm64 and x86_64, for the 13.3 floor.
    the layout the CPU raster hands the window too; three drawables; `displaySyncEnabled`, so a drawable is shown at the
    display's blank; `allowsNextDrawableTimeout`, so a wait for a drawable gives up after a second rather than holding the
    window's thread; `framebufferOnly` (a suite alone turns it off, to read the drawables back); and the **device RGB
-   colour space** the CPU raster's image is tagged with (`CGColorSpaceCreateDeviceRGB`), so the two paths are handed to
+   color space** the CPU raster's image is tagged with (`CGColorSpaceCreateDeviceRGB`), so the two paths are handed to
    the compositor alike. A flipped view's layer would flip its sublayers' contents, so the layer's own `geometryFlipped`
    is set where `contentsAreFlipped` says so, and the suite holds that the frame is the right way up.
 4. **The views draw into the shared seam's offscreen surface**, which keeps its pixels as the CPU raster does.
@@ -321,14 +321,14 @@ each presenter taking its layer off the view as it goes, and then the CPU raster
   2026-11-08: the same eight cases pass, a 240 x 160 view presented as 480 x 320 drawables. Paced on the display clock
   at a divisor of 1 for five seconds, 599 frames were handed over (p50 8.40 ms, p1 4.68, p99 12.57) and 597 were
   shown, by each drawable's `presentedTime`, at 8.33 ms from p1 to p99, one at 16.67 (a refresh missed) and two never.
-- **The colours** (the same two machines and day). The drawable holds exactly the bytes drawn (230, 20, 30 and the
-  other three quarters), as the CPU raster does, and both are tagged device RGB. On the XDR panel, whose window colour
+- **The colors** (the same two machines and day). The drawable holds exactly the bytes drawn (230, 20, 30 and the
+  other three quarters), as the CPU raster does, and both are tagged device RGB. On the XDR panel, whose window color
   space is "Color LCD", AppKit's own drawing of the CPU-raster window (`cacheDisplayInRect:`) gave D3 33 2D, 61 CF 49,
   20 28 D3 and EE E6 4F for the four quarters; ColorSync's conversion of the drawable's bytes from device RGB to the
   window's space gave the same four to the byte. ColorSync takes device RGB as sRGB here: an sRGB tag gave them too.
   On mac-0's sRGB display all three are the bytes drawn. What is not measured is the window server's own conversion of
   the layer's tag, since nothing over ssh may record the screen; the two paths hand it the same bytes in the same
-  colour space.
+  color space.
 - **The toolkit's whole suite on a Mac**, which mac-0's run was cut off before it finished: on `jonny-macbook`,
   2026-11-08, all 21 of the toolkit's tests pass with the GPU back end built, the window suites among them
   (`gpu_window` in 3.45 s, `child_window` in 6.42 s with its one Linux drop case skipped). The window-only suite's

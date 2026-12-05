@@ -7,12 +7,12 @@
 
 namespace reckless::look
 {
-/** Where `source` lands scaled to fit inside `destination` and centred in it, its aspect kept, the scale and the
+/** Where `source` lands scaled to fit inside `destination` and centered in it, its aspect kept, the scale and the
     offsets computed in double: where every shrunk image is drawn (the header's mark, the trade mark notices' logos).
     A source with no area stays where it is.
     @param source       the rectangle whose size and aspect are kept
     @param destination  the rectangle it is fitted inside
-    @return             `source` scaled to fit and centred in `destination` */
+    @return             `source` scaled to fit and centered in `destination` */
 inline gfx::RectF CentredFit(gfx::RectF source, gfx::RectF destination) noexcept
 {
     double x = source.x(), y = source.y(), w = source.width(), h = source.height();
@@ -55,10 +55,10 @@ inline float FitScale(gfx::RectF source, gfx::RectF target) noexcept
     return std::min(target.width() / source.width(), target.height() / source.height());
 }
 
-/** `source` onto `target` at `scale` (FitScale's, or one the caller has already taken), centred: the source's
-    centre to the origin, the scale, the origin to the target's centre.
+/** `source` onto `target` at `scale` (FitScale's, or one the caller has already taken), centered: the source's
+    center to the origin, the scale, the origin to the target's center.
     @param source  the rectangle to place
-    @param target  the rectangle to centre it in
+    @param target  the rectangle to center it in
     @param scale   the scale, in target pixels per source unit
     @return        the transform from source coordinates to target coordinates */
 inline gfx::Affine FitTransform(gfx::RectF source, gfx::RectF target, float scale) noexcept
@@ -68,9 +68,9 @@ inline gfx::Affine FitTransform(gfx::RectF source, gfx::RectF target, float scal
         .Translated(target.CentreX(), target.CentreY());
 }
 
-/** `source` fitted inside `target` and centred in it, at FitScale.
+/** `source` fitted inside `target` and centered in it, at FitScale.
     @param source  the rectangle to place
-    @param target  the rectangle to fit it inside and centre it in
+    @param target  the rectangle to fit it inside and center it in
     @return        the transform from source coordinates to target coordinates */
 inline gfx::Affine FitTransform(gfx::RectF source, gfx::RectF target) noexcept
 {

@@ -8,7 +8,7 @@ exactly - the defaults are this knob's, so nothing but the paths needs saying:
     python3 assemble_strip.py /tmp/frames RecklessPointer.png --quantize
 
 Give Blender absolute paths; a relative --out has lost a run's frames before. --only 0 --size 512
-renders a single frame to look at, and --show-mark renders the material selection in false colour -
+renders a single frame to look at, and --show-mark renders the material selection in false color -
 magenta the indicator, green the base disc - which is worth doing before 128 frames are paid for.
 
 The difference from render_knob.py is the mesh and the finish, not the light, which is shared exactly
@@ -22,12 +22,12 @@ of the indicator. A third material, the base disc below --base-top, is off for t
 flutes and skirt give it relief enough, where a flat-topped knob needs the two tones to read at all.
 
 The mesh is expected shaft-up: the knob's axis along +Z, the base at z = 0 and the indicator toward
-+Y, which is how pointer_knob.step exports. It is recentred on its own bounding box, so an offset does
++Y, which is how pointer_knob.step exports. It is recentered on its own bounding box, so an offset does
 not matter, and --spin turns the mesh - before the materials are picked out, so the indicator test
 still looks toward +Y - if a model points elsewhere.
 
 Everything the look layer depends on is render_knob.py's and must stay so: square frames, the shaft at
-the frame's centre, the indicator at twelve in frame 0 and clockwise by 2 pi i / frames in frame i, and
+the frame's center, the indicator at twelve in frame 0 and clockwise by 2 pi i / frames in frame i, and
 the half-width `margin` (1.4) reaches. Change --margin and change look::kKnobMargin (look/LookMetrics.h)
 with it; the frame count the look layer reads from the strip's height, so it needs no telling.
 --size-scale draws the knob smaller inside that unchanged frame (0.85 here), without touching the margin
@@ -60,7 +60,7 @@ p.add_argument("--sun", type=float, default=2.6, help="key light strength")
 p.add_argument("--fill", type=float, default=0.11, help="world fill strength")
 p.add_argument("--spin", type=float, default=0.0, help="degrees about Z to bring the indicator to twelve")
 p.add_argument("--smooth", type=float, default=30.0, help="shade smooth below this angle, in degrees")
-# The indicator, in millimetres, in the recentred mesh. Two kinds of knob carry one: a slot cut into
+# The indicator, in millimetres, in the recentered mesh. Two kinds of knob carry one: a slot cut into
 # the top face (engraved, the default) and a tab standing proud of it (--mark-raised). The test is
 # the same box either way; what differs is the top face itself, which an engraved mark must exclude
 # - it is the body's - and a raised mark must keep, since the tab's own top is the highest face there is.
@@ -69,17 +69,17 @@ p.add_argument("--mark-floor", type=float, default=15.52, help="lowest z a mark 
 p.add_argument("--mark-from", type=float, default=-2.0, help="lowest y a mark face may have")
 p.add_argument("--mark-raised", action=argparse.BooleanOptionalAction, default=True,
                help="the mark stands proud of the top face rather than being cut into it")
-p.add_argument("--show-mark", action="store_true", help="render the material selection in false colour")
+p.add_argument("--show-mark", action="store_true", help="render the material selection in false color")
 # the knob's drawn size within the frame, independent of the look layer's geometry: a value below 1 draws it
 # smaller without moving --margin, which look::kKnobMargin is pinned to.
 p.add_argument("--size-scale", type=float, default=0.85, help="the knob's drawn size, 1.0 = rim to margin")
 # The finish: a charcoal body and a cream indicator. The body can take a second, darker tone below
-# --base-top, for a knob whose step would otherwise be unreadable under a single flat grey; this one
+# --base-top, for a knob whose step would otherwise be unreadable under a single flat gray; this one
 # does not need it (0.0 leaves nothing below the line) because its flutes and skirt carry the relief.
-p.add_argument("--body", default="0.035,0.035,0.038", help="body base colour, linear rgb")
-p.add_argument("--base", default="0.012,0.012,0.014", help="base disc colour, linear rgb")
+p.add_argument("--body", default="0.035,0.035,0.038", help="body base color, linear rgb")
+p.add_argument("--base", default="0.012,0.012,0.014", help="base disc color, linear rgb")
 p.add_argument("--base-top", type=float, default=0.0, help="mm: faces below this take the darker tone")
-p.add_argument("--mark", default="0.86,0.80,0.66", help="indicator base colour, linear rgb")
+p.add_argument("--mark", default="0.86,0.80,0.66", help="indicator base color, linear rgb")
 p.add_argument("--body-rough", type=float, default=0.30)
 p.add_argument("--body-coat", type=float, default=0.15)
 a = p.parse_args(argv)
@@ -112,7 +112,7 @@ scene.render.image_settings.color_depth = "8"
 scene.view_settings.view_transform = "Standard"
 scene.view_settings.look = "None"
 
-# World: a grey fill, so the dark plastic has something to reflect and its unlit side is not void.
+# World: a gray fill, so the dark plastic has something to reflect and its unlit side is not void.
 world = bpy.data.worlds.new("World")
 scene.world = world
 world.use_nodes = True
@@ -152,7 +152,7 @@ def material(name, base, roughness, coat, coat_roughness=0.08):
     return m
 
 
-# --- the mesh, recentred on its own axis with its base on the panel
+# --- the mesh, recentered on its own axis with its base on the panel
 bpy.ops.wm.stl_import(filepath=a.stl)
 obj = bpy.context.selected_objects[0]
 obj.name = "Knob"

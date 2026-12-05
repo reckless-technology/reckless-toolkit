@@ -13,7 +13,7 @@ namespace reckless::net
     system browser (RFC 8252 section 7.3): a socket bound to 127.0.0.1 on a port the system picks, listening from
     construction, so the URL that names it can be handed to the browser before anything waits on it. Await answers the
     one request for its path with a page of the caller's and hands back the request's target - its path and the query
-    the authorisation server put on it; any other request (a browser's favicon) is answered 404 and the wait goes on.
+    the authorization server put on it; any other request (a browser's favicon) is answered 404 and the wait goes on.
     Nothing but 127.0.0.1 is bound, so no other machine can reach it; the socket closes with the listener. Not a web
     server: one request a connection, read up to its blank line, the body ignored.
 */
@@ -61,9 +61,9 @@ class LoopbackListener
     /** The first GET of `path` waited for, answered 200 with `page`, and its target handed back.
         @param path          the path to wait for, beginning with '/'
         @param page          the HTML the browser shows once it is back
-        @param cancellation  checked every tenth of a second; a cancelled wait answers nothing
+        @param cancellation  checked every tenth of a second; a canceled wait answers nothing
         @param timeout       the most to wait, in seconds
-        @return              the request's target - its path and query - or nothing when cancelled, timed out or the
+        @return              the request's target - its path and query - or nothing when canceled, timed out or the
                              socket failed */
     std::optional<std::string> Await(std::string_view path, std::string_view page, Cancellation &cancellation,
                                      double timeout);

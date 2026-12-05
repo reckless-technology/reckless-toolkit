@@ -366,7 +366,7 @@ the compositor - Muffin on Cinnamon, which composites every window, full screen 
 ([What this measured on Linux](#what-this-measured-on-linux)).
 
 What the lead does, measured on Legion5i on 2026-11-04 (3840 x 2160 at 59.94 Hz, the compositor's period 16.683 ms;
-a Release build, one frame a refresh, a frame that fills the window with one colour) by a probe that stamps the frame
+a Release build, one frame a refresh, a frame that fills the window with one color) by a probe that stamps the frame
 callback against the compositor's own last vertical blank (`DwmGetCompositionTimingInfo(nullptr).qpcVBlank`), 590
 frames each:
 
@@ -755,7 +755,7 @@ apart from the outside: the suite asks the server whether it has Present and the
 holds the window on the display's clock exactly where both are there - on a desktop - and otherwise on the timer with
 `kNoDisplayClock` or `kRefreshRateUnknown`, which is what Xvfb gives. A second Linux case turns the loop's timer and its
 watched descriptors apart and holds that the frames come from whichever the window is paced on, never from both. So each test holds whichever branch its machine reached - on the display's clock,
-a believable rate and the divisor honoured; on the platform's timer, a reason that is neither `kNone` nor `kNotAsked`
+a believable rate and the divisor honored; on the platform's timer, a reason that is neither `kNone` nor `kNotAsked`
 and no rate claimed - and **prints the probe**, so one run says which branch it was on. CTest keeps a passing test's output to itself, so the probe is read with `ctest --preset windows -V -R child_window`, or by running `reckless_child_window_test` itself. Each of them runs twice, once having asked for nothing and once having asked for the display's clock, and holds that the frames arrive on the window's own thread either way - which is how the unchanged path is held rather than inferred. On Windows a further test counts it from the outside, with the window that asks as its control: unasked, every frame arrives as a `WM_TIMER`, nothing is posted to the window for one and the process has no more threads; asked, and on the clock, no frame is a `WM_TIMER`, each is posted, and there is the clock's thread, one more. macOS is the one
 CI platform with a real window server, which the window suites already rely on, so there a display link is genuinely
 made and ticked: that test holds that the frames arrive and keep arriving inside a generous window, and still never

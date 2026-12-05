@@ -33,7 +33,7 @@ struct BenchLcg
     }
 };
 
-/** Written after every timed loop so the optimiser cannot delete the work. */
+/** Written after every timed loop so the optimizer cannot delete the work. */
 inline volatile double g_bench_sink = 0.0;
 
 /** The sanity failures a bench's passes counted: what main() prints and returns. */

@@ -19,8 +19,8 @@
 //     level - for every test after. The manifest is written beside the DLL: COM loads a class's DLL from the folder
 //     of the manifest that names it, and a manifest elsewhere sends it looking for the DLL there (0x8007007E, module
 //     not found), whatever directory the context is told its assembly is in.
-// This object does the first part from the library's initialisation segment (init_seg(lib)), which the C runtime runs
-// before every ordinary static initialiser, the ASIO back end's driver list among them; main puts the two roots back
+// This object does the first part from the library's initialization segment (init_seg(lib)), which the C runtime runs
+// before every ordinary static initializer, the ASIO back end's driver list among them; main puts the two roots back
 // (FinishAsioRegistration) before anything else reads the registry. COM is started on the main thread before the
 // roots are overridden, so its own start never reads the views, and the activation context stays active for the
 // process's life.
@@ -39,7 +39,7 @@
 
 #include <objbase.h>
 
-// The file's one static object, the registration, made in the library's segment of the C runtime's initialisers -
+// The file's one static object, the registration, made in the library's segment of the C runtime's initializers -
 // ahead of every ordinary one, the ASIO back end's driver list among them - so that list is built through the views.
 #pragma warning(disable : 4073) // "initializers put in library initialization area": the point
 #pragma init_seg(lib)

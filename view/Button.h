@@ -133,7 +133,7 @@ class Button final : public View
     }
 
     /** Draws the plate through the painter with the current look, and over it the focus mark while the button has the
-        keyboard (Tab brought it): a ring just inside the plate's edge, in a light colour that shows on a dark plate
+        keyboard (Tab brought it): a ring just inside the plate's edge, in a light color that shows on a dark plate
         and on a light one, as every control Tab stops at is marked.
         @param c  the canvas, in the button's local coordinates */
     void Paint(gfx::Canvas &c) override

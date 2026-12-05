@@ -175,7 +175,7 @@ enum class State
 /**
     The update check one process runs and every plugin in it reads: the shared file read whenever it moves, a check
     started when one is due and a window is on a screen, its answer written back for every other process. Every member
-    is for the message thread but the worker's own; a check runs on a thread of its own and is cancelled and joined
+    is for the message thread but the worker's own; a check runs on a thread of its own and is canceled and joined
     when the checker goes, so a host that unloads a plugin mid-check never waits for the network's timeout.
 */
 class Checker
@@ -211,7 +211,7 @@ class Checker
         Read();
     }
 
-    /** Any check in flight cancelled and its thread joined. */
+    /** Any check in flight canceled and its thread joined. */
     ~Checker()
     {
         cancellation_.Cancel();

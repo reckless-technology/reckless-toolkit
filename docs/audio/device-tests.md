@@ -10,7 +10,7 @@ machine with speakers can test.
 
 ## What it holds
 
-For each API the build carries, and any the run requires that it lacks (one parameterised instance per API, named after it):
+For each API the build carries, and any the run requires that it lacks (one parameterized instance per API, named after it):
 
 | test | what it judges |
 |---|---|
@@ -143,8 +143,8 @@ while the binary loads; a driver is created later with `CoCreateInstance`. A CI 
 process at the System integrity level - a service's, as the runners' are - is not given COM's per-user classes. So
 `devices/AsioRig.cpp` registers the driver for its own process alone:
 
-- **The registry, seen through views.** In the C runtime's library initialisation segment (`#pragma init_seg(lib)`),
-  which runs before every ordinary static initialiser and so before the back end's driver list is built, the binary loads an
+- **The registry, seen through views.** In the C runtime's library initialization segment (`#pragma init_seg(lib)`),
+  which runs before every ordinary static initializer and so before the back end's driver list is built, the binary loads an
   application hive (`RegLoadAppKey`: a hive file in the temporary folder, private to the process, needing no privilege),
   writes into it the test driver's entries - and, copied beside them, the machine's own drivers' entries, so a person's
   interface still lists - and points `HKEY_LOCAL_MACHINE` and `HKEY_CLASSES_ROOT` at it for this process with
@@ -243,7 +243,7 @@ configuration to read and that no package brings the module to. **Anywhere else 
 self-hosted machine or a desk that should have test devices and cannot is a machine to fix, not a job to pass. A
 kernel whose configuration says it was built with snd-aloop and that still has none fails everywhere, hosted or not.
 
-vst-plugins is private, runs on the organisation's own machines, and is therefore where the suite actually exercises
+vst-plugins is private, runs on the organization's own machines, and is therefore where the suite actually exercises
 a device.
 
 ## Why a case took a minute, while RtAudio served ALSA
@@ -291,7 +291,7 @@ is measured on a real card or PipeWire's `default`, never here; the suite's 256 
 
 ## What each runner needs
 
-The pool, checked against the organisation's runner list on 2026-11-15: reckless-ci-lin-0 (carrying a second runner
+The pool, checked against the organization's runner list on 2026-11-15: reckless-ci-lin-0 (carrying a second runner
 service, lin-0-alt), reckless-ci-mac-0, reckless-ci-win-0 (carrying a second service, win-0-b), and jonny-macbook,
 which carries no default labels and is reached only by `mac-pool`. Two services on one machine share that machine's
 packages and its devices, so each machine is listed once. These are the machines the private consumers' jobs land

@@ -17,7 +17,7 @@
 
 namespace reckless::licence
 {
-/** Where a licence was found. */
+/** Where a license was found. */
 enum class Source
 {
     kNone,    ///< in neither file
@@ -25,22 +25,22 @@ enum class Source
     kMachine, ///< the file every user of the machine shares
 };
 
-/** The licence a machine holds as a panel reads it: the check, and where the text came from. */
+/** The license a machine holds as a panel reads it: the check, and where the text came from. */
 struct Status
 {
-    Checked checked;                ///< the verdict and what the licence says; kMalformed with no licence when none
+    Checked checked;                ///< the verdict and what the license says; kMalformed with no license when none
     Source  source = Source::kNone; ///< which file it is in
 };
 
 /**
-    The licence every plugin on a machine runs under, kept in a file rather than in any session or preset, which go to
+    The license every plugin on a machine runs under, kept in a file rather than in any session or preset, which go to
     other people: the user's own - `reckless-technology/licence.json` in the user's settings folder, readable by its
-    owner alone on macOS and Linux (0600) - and, where that holds no valid licence, the one every user of the machine
+    owner alone on macOS and Linux (0600) - and, where that holds no valid license, the one every user of the machine
     shares - `reckless-technology/licence.json` in the machine's settings folder, which an administrator puts there and
     which a host that keeps its plug-ins from the user's own folder (a sandboxed one) can still read. Each holds
-    `{"licence": "<the text>"}`; the machine's may hold the bare text instead, as a licence file arrives.
+    `{"licence": "<the text>"}`; the machine's may hold the bare text instead, as a license file arrives.
 
-    Read when made and again by Poll whenever either file's size or time moves, so a licence installed by another
+    Read when made and again by Poll whenever either file's size or time moves, so a license installed by another
     instance, another format or another process is the one every instance runs under. `licensed` is one atomic the
     audio thread may read; everything else is for the message thread and takes a lock.
 */
@@ -48,16 +48,16 @@ class Store
 {
   public:
     /** A store on `user_file` and `machine_file`, read from them now.
-        @param user_file     the user's own licence file; its folder is made when it is first written
+        @param user_file     the user's own license file; its folder is made when it is first written
         @param machine_file  the machine's, read and never written
-        @param rules         what a licence is checked against; its spans must outlive the store */
+        @param rules         what a license is checked against; its spans must outlive the store */
     Store(std::filesystem::path user_file, std::filesystem::path machine_file, Rules rules)
         : user_file_(std::move(user_file)), machine_file_(std::move(machine_file)), rules_(rules)
     {
         Reload();
     }
 
-    /** The user's licence file: licence.json in the suite's folder of the user's settings.
+    /** The user's license file: licence.json in the suite's folder of the user's settings.
         @return  the path; empty where the platform names no settings folder */
     static std::filesystem::path DefaultUserFile()
     {
@@ -65,7 +65,7 @@ class Store
         return folder.empty() ? folder : folder / "licence.json";
     }
 
-    /** The machine's licence file: licence.json in the suite's folder of the machine's settings.
+    /** The machine's license file: licence.json in the suite's folder of the machine's settings.
         @return  the path; empty where the platform names no such folder */
     static std::filesystem::path DefaultMachineFile()
     {
@@ -97,7 +97,7 @@ class Store
         const auto   machine_text  = TextIn(machine_file_);
         const Status from_user     = StatusOf(user_text, Source::kUser);
         const Status from_machine  = StatusOf(machine_text, Source::kMachine);
-        // The user's file first; the machine's where the user's holds no valid licence; a file that holds an invalid
+        // The user's file first; the machine's where the user's holds no valid license; a file that holds an invalid
         // one is reported over no file at all, so the dialog can say why.
         const Status chosen = from_user.checked.verdict == Verdict::kValid      ? from_user
                               : from_machine.checked.verdict == Verdict::kValid ? from_machine
@@ -115,10 +115,10 @@ class Store
         }
     }
 
-    /** A licence the person gives, checked and, when it is valid, written to the user's file in place of any there.
-        Nothing is written for one that is not, so a mistyped licence never displaces a good one.
-        @param text  the licence as the person has it, white space and all
-        @return      the check; kValid when it is now the user's licence */
+    /** A license the person gives, checked and, when it is valid, written to the user's file in place of any there.
+        Nothing is written for one that is not, so a mistyped license never displaces a good one.
+        @param text  the license as the person has it, white space and all
+        @return      the check; kValid when it is now the user's license */
     Checked Install(std::string_view text)
     {
         const Checked checked = Check(text, rules_);
@@ -144,7 +144,7 @@ class Store
         return checked;
     }
 
-    /** The user's licence taken off the machine: its file deleted. A licence in the machine's file still holds.
+    /** The user's license taken off the machine: its file deleted. A license in the machine's file still holds.
         @return  true when no user file is left */
     bool Remove()
     {
@@ -154,7 +154,7 @@ class Store
         return !std::filesystem::exists(user_file_, error);
     }
 
-    /** Whether a valid licence holds: one relaxed atomic read, safe on the audio thread.
+    /** Whether a valid license holds: one relaxed atomic read, safe on the audio thread.
         @return  true when licensed */
     bool licensed() const noexcept
     {
@@ -168,7 +168,7 @@ class Store
         return licensed_;
     }
 
-    /** The licence as a panel shows it.
+    /** The license as a panel shows it.
         @return  a copy of the status */
     Status status() const
     {
@@ -221,8 +221,8 @@ class Store
         return stamp;
     }
 
-    /** The licence text `file` holds: its `licence` member, or the whole file where it is not a JSON object - the bare
-        text of a licence file copied in.
+    /** The license text `file` holds: its `licence` member, or the whole file where it is not a JSON object - the bare
+        text of a license file copied in.
         @param file  the file
         @return      the text, or nothing when the file is missing or empty */
     static std::optional<std::string> TextIn(const std::filesystem::path &file)
@@ -258,7 +258,7 @@ class Store
     /** Whether two statuses say the same, to the panel.
         @param a  one
         @param b  the other
-        @return   true when the verdict, the source and the licence's serial are alike */
+        @return   true when the verdict, the source and the license's serial are alike */
     static bool SameStatus(const Status &a, const Status &b)
     {
         const auto serial = [](const Status &s) { return s.checked.licence ? s.checked.licence->serial : ""; };
@@ -267,13 +267,13 @@ class Store
                name(a) == name(b);
     }
 
-    std::filesystem::path      user_file_;       ///< the user's licence file
-    std::filesystem::path      machine_file_;    ///< the machine's licence file
-    Rules                      rules_;           ///< what a licence is checked against
+    std::filesystem::path      user_file_;       ///< the user's license file
+    std::filesystem::path      machine_file_;    ///< the machine's license file
+    Rules                      rules_;           ///< what a license is checked against
     mutable std::mutex         lock_;            ///< guards the stamps and the status
     Stamp                      user_stamp_;      ///< the user's file as last read
     Stamp                      machine_stamp_;   ///< the machine's file as last read
-    Status                     status_;          ///< the licence as last read
+    Status                     status_;          ///< the license as last read
     std::atomic<bool>          licensed_{false}; ///< whether status_ is valid, for the audio thread
     std::atomic<std::uint64_t> revision_{0};     ///< moves with every change of status_
 };

@@ -61,7 +61,7 @@ print(f"ground {int(bg.sum())} px, mark {int((~bg).sum())} px of {bg.size}")
 coverage = np.clip((255.0 - a[..., 1]) / (255.0 - RED[1]), 0.0, 1.0)
 alpha = np.where(~bg, 1.0, coverage)
 
-# ---- colour: the ground repainted red so the edge blends red, never white ----------
+# ---- color: the ground repainted red so the edge blends red, never white ----------
 rgb = a.copy()
 rgb[bg] = RED
 
@@ -83,5 +83,5 @@ out.save("RecklessRtLogo.png")
 
 c = np.asarray(out).astype(int)
 opaque_white = (c[..., 0] > 230) & (c[..., 1] > 230) & (c[..., 2] > 230) & (c[..., 3] > 200)
-print(f"CHECK corner alpha {c[0,0,3]} (want ~0)   centre alpha {c[size[1]//2, size[0]//2, 3]} (want 255)")
+print(f"CHECK corner alpha {c[0,0,3]} (want ~0)   center alpha {c[size[1]//2, size[0]//2, 3]} (want 255)")
 print(f"CHECK opaque white px, the R and the t: {int(opaque_white.sum())} (want > 0)")

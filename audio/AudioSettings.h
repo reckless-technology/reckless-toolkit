@@ -178,7 +178,7 @@ inline std::optional<AudioSettings> SettingsOfDocument(const core::json::Value &
     `reckless-technology/amp`) in `~/Library/Application Support` on macOS, `%APPDATA%` on Windows and `~/.config` on
     Linux, no space anywhere in it. Empty when the environment names no home. Not core::UserSettingsFolder, where the
    suite's shared settings go (the window mode, the response folders): that asks the system for the folder on macOS and
-   Windows and honours XDG_CONFIG_HOME on Linux, any of which would take a run with a scratch HOME or APPDATA back to
+   Windows and honors XDG_CONFIG_HOME on Linux, any of which would take a run with a scratch HOME or APPDATA back to
    the person's own files - the one variable that names the folder here is what the suites and a launch's smoke run rely
    on.
     @param plugin_name  the plugin's display name, whose folder name the plugin's own folder is

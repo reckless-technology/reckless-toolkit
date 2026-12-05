@@ -23,7 +23,7 @@ namespace reckless::gfx
 namespace
 {
 /** One pass of the three-tap box along `num` samples `delta` apart, rounded as JUCE's software blur rounds it: each
-    sample the mean of itself and its two neighbours, an end the mean of itself and its one.
+    sample the mean of itself and its two neighbors, an end the mean of itself and its one.
     @param d      the first sample; the pass is made in place
     @param num    the samples in the line, at least 2
     @param delta  the distance between samples, in bytes */
@@ -45,9 +45,9 @@ void BlurTriplets(std::uint8_t *d, int num, std::ptrdiff_t delta) noexcept
 
 /** The shape's soft shadow on `target`, `clip` its clip in the canvas's units: the mask drawn at its offset into an
     alpha picture the size of the shape and the blur's reach within the clip's, as juce::DropShadow sizes it, the blur
-    along every row and then every column, and the mask painted in the shadow's colour.
+    along every row and then every column, and the mask painted in the shadow's color.
     @param target  the Skia canvas drawn on
-    @param shadow  the outline, colour, blur radius and offset
+    @param shadow  the outline, color, blur radius and offset
     @param clip    the target's clip, in its units */
 void DrawShadow(SkCanvas &target, const Shadow &shadow, RectI clip)
 {

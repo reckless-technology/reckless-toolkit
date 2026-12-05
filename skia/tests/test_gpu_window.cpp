@@ -83,17 +83,17 @@ class GpuDrawingVariable
 
 using reckless::gfx::Color;
 
-/** The four colours of the known frame, its quarters from the top left, along and down. */
+/** The four colors of the known frame, its quarters from the top left, along and down. */
 constexpr Color kQuarterColors[4] = {Color::FromRgb(230, 20, 30), Color::FromRgb(20, 210, 40),
                                      Color::FromRgb(30, 40, 220), Color::FromRgb(240, 230, 20)};
 
 // Only AreTheKnownFrame calls this, and that is guarded below, so it goes the same way.
 #if defined(_WIN32) || defined(__linux__)
-/** Whether `pixel`, 0xAARRGGBB, is `expected` within a few levels a channel: what a compositor that leaves the colour
+/** Whether `pixel`, 0xAARRGGBB, is `expected` within a few levels a channel: what a compositor that leaves the color
     alone gives back, with room for one that dithers.
     @param pixel     the pixel read
-    @param expected  the colour drawn
-    @return          true when it is that colour */
+    @param expected  the color drawn
+    @return          true when it is that color */
 bool IsColor(std::uint32_t pixel, Color expected)
 {
     const auto is_close = [](int a, int b) { return std::abs(a - b) <= 6; };
@@ -103,7 +103,7 @@ bool IsColor(std::uint32_t pixel, Color expected)
 }
 #endif
 
-/** The known frame: a quarter of each colour, with what it learnt of the canvas it was painted on as it was - whether
+/** The known frame: a quarter of each color, with what it learned of the canvas it was painted on as it was - whether
     the canvas is on the GPU, whether its pixels can be written by hand, and the middle of each quarter read back off it
     - and, when asked, the GPU's context abandoned after painting, as a driver reset leaves it. */
 class KnownFrame final : public reckless::view::View
@@ -164,9 +164,9 @@ class KnownFrame final : public reckless::view::View
 // they are dead there. So they are built for the platforms whose cases this file carries, and not for the
 // one whose cases live next door.
 #if defined(_WIN32) || defined(__linux__)
-/** Whether every quarter read is the colour drawn there.
+/** Whether every quarter read is the color drawn there.
     @param quarters  the four pixels read, 0xAARRGGBB
-    @return          true when each is its quarter's colour */
+    @return          true when each is its quarter's color */
 bool AreTheKnownFrame(const std::uint32_t *quarters)
 {
     for (int quarter = 0; quarter < 4; ++quarter)
