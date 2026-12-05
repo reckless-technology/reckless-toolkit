@@ -319,6 +319,22 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
         set_tests_properties(redraw_window PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
     endif()
 
+    # The child window kept on a list of rectangles on macOS (tests/test_redraw_window_mac.mm): the same rows, each run
+    # twice. The Offscreen suite puts the window's view in a view that is in no window and draws it as AppKit would, so
+    # nothing reaches a screen and it runs with the suites that open no window; the OnScreen suite is the same rows in
+    # a window on the display, AppKit asking for the draw, so it is a window suite.
+    if(APPLE)
+        add_executable(reckless_redraw_window_test tests/test_redraw_window_mac.mm)
+        target_link_libraries(reckless_redraw_window_test PRIVATE reckless_window reckless_test_host_window
+                                                                  reckless_warnings GTest::gtest_main)
+        target_compile_options(reckless_redraw_window_test PRIVATE -fobjc-arc)
+        add_test(NAME redraw_window_offscreen COMMAND reckless_redraw_window_test
+                                                      --gtest_filter=RedrawWindowMacOffscreen.*)
+        set_tests_properties(redraw_window_offscreen PROPERTIES TIMEOUT 30)
+        add_test(NAME redraw_window COMMAND reckless_redraw_window_test --gtest_filter=RedrawWindowMacOnScreen.*)
+        set_tests_properties(redraw_window PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
+    endif()
+
     # The child window drawn on the GPU (tests/test_gpu_window.cpp), apart from the window's own suite because it links
     # the GPU's back end, which that suite must not: it holds a window that carries none of it. On Windows, a known
     # frame drawn on the GPU and read back off the canvas and off the screen, at other scales, through a lost GPU and
