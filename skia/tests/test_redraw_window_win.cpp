@@ -386,13 +386,18 @@ TEST(RedrawWindow, AWindowMinimizedChangedAndRestoredIsPaintedWhole)
 {
     Fixture f;
     START_OR_RETURN(f);
+    // A child window is not told its top-level was minimized: it reads that at its frame ticks, as an app's window has
+    // them (docs/window/hidden-windows.md), so it is given a frame callback that paints nothing.
+    f.child->SetFrameCallback([] {});
     f.child->SetRedraw({window::Redraw::kRectangles, 0});
     f.Settle();
     ShowWindow(f.top, SW_SHOWMINNOACTIVE);
     if (!RunUntil([&] { return !f.child->IsVisibleOnScreen(); }))
     {
+        const bool is_iconic = IsIconic(f.top) != FALSE;
         ShowWindow(f.top, SW_SHOWNOACTIVATE);
-        GTEST_SKIP() << "the window did not go from the screen as it was minimized here";
+        GTEST_SKIP() << "the window did not go from the screen as it was minimized here (the top-level "
+                     << (is_iconic ? "is" : "is not") << " iconic)";
     }
     f.Settle();
     const window::RedrawCounts before = f.child->RedrawCountsNow();
