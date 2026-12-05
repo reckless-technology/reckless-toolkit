@@ -32,6 +32,12 @@ namespace reckless::window
 class RedrawCheck
 {
   public:
+    /** The most requests the check keeps between two checks. Past it the check collapses to the state a whole paint
+        sets (Restart): a window that is asked but does not paint (hidden, minimized) cannot make the check grow
+        without end. A placeholder until it is measured from a busy playing view, as requests per second times the
+        longest gap worth checking across. */
+    static constexpr std::size_t kMostAsked = 4096;
+
     /** How often the check runs, and the check started again.
         @param check_every  every how many painted frames; 0 (or less) for never */
     void SetEvery(int check_every) noexcept
@@ -46,14 +52,28 @@ class RedrawCheck
         return every_;
     }
 
-    /** A request to paint again, kept for the next check while the check is on.
+    /** A request to paint again, kept for the next check while the check is on. A request that would make the check
+        hold more than kMostAsked drops them all instead and starts the check again (Restart), so the next check only
+        keeps a raster and no pixel is reported unasked across the gap.
         @param pixels  the part asked for, in the surface's pixels */
     void Asked(gfx::RectI pixels)
     {
-        if (every_ > 0)
+        if (every_ <= 0)
         {
-            asked_.push_back(pixels);
+            return;
         }
+        if (asked_.size() >= kMostAsked)
+        {
+            Restart();
+            return;
+        }
+        asked_.push_back(pixels);
+    }
+
+    /** @return how many requests the check holds for its next check; never more than kMostAsked */
+    [[nodiscard]] std::size_t AskedCount() const noexcept
+    {
+        return asked_.size();
     }
 
     /** A paint made whole for the window's own reasons (a resize, a new scale, a show, a change of drawing): it changes

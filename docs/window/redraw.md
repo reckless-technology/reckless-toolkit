@@ -155,6 +155,12 @@ running a real program by hand or under Xvfb while it is driven. It is `window::
 one for every surface: the surface hands it each request and a call after each frame it paints on the CPU raster, and
 starts it again wherever it sets its list whole.
 
+The requests it keeps are bounded (`RedrawCheck::kMostAsked`, 4,096): a window that is asked but does not paint, hidden
+or minimized, would otherwise grow the list for as long as its views ask, about 60 a second for each changing view. A
+request past the bound drops them all and starts the check again, as a whole paint does, so the next check only keeps a
+raster and no pixel is reported unasked across the gap. The number is a placeholder, still to be measured from a busy
+playing view, as requests per second times the longest gap worth checking across.
+
 ## What is held where
 
 | Claim | Test |
