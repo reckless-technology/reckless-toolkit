@@ -74,7 +74,7 @@ class TestHostWindow
     bool ScrollWheel(float dy, bool inverted);
 
   private:
-    void *window_{nullptr}; ///< the platform's window, retained
+    [[maybe_unused]] void *window_{nullptr}; ///< the platform's window, retained (unused where the host is a stub)
 };
 
 #if !defined(__APPLE__) && !defined(__linux__)
