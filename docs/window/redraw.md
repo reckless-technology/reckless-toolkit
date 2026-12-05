@@ -7,9 +7,8 @@ its rectangle whether or not any of it is visible, scrolled out of sight, dirtie
 
 This is the rule, the shared paint and the checks that fix both. **A window that never asks behaves exactly as
 before** (one bounding rectangle, no request cut, the same pixels and the same calls). The window surfaces take the list
-one platform at a time: **Linux and Windows have it** (below); on macOS `ChildWindow::SetRedraw` is accepted and the
-window goes on painting one bounding rectangle, saying so in its answer, until its piece lands. The parts a surface is
-built from have no platform in them, and the tests that hold them run on every platform.
+one platform at a time: **Linux, Windows and macOS have it** (below). The parts a surface is built from have no
+platform in them, and the tests that hold them run on every platform.
 
 | Part | Where | What it is |
 |---|---|---|
@@ -107,7 +106,7 @@ a window has always done, and an answer that says what is now in force.
   nothing rebuilt. **`RECKLESS_REDRAW_CHECK=<n>`** gives `check_every` to a window that asked for rectangles and gave
   none. Both are read by `window::ChosenRedraw` (`window/Redraw.h`), apart from any window.
 - **Popups keep one rectangle.** They are small, short-lived and their own surfaces.
-- **Where a platform has no list yet** (macOS until its piece lands) the request is accepted, the answer is
+- **Where a platform has no list yet** the request is accepted, the answer is
   `kBoundingRectangle` and the counts are zero.
 
 ## Linux
@@ -155,6 +154,64 @@ running a real program by hand or under Xvfb while it is driven. It is `window::
 one for every surface: the surface hands it each request and a call after each frame it paints on the CPU raster, and
 starts it again wherever it sets its list whole.
 
+## macOS
+
+`MacSurface` keeps a `DirtyRegion` in the root's coordinates, in design pixels: the view is in points, which are design
+pixels times the window's scale, and the raster is in backing pixels, so the list is converted to raster pixels only by
+`PaintRectangles`, which rounds each rectangle out. A request is `region_.Add(area)` and `setNeedsDisplayInRect:`, as the
+request alone was. A window that has not asked keeps no list: nothing is added, and `drawRect:` paints the rectangle it is
+handed exactly as it did, with the counts kept.
+
+**`drawRect:` takes the list only where the list is all that was asked for.** The surface takes the list (cut to the
+root) and paints it with `PaintRectangles` if, and only if, all three hold: the raster is not one made just now (a new
+raster holds nothing), the list is not empty, and the rectangle AppKit handed over, rounded out to design pixels, lies
+inside the bounding box of the list grown by one pixel. Otherwise that rectangle is painted whole, as it always was. So
+damage from the system (a window uncovered, a resize, a rectangle another part of the program marked) is painted in full,
+and a rectangle larger than the list's reach is never left with what the last frame held. The image is then drawn into
+the context clipped to the rectangle AppKit handed over, as before: the raster outside the list still holds the last
+frame, which is current, because no view asked for anything there. Wherever the surface asked AppKit to draw the whole view
+for its own reasons (a new scale, a show after hiding, `SetDrawsWhileHidden` turned on, a return from the GPU, a change
+of `SetRedraw`) the list is set whole, and the check's baseline is given up. A hidden window keeps what is asked in the
+list and is drawn whole as it shows.
+
+**The Metal surface** keeps the same list in place of its one dirty rectangle, paints it into the kept GPU surface with
+`PaintRectangles`, and presents the whole surface, as it did. While a window has not asked, the GPU path is the code it
+was: one rectangle, clipped as before. The counts are the rectangles painted into the surface, not the presents.
+
+**The counts** are kept in both modes, in raster pixels (design pixels times the window's scale times the backing
+scale): a frame is a paint of anything; its rectangles are those painted (one, the rectangle AppKit handed over, when
+the window has not asked), and its pixels the rectangles cut to the raster.
+
+**The window's own check** is the shared `window::RedrawCheck` (`window/RedrawCheck.h`), one for the macOS surface: it is
+handed each request, in raster pixels at the backing scale the window has when it is asked, and a call after each frame
+painted on the CPU raster; it is started again wherever the surface sets its list whole, and on a new raster. It keeps
+every request since the last check without a bound, as the other surfaces do, so a hidden window with the check on
+collects them until it shows.
+
+### The copy to the view, and what is not done about it
+
+The paint into the raster is cut to the list, but the copy of the raster into the view's backing store is AppKit's and
+CoreGraphics', and it covers all of the rectangle AppKit handed `drawRect:`. The issue's first step was to measure
+whether that copy is a large part of the main thread's time, and whether `getRectsBeingDrawn:count:` gives rectangles
+smaller than the one `drawRect:` is handed.
+
+A probe made before this was built, a standalone AppKit program that is not toolkit code (a 1280 by 800 point window on
+a 2x display of an M1 Pro laptop, macOS 27.2, 2026-11-29, a layer-backed view), found that AppKit hands `drawRect:` one
+rectangle, the bounding union of the rectangles marked, and that `getRectsBeingDrawn:count:` returns that same one, so
+clipping the copy to it gains nothing; and that the main thread's time per frame was about 1.1 ms whether 1 percent or
+all of the view was drawn, because the accelerated context queues the image and Core Animation copies it on its own
+queue. So the clip is built, and **left off**: `kDoesClipToRectsBeingDrawn` in `window/mac/WindowMac.mm`, set by the
+compile definition `RECKLESS_MAC_CLIPS_TO_RECTS_BEING_DRAWN=1`, for a window that asked for rectangles only, which clips
+the context to `getRectsBeingDrawn:count:`'s rectangles in place of the one it is handed. A measurement of a toolkit
+window decides whether it stays.
+
+> **To be measured, by hand, on a visible window, and written here (not yet done):** the share of the main thread's time
+> taken by the copy (AppKit's and CoreGraphics' own frames under `drawRect:` in a `sample` of a toolkit window, or the
+> main thread's CPU time per frame, both modes of `kDoesClipToRectsBeingDrawn`, a window of two far-apart views changed
+> every frame), with the machine and the date: **MEASURED SHARE: ___ % of the main thread, on ___, on ___ (macOS ___),
+> with the clip off, and ___ % with it on.** If the copy is still most of what is left, the remedy is the Metal path, whose
+> present is the GPU's; that is a finding for [gpu-drawing.md](gpu-drawing.md), and no default changes.
+
 ## What is held where
 
 | Claim | Test |
@@ -170,9 +227,11 @@ starts it again wherever it sets its list whole.
 | An `Expose` paints that strip; a show paints the whole window once | `skia/tests/test_redraw_window.cpp` |
 | The window's own check counts a view that asks for too little, and keeps requests between its checks | `skia/tests/test_redraw_window.cpp` |
 | Windows: a window not asked paints one bounding rectangle; one asked paints the two views, and `SetRedraw({})` and `bounding` put it back; a part invalidated from outside the list is painted, that strip and no more; a window minimized, changed and restored is painted whole; the window's own check counts and keeps requests | `skia/tests/test_redraw_window_win.cpp` |
+| macOS: the same rows (a window not asked; one asked paints two rectangles; the environment's `bounding`; a strip of damage; a rectangle beyond the list painted whole; hidden, changed and shown painted whole once; the own check counts and keeps requests), on a view with no window, `drawRect:` called as AppKit calls it, and again in a window on the display | `skia/tests/test_redraw_window_mac.mm` |
 | What the environment says of a request | `tests/test_dirty_region.cpp` |
 
 The `DirtyRegion`, cut and environment rows are in the view suite, which builds with no window on every platform;
-`RetainedPicture`'s and `RedrawCheck`'s are Skia's, with no window; the window's are Linux's, under Xvfb, and Windows',
-on a window of the suite's own (where nothing is painted at all, a window station that shows nothing, they skip). macOS
-is built by CI and not run here.
+`RetainedPicture`'s and `RedrawCheck`'s are Skia's, with no window; the window's are Linux's, under Xvfb, Windows', on a
+window of the suite's own (where nothing is painted at all, a window station that shows nothing, they skip), and macOS's,
+whose `RedrawWindowMacOffscreen` suite opens no window and runs with the suites that open none, while its
+`RedrawWindowMacOnScreen` suite is the same rows in a window on the display and runs with the window suites.
