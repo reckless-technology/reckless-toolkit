@@ -924,8 +924,12 @@ class ListView final : public View
         const gfx::PointI at = e.position.ToNearestInt();
         if (pressed_header_)
         {
-            const std::optional<std::size_t> column = at.y < HeaderHeight() ? ColumnAt(at.x) : std::nullopt;
-            if (column == pressed_header_ && on_header_click)
+            std::optional<std::size_t> column;
+            if (at.y < HeaderHeight())
+            {
+                column = ColumnAt(at.x);
+            }
+            if (column && column == pressed_header_ && on_header_click)
             {
                 const auto header = on_header_click;
                 header(*column);
