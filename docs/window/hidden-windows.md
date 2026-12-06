@@ -40,6 +40,13 @@ or whose session is not lit, every window is "not visible" and a launch check th
 **An app's launch check should set it.** The app shell (`RunApp`) does for `--smoke`, and for nothing else.
 `IsVisibleOnScreen()` still tells the truth, and turning the opt-in on draws the whole window again.
 
+**From outside the process:** a window made while the environment variable `RECKLESS_DRAW_WHILE_HIDDEN` is `1` starts
+with the opt-in on, as if `SetDrawsWhileHidden(true)` had been called. It is read once, when the window's gate is made
+(`VisibilityGate`, shared by every platform), never per frame; unset, or any value but `1`, changes nothing, and a
+`SetDrawsWhileHidden` call made after creation still wins. It exists because a separate host process (an audio-unit view
+tool, a plugin test host) cannot call into a plugin's own static copy of the toolkit: the host sets the variable for the
+plugin it loads, for a consumer's ctest with the `ENVIRONMENT` test property, on a CI machine whose display is not lit.
+
 ## Each platform's signal
 
 | Platform | Signal | Notes |

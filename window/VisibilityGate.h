@@ -1,6 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string>
+
+#include "ProcessEnvironment.h"
 
 namespace reckless::window
 {
@@ -21,15 +25,34 @@ namespace reckless::window
 class VisibilityGate
 {
   public:
+    /** The environment variable that opts every window made while it is `1` in to drawing while hidden, as
+        SetDrawsWhileHidden(true) does. For a separate host process (a test host loading a plugin) that cannot call
+        into the plugin's own copy of the toolkit: it sets the variable for the plugin it loads. Read once, when the
+        gate is made; any other value, or none, leaves shipping behavior as it is. */
+    static constexpr const char *kDrawWhileHiddenEnvironmentVariable = "RECKLESS_DRAW_WHILE_HIDDEN";
+
+    /** Whether the environment asks for windows to draw while hidden.
+        @param value  the variable's value, as core::EnvironmentVariable reads it; empty where it is not set
+        @return       true only for the value `1` */
+    static bool IsDrawWhileHiddenAsked(const std::optional<std::string> &value)
+    {
+        return value == std::optional<std::string>("1");
+    }
+
     /** How often a platform looks at the window again while it is hidden, in milliseconds: the watch that catches a
         change of visibility the platform's signals did not announce (a window above the one the toolkit is given), and
         the shortest hidden frame interval the gate honors. Slow on purpose: a hidden window costs a wake-up, never a
         frame. */
     static constexpr int kHiddenWatchMilliseconds = 250;
 
-    /** A gate on a window that is visible, as every window is until the platform says otherwise.
+    /** A gate on a window that is visible, as every window is until the platform says otherwise. It starts with the
+        opt-in to drawing while hidden on when the environment asks (kDrawWhileHiddenEnvironmentVariable); a later
+        SetDrawsWhileHidden still wins.
         @param is_visible  whether the window starts visible */
-    explicit VisibilityGate(bool is_visible = true) noexcept : is_visible_(is_visible), is_draw_pending_(is_visible)
+    explicit VisibilityGate(bool is_visible = true)
+        : is_visible_(is_visible), does_draw_while_hidden_(IsDrawWhileHiddenAsked(
+                                       core::EnvironmentVariable(kDrawWhileHiddenEnvironmentVariable))),
+          is_draw_pending_(is_visible)
     {
     }
 
@@ -170,7 +193,7 @@ class VisibilityGate
 
   private:
     bool         is_visible_;                        ///< what the platform last said.
-    bool         does_draw_while_hidden_{false};     ///< the app's opt-in to draw and have frames while hidden.
+    bool         does_draw_while_hidden_;            ///< the app's opt-in to draw and have frames while hidden.
     bool         is_draw_pending_;                   ///< a draw is owed: requested, or the window just showed.
     int          hidden_interval_milliseconds_{0};   ///< the frame callback's period while hidden; 0 for never.
     bool         is_last_hidden_frame_set_{false};   ///< whether a hidden frame callback has run since hiding.

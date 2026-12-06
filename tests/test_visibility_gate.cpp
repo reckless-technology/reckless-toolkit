@@ -5,12 +5,51 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdlib>
+#include <optional>
+#include <string>
 
 #include "VisibilityGate.h"
 
 namespace
 {
 using reckless::window::VisibilityGate;
+
+/** Sets the draw-while-hidden environment variable for one scope, and puts back what was there (nothing, here). */
+class ScopedDrawWhileHiddenVariable
+{
+  public:
+    explicit ScopedDrawWhileHiddenVariable(const char *value)
+    {
+        Set(value);
+    }
+
+    ~ScopedDrawWhileHiddenVariable()
+    {
+        Set(nullptr);
+    }
+
+    ScopedDrawWhileHiddenVariable(const ScopedDrawWhileHiddenVariable &)            = delete;
+    ScopedDrawWhileHiddenVariable &operator=(const ScopedDrawWhileHiddenVariable &) = delete;
+
+  private:
+    static void Set(const char *value)
+    {
+        const char *name = VisibilityGate::kDrawWhileHiddenEnvironmentVariable;
+#if defined(_WIN32)
+        _putenv_s(name, value == nullptr ? "" : value);
+#else
+        if (value == nullptr)
+        {
+            unsetenv(name);
+        }
+        else
+        {
+            setenv(name, value, 1);
+        }
+#endif
+    }
+};
 
 /** A window as a platform drives the gate: a frame timer that asks for a frame when the gate lets it, a frame callback
     that invalidates, and a paint that happens only when a draw is owed and allowed. Counts what the platform did. */
@@ -201,4 +240,60 @@ TEST(VisibilityGate, TheOptInIsOffByDefaultAndTurningItOffHidesTheWindowAgain)
     }
     EXPECT_EQ(window.draws, drawn) << "drawing stops with the opt-in";
     EXPECT_EQ(window.frames_requested, 1);
+}
+
+TEST(VisibilityGate, TheEnvironmentVariableIsOnlyTheValueOne)
+{
+    EXPECT_TRUE(VisibilityGate::IsDrawWhileHiddenAsked(std::string("1")));
+    EXPECT_FALSE(VisibilityGate::IsDrawWhileHiddenAsked(std::nullopt));
+    EXPECT_FALSE(VisibilityGate::IsDrawWhileHiddenAsked(std::string("")));
+    EXPECT_FALSE(VisibilityGate::IsDrawWhileHiddenAsked(std::string("0")));
+    EXPECT_FALSE(VisibilityGate::IsDrawWhileHiddenAsked(std::string("true")));
+}
+
+TEST(VisibilityGate, WithTheEnvironmentVariableSetAHiddenWindowDrawsAsIfOptedIn)
+{
+    const ScopedDrawWhileHiddenVariable variable("1");
+    FakeWindow                          window;
+    EXPECT_TRUE(window.gate.DoesDrawWhileHidden());
+    window.Paint();
+    window.SetVisible(false);
+    EXPECT_FALSE(window.gate.IsVisible());
+    for (int i = 0; i < 5; ++i)
+    {
+        window.Tick(i * 16);
+    }
+    EXPECT_EQ(window.frames_requested, 5);
+    EXPECT_GT(window.draws_while_hidden, 0) << "a hidden window draws";
+}
+
+TEST(VisibilityGate, WithTheEnvironmentVariableUnsetOrNotOneAHiddenWindowDrawsNothing)
+{
+    for (const char *value : {static_cast<const char *>(nullptr), "", "0", "yes"})
+    {
+        const ScopedDrawWhileHiddenVariable variable(value);
+        FakeWindow                          window;
+        EXPECT_FALSE(window.gate.DoesDrawWhileHidden());
+        window.Paint();
+        window.SetVisible(false);
+        for (int i = 0; i < 5; ++i)
+        {
+            window.Tick(i * 16);
+        }
+        EXPECT_EQ(window.frames_requested, 0);
+        EXPECT_EQ(window.draws_while_hidden, 0) << "a hidden window draws nothing";
+    }
+}
+
+TEST(VisibilityGate, AnExplicitCallAfterCreationWinsOverTheEnvironmentVariable)
+{
+    const ScopedDrawWhileHiddenVariable variable("1");
+    FakeWindow                          window;
+    ASSERT_TRUE(window.gate.DoesDrawWhileHidden());
+    window.gate.SetDrawsWhileHidden(false);
+    window.SetVisible(false);
+    window.Tick(0);
+    EXPECT_FALSE(window.gate.DoesDrawWhileHidden());
+    EXPECT_EQ(window.draws_while_hidden, 0);
+    EXPECT_EQ(window.frames_requested, 0);
 }

@@ -251,7 +251,10 @@ class ChildWindow
         nothing, and a window nobody can see is otherwise given no frames). **Default off.** While on, the visibility
         gate is bypassed for drawing and the frame callback on every platform; IsVisibleOnScreen still tells the truth.
         An app's launch check should set it (the app shell does for `--smoke`). Turning it on draws the whole window
-        again.
+        again. A window made while the environment variable `RECKLESS_DRAW_WHILE_HIDDEN` is `1` starts with it on
+        (VisibilityGate::kDrawWhileHiddenEnvironmentVariable, read once, at creation): a separate host process cannot
+        call into a plugin's own static copy of the toolkit, so a test host sets the variable for the plugin it
+        loads. A call made after creation still wins.
         @param does_draw  true to keep drawing and having frames while hidden */
     virtual void SetDrawsWhileHidden(bool does_draw)
     {
