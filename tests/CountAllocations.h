@@ -1,7 +1,10 @@
 #pragma once
 
 // Counting the allocations a thread makes: every global operator new of the binary replaced by one that counts while
-// its thread asks it to, so a count of zero over an audio callback is a callback that allocated nothing - the
+// its thread asks it to (all twelve allocation functions and all twelve deallocation functions of [new.delete] - plain,
+// array, aligned and std::nothrow, each paired with the delete that frees what it allocated, so no block made by the
+// library's own operator new is ever freed by ours, or the reverse, which AddressSanitizer reports as an
+// alloc-dealloc-mismatch), so a count of zero over an audio callback is a callback that allocated nothing - the
 // engine's, the core's and the queue's alike - on whichever thread runs it: the test's own (the offline device's Run)
 // or an API's audio thread (a counting object made at the top of the callback). The replacements are definitions, not
 // declarations, so this header is included by exactly one translation unit of a binary: the audio layer's two suites
@@ -24,14 +27,22 @@ inline thread_local std::size_t t_count    = 0;     ///< the allocations this th
 
 /** The replacement operator new's body: counts the call while this thread counts, then mallocs.
     @param size  the bytes asked for; zero is given one byte
-    @return      the block, never null (std::bad_alloc is thrown instead) */
-inline void *Allocate(std::size_t size)
+    @return      the block, or nullptr when there is no memory */
+inline void *AllocateOrNull(std::size_t size) noexcept
 {
     if (t_counting)
     {
         ++t_count;
     }
-    if (void *p = std::malloc(size > 0 ? size : 1))
+    return std::malloc(size > 0 ? size : 1);
+}
+
+/** The throwing operator new's body.
+    @param size  the bytes asked for; zero is given one byte
+    @return      the block, never null (std::bad_alloc is thrown instead) */
+inline void *Allocate(std::size_t size)
+{
+    if (void *p = AllocateOrNull(size))
     {
         return p;
     }
@@ -41,8 +52,8 @@ inline void *Allocate(std::size_t size)
 /** The aligned operator new's body: counts the call while this thread counts, then allocates aligned.
     @param size       the bytes asked for; zero is given one byte
     @param alignment  the alignment, in bytes
-    @return           the block, never null (std::bad_alloc is thrown instead) */
-inline void *AllocateAligned(std::size_t size, std::align_val_t alignment)
+    @return           the block, or nullptr when there is no memory */
+inline void *AllocateAlignedOrNull(std::size_t size, std::align_val_t alignment) noexcept
 {
     if (t_counting)
     {
@@ -50,17 +61,23 @@ inline void *AllocateAligned(std::size_t size, std::align_val_t alignment)
     }
     const auto align = std::max(static_cast<std::size_t>(alignment), sizeof(void *));
 #if defined(_MSC_VER)
-    if (void *p = _aligned_malloc(size > 0 ? size : 1, align))
-    {
-        return p;
-    }
+    return _aligned_malloc(size > 0 ? size : 1, align);
 #else
     void *p = nullptr;
-    if (posix_memalign(&p, align, size > 0 ? size : 1) == 0)
+    return posix_memalign(&p, align, size > 0 ? size : 1) == 0 ? p : nullptr;
+#endif
+}
+
+/** The throwing aligned operator new's body.
+    @param size       the bytes asked for; zero is given one byte
+    @param alignment  the alignment, in bytes
+    @return           the block, never null (std::bad_alloc is thrown instead) */
+inline void *AllocateAligned(std::size_t size, std::align_val_t alignment)
+{
+    if (void *p = AllocateAlignedOrNull(size, alignment))
     {
         return p;
     }
-#endif
     throw std::bad_alloc();
 }
 
@@ -105,6 +122,7 @@ class CountAllocations
 };
 } // namespace reckless::test
 
+// Allocation: throwing, then std::nothrow; each plain, array, aligned and aligned array.
 void *operator new(std::size_t size)
 {
     return reckless::test::allocations::Allocate(size);
@@ -125,6 +143,27 @@ void *operator new[](std::size_t size, std::align_val_t alignment)
     return reckless::test::allocations::AllocateAligned(size, alignment);
 }
 
+void *operator new(std::size_t size, const std::nothrow_t &) noexcept
+{
+    return reckless::test::allocations::AllocateOrNull(size);
+}
+
+void *operator new[](std::size_t size, const std::nothrow_t &) noexcept
+{
+    return reckless::test::allocations::AllocateOrNull(size);
+}
+
+void *operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t &) noexcept
+{
+    return reckless::test::allocations::AllocateAlignedOrNull(size, alignment);
+}
+
+void *operator new[](std::size_t size, std::align_val_t alignment, const std::nothrow_t &) noexcept
+{
+    return reckless::test::allocations::AllocateAlignedOrNull(size, alignment);
+}
+
+// Deallocation: each form the library calls, and the nothrow forms a failed constructor calls.
 void operator delete(void *p) noexcept
 {
     std::free(p);
@@ -145,6 +184,16 @@ void operator delete[](void *p, std::size_t) noexcept
     std::free(p);
 }
 
+void operator delete(void *p, const std::nothrow_t &) noexcept
+{
+    std::free(p);
+}
+
+void operator delete[](void *p, const std::nothrow_t &) noexcept
+{
+    std::free(p);
+}
+
 void operator delete(void *p, std::align_val_t) noexcept
 {
     reckless::test::allocations::FreeAligned(p);
@@ -161,6 +210,16 @@ void operator delete(void *p, std::size_t, std::align_val_t) noexcept
 }
 
 void operator delete[](void *p, std::size_t, std::align_val_t) noexcept
+{
+    reckless::test::allocations::FreeAligned(p);
+}
+
+void operator delete(void *p, std::align_val_t, const std::nothrow_t &) noexcept
+{
+    reckless::test::allocations::FreeAligned(p);
+}
+
+void operator delete[](void *p, std::align_val_t, const std::nothrow_t &) noexcept
 {
     reckless::test::allocations::FreeAligned(p);
 }
