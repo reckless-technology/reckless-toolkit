@@ -2037,7 +2037,9 @@ TEST(ChildWindowFramePacing, DiagnosticWhichThreadsAppearWhileAWindowThatAsksFor
             }
         }
     };
-    for (int round = 0; round < 400; ++round)
+    const ULONGLONG budget_end = GetTickCount64() + 8000;
+    int             round      = 0;
+    for (; GetTickCount64() < budget_end; ++round)
     {
         HWND top = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 240, 160, nullptr, nullptr,
                                    GetModuleHandleW(nullptr), nullptr);
@@ -2056,10 +2058,10 @@ TEST(ChildWindowFramePacing, DiagnosticWhichThreadsAppearWhileAWindowThatAsksFor
         child->SetFrameCallback([&] { ++frames; });
         look(round, "SetFrameCallback");
         MSG             message{};
-        const ULONGLONG until = GetTickCount64() + 20;
+        const ULONGLONG until = GetTickCount64() + 10;
         while (GetTickCount64() < until)
         {
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 5, QS_ALLINPUT);
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 2, QS_ALLINPUT);
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
             {
                 TranslateMessage(&message);
@@ -2072,7 +2074,7 @@ TEST(ChildWindowFramePacing, DiagnosticWhichThreadsAppearWhileAWindowThatAsksFor
         DestroyWindow(top);
         look(round, "destroying the top window");
     }
-    std::printf("[ diag ] %d threads appeared over 400 rounds\n", appeared);
+    std::printf("[ diag ] %d threads appeared over %d rounds\n", appeared, round);
     std::fflush(stdout);
     ADD_FAILURE() << "diagnostic only: fails so that ctest prints the output";
 }
