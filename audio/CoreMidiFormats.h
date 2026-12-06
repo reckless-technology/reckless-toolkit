@@ -177,4 +177,36 @@ constexpr std::uint64_t HostTimeAt(std::int64_t time, std::int64_t now, std::uin
     const auto ahead = static_cast<std::uint64_t>(time - now);
     return host_now + ahead / numerator * denominator + ahead % numerator * denominator / numerator;
 }
+
+/** How long a closing output waits for what it handed CoreMIDI to leave: until the latest stamp it handed on, and a
+    margin after it for the delivery, but never longer than the lead and the margin, however far ahead a stamp says.
+    MIDIFlushOutput is asked to unschedule what was handed on, but on macOS 27.2 CoreMIDI still sends it to a
+    destination (#145), so the close waits for it, keeping the promise that nothing is sent after CloseAll returns.
+    @param latest_stamp  the latest host time an output stamped a packet with; 0 when it handed nothing on
+    @param host_now      mach_absolute_time(), now
+    @param numerator     mach_timebase_info's numer, at least 1
+    @param denominator   mach_timebase_info's denom, at least 1
+    @param lead          how far ahead of its time the sender hands a message on, in nanoseconds
+    @param margin        how long after its stamp a packet is allowed to arrive, in nanoseconds
+    @return              the nanoseconds to wait; 0 when nothing was handed on or the latest of it is past its margin */
+constexpr std::int64_t CloseWaitNanoseconds(std::uint64_t latest_stamp, std::uint64_t host_now, std::uint32_t numerator,
+                                            std::uint32_t denominator, std::int64_t lead, std::int64_t margin) noexcept
+{
+    if (latest_stamp == 0 || denominator == 0)
+    {
+        return 0;
+    }
+    const std::int64_t ahead =
+        latest_stamp > host_now
+            ? static_cast<std::int64_t>((latest_stamp - host_now) / denominator * numerator +
+                                        (latest_stamp - host_now) % denominator * numerator / denominator)
+            : -static_cast<std::int64_t>((host_now - latest_stamp) / denominator * numerator +
+                                         (host_now - latest_stamp) % denominator * numerator / denominator);
+    const std::int64_t wait = ahead + margin;
+    if (wait <= 0)
+    {
+        return 0;
+    }
+    return wait < lead + margin ? wait : lead + margin;
+}
 } // namespace reckless::audio::coremidi
