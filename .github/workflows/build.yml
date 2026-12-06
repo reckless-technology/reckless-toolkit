@@ -141,7 +141,8 @@ jobs:
         run: tools/audio-test-devices.sh
       - name: Configure
         run: >
-          cmake -S . -B build/ci-toolkit -G Ninja -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+          cmake -S . -B build/ci-toolkit -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
       - name: Build
         run: cmake --build build/ci-toolkit -j ${{ steps.cpp.outputs.jobs }}
@@ -212,7 +213,8 @@ jobs:
       # cache, compiled against and never shipped.
       - name: Configure
         run: >
-          cmake -S . -B build/ci-toolkit -G Ninja -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+          cmake -S . -B build/ci-toolkit -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
       - name: Build
         run: cmake --build build/ci-toolkit -j ${{ steps.cpp.outputs.jobs }}
@@ -251,7 +253,8 @@ jobs:
           [ -n "$floor" ] || { echo "::error::no macOS floor in CMakeLists.txt"; exit 1; }
           echo "FLOOR=$floor" >> "$GITHUB_ENV"
           echo "macOS floor: $floor"
-          cmake -S . -B build/ci-toolkit -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+          cmake -S . -B build/ci-toolkit -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON \
+            -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
             "-DCMAKE_OSX_DEPLOYMENT_TARGET=$floor" -DFETCHCONTENT_UPDATES_DISCONNECTED=ON \
             "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
       - name: Build
@@ -310,13 +313,16 @@ jobs:
         uses: ./.github/actions/cpp
       - name: Configure
         run: >
-          cmake -S . -B build/ci-toolkit-minimal -G Ninja -DCMAKE_BUILD_TYPE=Release -DRECKLESS_TOOLKIT_GUI=OFF
+          cmake -S . -B build/ci-toolkit-minimal -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_BUILD_TYPE=Release -DRECKLESS_TOOLKIT_GUI=OFF
           -DRECKLESS_BUILD_AUDIO=OFF -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
       - name: Build
         run: cmake --build build/ci-toolkit-minimal -j ${{ steps.cpp.outputs.jobs }}
       - name: Test
         run: ctest --test-dir build/ci-toolkit-minimal --output-on-failure -j "$(nproc)"
+      - name: Warnings as errors, on its own and as a subtree
+        run: tools/check-warnings-option.sh "$RUNNER_TEMP/warnings-option"
 
   # Every product built on the toolkit - vst-plugins, Reckless IR Capture, Reckless Amphitheater, Knect 4, Reckless
   # Sudoku and Sentinel - at the head of its default branch with this pull request's toolkit in place of the commit it pins,
@@ -414,7 +420,8 @@ jobs:
       - name: Configure
         run: |
           rm -rf build/ci-toolkit-cov
-          cmake -S . -B build/ci-toolkit-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRECKLESS_TOOLKIT_GUI=OFF \
+          cmake -S . -B build/ci-toolkit-cov -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON \
+            -DCMAKE_BUILD_TYPE=Debug -DRECKLESS_TOOLKIT_GUI=OFF \
             "-DCMAKE_CXX_FLAGS=--coverage -fprofile-update=atomic -O0" "-DCMAKE_C_FLAGS=--coverage -fprofile-update=atomic -O0" \
             -DCMAKE_EXE_LINKER_FLAGS=--coverage \
             -DFETCHCONTENT_UPDATES_DISCONNECTED=ON "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
