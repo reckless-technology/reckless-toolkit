@@ -1398,6 +1398,97 @@ using reckless::window::FrameRequest;
 
 namespace
 {
+/** One thread of this process: its id, whether it starts in this executable's own image (where every toolkit thread
+    does, the toolkit being linked in), and where it does start, named for a log. */
+struct ProcessThread
+{
+    DWORD       id{0};
+    bool        does_start_in_this_executable{false};
+    std::string where;
+};
+
+/** Every thread of this process now, each with the module its start address is in. A process-wide count cannot tell
+    the toolkit's threads from Windows's own - the thread pool's workers, which the system, a graphics driver or COM
+    starts whenever it likes - and the start address can: the toolkit's thread starts in this executable, a pool worker
+    in ntdll. A thread that ended before it was opened is left out. */
+std::vector<ProcessThread> ThreadsOfThisProcess()
+{
+    using QueryFunction                            = LONG(NTAPI *)(HANDLE, int, PVOID, ULONG, PULONG);
+    constexpr int kThreadQuerySetWin32StartAddress = 9;
+    const auto    query                            = reinterpret_cast<QueryFunction>(
+        reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread")));
+    std::vector<ProcessThread> threads;
+    const HANDLE               snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32              entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Thread32First(snapshot, &entry); more != FALSE; more = Thread32Next(snapshot, &entry))
+    {
+        if (entry.th32OwnerProcessID != GetCurrentProcessId())
+        {
+            continue;
+        }
+        ProcessThread found;
+        found.id            = entry.th32ThreadID;
+        PVOID        start  = nullptr;
+        const HANDLE thread = OpenThread(THREAD_QUERY_INFORMATION, FALSE, entry.th32ThreadID);
+        if (thread == nullptr || query == nullptr ||
+            query(thread, kThreadQuerySetWin32StartAddress, &start, sizeof(start), nullptr) != 0)
+        {
+            if (thread != nullptr)
+            {
+                CloseHandle(thread);
+            }
+            continue;
+        }
+        CloseHandle(thread);
+        HMODULE module = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               static_cast<LPCWSTR>(start), &module) != FALSE)
+        {
+            char name[MAX_PATH]{};
+            GetModuleFileNameA(module, name, MAX_PATH);
+            const char *slash = std::strrchr(name, '\\');
+            char        offset[32];
+            std::snprintf(offset, sizeof(offset), "+0x%llx",
+                          static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(start) -
+                                                          reinterpret_cast<std::uintptr_t>(module)));
+            found.where                         = std::string(slash != nullptr ? slash + 1 : name) + offset;
+            found.does_start_in_this_executable = module == GetModuleHandleW(nullptr);
+        }
+        else
+        {
+            found.where = "an address in no module";
+        }
+        threads.push_back(found);
+    }
+    CloseHandle(snapshot);
+    return threads;
+}
+
+/** How many of `threads` start in this executable: the toolkit's own. */
+int CountStartedInThisExecutable(const std::vector<ProcessThread> &threads)
+{
+    return static_cast<int>(std::count_if(threads.begin(), threads.end(),
+                                          [](const ProcessThread &t) { return t.does_start_in_this_executable; }));
+}
+
+/** Writes down each thread in `now` that `before` did not have, with where it starts, so a thread the test passes over
+    as the system's is named in the log. */
+void ReportNewThreads(const std::vector<ProcessThread> &before, const std::vector<ProcessThread> &now)
+{
+    for (const ProcessThread &thread : now)
+    {
+        const bool is_new = std::none_of(before.begin(), before.end(),
+                                         [&thread](const ProcessThread &old) { return old.id == thread.id; });
+        if (is_new)
+        {
+            std::printf("[ frame pacing ] a thread appeared: tid %lu starting at %s (%s)\n",
+                        static_cast<unsigned long>(thread.id), thread.where.c_str(),
+                        thread.does_start_in_this_executable ? "the toolkit's" : "not the toolkit's");
+        }
+    }
+}
+
 /** A panel that says what it learned of the canvas it was painted on: whether the canvas has a GPU context, and whether
     its pixels can be written by hand, which a product's skin relies on where it has them. */
 class CanvasWitness final : public reckless::view::View
@@ -1510,20 +1601,11 @@ TEST(ChildWindowFramePacing, IsOnThePlatformTimerUntilItIsAskedAndSaysWhichItGot
 TEST(ChildWindowFramePacing, AWindowThatIsNotAskedTakesItsFramesFromItsTimerAndStartsNoThread)
 {
     // What keeps a product that does not opt in unchanged, held from the outside: which message each frame arrives on,
-    // and how many threads the process has. The window that asks is the control, so a count of none here is one that
-    // could have been more than none.
-    const auto threads_in_this_process = [] {
-        int           count    = 0;
-        const HANDLE  snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        THREADENTRY32 entry{};
-        entry.dwSize = sizeof(entry);
-        for (BOOL more = Thread32First(snapshot, &entry); more != FALSE; more = Thread32Next(snapshot, &entry))
-        {
-            count += entry.th32OwnerProcessID == GetCurrentProcessId() ? 1 : 0;
-        }
-        CloseHandle(snapshot);
-        return count;
-    };
+    // and whether the toolkit started a thread. The threads counted are the ones whose start address is in this
+    // executable, which the toolkit is linked into; a count of every thread in the process would also take in the
+    // thread pool's workers, which Windows, COM and graphics drivers start of their own accord (a hosted runner's run
+    // went from five threads to six with no clock started). The window that asks is the control, so a count of none
+    // here is one that could have been more than none.
     for (const bool does_ask : {false, true})
     {
         HWND top = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 240, 160, nullptr, nullptr,
@@ -1533,7 +1615,7 @@ TEST(ChildWindowFramePacing, AWindowThatIsNotAskedTakesItsFramesFromItsTimerAndS
         root.SetBounds({240, 160});
         auto child = reckless::window::CreateChildWindow(top, root, 240, 160, 1.0f);
         ASSERT_NE(child, nullptr);
-        const int threads_before = threads_in_this_process();
+        const std::vector<ProcessThread> threads_before = ThreadsOfThisProcess();
         EXPECT_EQ(child->FramePacingNow().why, FramePacingFallback::kNotAsked);
         const double mode_hertz = child->DisplayModeHertz();
         EXPECT_TRUE(mode_hertz == 0.0 || reckless::window::IsBelievableRefreshRate(mode_hertz)) << mode_hertz;
@@ -1545,9 +1627,10 @@ TEST(ChildWindowFramePacing, AWindowThatIsNotAskedTakesItsFramesFromItsTimerAndS
         const bool is_on_the_clock = child->FramePacingNow().pacing == FramePacing::kDisplayClock;
         int        frames          = 0;
         child->SetFrameCallback([&] { ++frames; });
-        const int       threads_with_frames = threads_in_this_process();
-        int             timers              = 0;
-        int             posted              = 0;
+        const std::vector<ProcessThread> threads_with_frames = ThreadsOfThisProcess();
+        ReportNewThreads(threads_before, threads_with_frames);
+        int             timers = 0;
+        int             posted = 0;
         MSG             message{};
         const ULONGLONG until = GetTickCount64() + 3000;
         while (frames < 20 && GetTickCount64() < until)
@@ -1564,7 +1647,7 @@ TEST(ChildWindowFramePacing, AWindowThatIsNotAskedTakesItsFramesFromItsTimerAndS
         std::printf("[ frame pacing ] Windows, %s: %d frames, %d WM_TIMER, %d of the window's own messages, %d threads "
                     "then %d; the mode %.2f Hz\n",
                     does_ask ? "asked for the display's clock" : "asked for nothing", frames, timers, posted,
-                    threads_before, threads_with_frames, mode_hertz);
+                    static_cast<int>(threads_before.size()), static_cast<int>(threads_with_frames.size()), mode_hertz);
         std::fflush(stdout);
         EXPECT_GE(frames, 20) << "the callback runs either way";
         if (!is_on_the_clock)
@@ -1576,11 +1659,14 @@ TEST(ChildWindowFramePacing, AWindowThatIsNotAskedTakesItsFramesFromItsTimerAndS
         {
             EXPECT_EQ(timers, 0) << "the control: on the clock no frame is a WM_TIMER";
             EXPECT_GE(posted, frames) << "and each is posted to the window";
-            EXPECT_EQ(threads_with_frames, threads_before + 1) << "the control: the clock's thread, seen";
+            EXPECT_EQ(CountStartedInThisExecutable(threads_with_frames),
+                      CountStartedInThisExecutable(threads_before) + 1)
+                << "the control: the clock's thread, seen";
         }
         if (!does_ask)
         {
-            EXPECT_EQ(threads_with_frames, threads_before) << "no thread of a clock";
+            EXPECT_EQ(CountStartedInThisExecutable(threads_with_frames), CountStartedInThisExecutable(threads_before))
+                << "no thread of a clock";
         }
         child->SetFrameCallback(nullptr);
         child.reset();
