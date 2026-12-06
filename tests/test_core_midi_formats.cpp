@@ -103,6 +103,24 @@ TEST(CoreMidiFormats, AMessageSentGoesOutAsTheUniversalPacketThatCarriesIt)
     EXPECT_EQ(bytes[1], 5);
 }
 
+TEST(CoreMidiFormats, AClosingOutputWaitsForWhatItHandedOnButNoLongerThanTheLead)
+{
+    using reckless::audio::coremidi::CloseWaitNanoseconds;
+    constexpr std::int64_t kLead   = 20'000'000;
+    constexpr std::int64_t kMargin = 2'000'000;
+    EXPECT_EQ(CloseWaitNanoseconds(0, 1'000'000, 125, 3, kLead, kMargin), 0) << "nothing handed on: no wait";
+    // 125/3 ns a tick, Apple silicon's: 240'000 ticks are 10 ms
+    EXPECT_EQ(CloseWaitNanoseconds(1'240'000, 1'000'000, 125, 3, kLead, kMargin), 10'000'000 + kMargin)
+        << "the latest stamp 10 ms ahead: wait for it and the margin";
+    EXPECT_EQ(CloseWaitNanoseconds(1'000'000, 1'000'000, 125, 3, kLead, kMargin), kMargin) << "due now: the margin";
+    EXPECT_EQ(CloseWaitNanoseconds(1'000'000, 1'024'000, 125, 3, kLead, kMargin), 1'000'000)
+        << "1 ms past its stamp: what is left of the margin";
+    EXPECT_EQ(CloseWaitNanoseconds(1'000'000, 1'480'000, 125, 3, kLead, kMargin), 0) << "past its margin: no wait";
+    EXPECT_EQ(CloseWaitNanoseconds(1'000'000 + 2'400'000, 1'000'000, 125, 3, kLead, kMargin), kLead + kMargin)
+        << "a stamp 100 ms ahead: never more than the lead and the margin";
+    EXPECT_EQ(CloseWaitNanoseconds(5'000, 0, 1, 1, kLead, kMargin), 5'000 + kMargin) << "one nanosecond a tick";
+}
+
 TEST(CoreMidiFormats, AMessagesTimeIsStampedInHostTicks)
 {
     // An Intel Mac's timebase is 1/1 (a tick a nanosecond); Apple silicon's 125/3 (24 MHz ticks).

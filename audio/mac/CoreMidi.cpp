@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <limits>
@@ -175,6 +176,10 @@ std::vector<std::pair<MIDIEndpointRef, std::string>> Destinations()
     that little is scheduled when an output closes, which unschedules it. */
 constexpr std::int64_t kCoreMidiLeadNanoseconds = 20'000'000;
 
+/** How long after its stamp a packet handed on may take to arrive, which a closing output waits out too
+    (coremidi::CloseWaitNanoseconds): on Apple silicon the suite saw a median of about 50 us and the latest 1.2 ms. */
+constexpr std::int64_t kCoreMidiDeliveryMarginNanoseconds = 2'000'000;
+
 /** One output open on CoreMIDI: an output port of ours and the destination it sends to. Its sender hands it each
     message a lead ahead of its time, and Deliver sends it as one Universal MIDI Packet stamped with that time in host
     ticks, so CoreMIDI's scheduler - not the sender's wake - decides when it leaves. */
@@ -185,6 +190,14 @@ class CoreMidiOutput final : public MidiOutputStream
     MIDIPortRef               port{0};        ///< our output port; 0 once shut
     MIDIEndpointRef           destination{0}; ///< where it sends
     mach_timebase_info_data_t timebase{};     ///< host ticks to nanoseconds, read at the open
+
+    /** The latest host time a packet was stamped with; 0 when none was handed on. Read on the owner's thread once the
+        sender has stopped.
+        @return  the stamp */
+    std::uint64_t LatestStamp() const noexcept
+    {
+        return latest_stamp_;
+    }
 
   protected:
     bool Deliver(const MidiOutputMessage &message) noexcept override
@@ -491,14 +504,23 @@ class CoreMidiSystem final : public MidiSystem
         in_flight_.fetch_sub(1);
     }
 
-    /** An output shut, the sender stopped already: what it had handed CoreMIDI ahead of its time unscheduled, its port
-        disposed of, and what it still held dropped.
+    /** An output shut, the sender stopped already: CoreMIDI asked to unschedule what it had been handed ahead of its
+        time, the close waiting until that has left all the same (#145: on macOS 27.2 the flush leaves it scheduled, as
+        do the MIDI 1.0 packet path and disposing of the client, so the wait keeps nothing sent after the close; it is
+        at most the lead and a delivery margin), its port disposed of, and what it still held dropped.
         @param output  the output */
     static void ShutOutput(CoreMidiOutput &output) noexcept
     {
         if (output.port != 0)
         {
             MIDIFlushOutput(output.destination);
+            const std::int64_t wait = coremidi::CloseWaitNanoseconds(
+                output.LatestStamp(), mach_absolute_time(), output.timebase.numer, output.timebase.denom,
+                kCoreMidiLeadNanoseconds, kCoreMidiDeliveryMarginNanoseconds);
+            if (wait > 0)
+            {
+                std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
+            }
             MIDIPortDispose(output.port);
             output.port = 0;
         }
