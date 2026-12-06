@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -81,6 +82,35 @@ constexpr unsigned short kRightArrow = 124; ///< the right arrow's virtual key c
 constexpr unsigned short kSpaceBar   = 49;  ///< the space bar's virtual key code
 constexpr unsigned short kLeftShift  = 56;  ///< the left shift's virtual key code
 constexpr unsigned short kRightShift = 60;  ///< the right shift's virtual key code
+
+/** The thread's run loop and AppKit's events run for `seconds`, or until `is_done` says so, as gpu_window's cases run
+    them. The events matter: AppKit updates a window's occlusion state, which the visibility gate reads, from the window
+    server only as the app dispatches them, so a wait that only turns the run loop can leave a shown window reading as
+    covered, and its frames held back, for as long as it waits (#169).
+    @param seconds  the most to run them for
+    @param is_done  asked after each turn; empty to run them for the whole time */
+void RunAppKitFor(NSTimeInterval seconds, const std::function<bool()> &is_done = {})
+{
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while ([until timeIntervalSinceNow] > 0)
+    {
+        @autoreleasepool
+        {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                untilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
+            if (event != nil)
+            {
+                [NSApp sendEvent:event];
+            }
+        }
+        if (is_done && is_done())
+        {
+            return;
+        }
+    }
+}
 } // namespace
 
 TEST(ChildWindow, TheRawKeysGiveEveryEdgeAndLeaveTheViewsWhatTheyAlwaysHad)
@@ -216,18 +246,13 @@ TEST(ChildWindowFramePacing, TicksOnTheDisplayLinkOfTheOneCiPlatformWithAWindowS
 
         int frames = 0;
         child->SetFrameCallback([&] { ++frames; });
-        const NSTimeInterval until = [NSDate timeIntervalSinceReferenceDate] + 3.0;
-        while (frames < 20 && [NSDate timeIntervalSinceReferenceDate] < until)
-        {
-            [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode
-                                  beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
-        }
+        RunAppKitFor(3.0, [&] { return frames >= 20; });
         std::printf("[ frame pacing ] macOS: %d frames in at most three seconds, %s\n", frames,
                     does_ask ? "having asked for the display's clock" : "having asked for nothing");
         std::fflush(stdout);
         EXPECT_GE(frames, 20) << "the frames arrive and keep arriving, whether or not anything was asked";
         const int so_far = frames;
-        [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
+        RunAppKitFor(0.5);
         EXPECT_GT(frames, so_far) << "and they are still arriving half a second later";
         child->SetFrameCallback(nullptr);
         child.reset(); // before the window it sits in
@@ -254,14 +279,7 @@ TEST(ChildWindowFramePacing, AHiddenWindowThatDoesNotAskHasNoFramesUntilItShowsA
         child.reset();
         GTEST_SKIP() << "no display link on this machine, so nothing to fall silent";
     }
-    const auto run_for = [](NSTimeInterval seconds) {
-        const NSTimeInterval until = [NSDate timeIntervalSinceReferenceDate] + seconds;
-        while ([NSDate timeIntervalSinceReferenceDate] < until)
-        {
-            [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode
-                                  beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-        }
-    };
+    const auto run_for = [](NSTimeInterval seconds) { RunAppKitFor(seconds); };
     run_for(0.5);
     EXPECT_GT(frames, 0);
     top.Show(false);
@@ -306,14 +324,7 @@ TEST(ChildWindowFramePacing, AHiddenWindowThatAsksStillHasFramesAndSaysWhyAndThe
         child.reset();
         GTEST_SKIP() << "no display link on this machine, so nothing to fall silent";
     }
-    const auto run_for = [](NSTimeInterval seconds) {
-        const NSTimeInterval until = [NSDate timeIntervalSinceReferenceDate] + seconds;
-        while ([NSDate timeIntervalSinceReferenceDate] < until)
-        {
-            [[NSRunLoop mainRunLoop] runMode:NSDefaultRunLoopMode
-                                  beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-        }
-    };
+    const auto run_for = [](NSTimeInterval seconds) { RunAppKitFor(seconds); };
     run_for(0.5);
     EXPECT_GT(frames, 0) << "the link ticks while the window shows";
     EXPECT_EQ(child->FramePacingNow().pacing, FramePacing::kDisplayClock);
