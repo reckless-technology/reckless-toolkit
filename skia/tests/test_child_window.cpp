@@ -1950,6 +1950,121 @@ TEST(ChildWindowFramePacing, PanelsThatFitARefreshPaintInOneOrderEveryRefresh)
     }
     EXPECT_GE(the_same * 10, compared * 7) << "the panels paint in one order, so a window's picture holds its place";
 }
+
+namespace
+{
+/** A thread of this process: its id, where it starts (the module and the offset in it) and its description. */
+std::string DescribeThread(DWORD id)
+{
+    std::string text   = "tid " + std::to_string(id) + " ";
+    HANDLE      thread = OpenThread(THREAD_QUERY_INFORMATION | THREAD_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (thread == nullptr)
+    {
+        return text + "(cannot open)";
+    }
+    using QueryFunction = LONG(NTAPI *)(HANDLE, int, PVOID, ULONG, PULONG);
+    const auto query    = reinterpret_cast<QueryFunction>(
+        reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread")));
+    PVOID start = nullptr;
+    if (query != nullptr && query(thread, 9, &start, sizeof(start), nullptr) == 0)
+    {
+        HMODULE module = nullptr;
+        char    name[MAX_PATH]{};
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               static_cast<LPCWSTR>(start), &module) != FALSE)
+        {
+            GetModuleFileNameA(module, name, MAX_PATH);
+            const char *slash = std::strrchr(name, '\\');
+            char        offset[32];
+            std::snprintf(offset, sizeof(offset), "+0x%llx",
+                          static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(start) -
+                                                          reinterpret_cast<std::uintptr_t>(module)));
+            text += std::string(slash != nullptr ? slash + 1 : name) + offset;
+        }
+        else
+        {
+            text += "(start in no module)";
+        }
+    }
+    PWSTR description = nullptr;
+    if (SUCCEEDED(GetThreadDescription(thread, &description)) && description != nullptr)
+    {
+        char narrow[128]{};
+        WideCharToMultiByte(CP_UTF8, 0, description, -1, narrow, sizeof(narrow) - 1, nullptr, nullptr);
+        text += std::string(" desc='") + narrow + "'";
+        LocalFree(description);
+    }
+    CloseHandle(thread);
+    return text;
+}
+
+std::vector<DWORD> ThreadIdsOfThisProcess()
+{
+    std::vector<DWORD> ids;
+    const HANDLE       snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32      entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Thread32First(snapshot, &entry); more != FALSE; more = Thread32Next(snapshot, &entry))
+    {
+        if (entry.th32OwnerProcessID == GetCurrentProcessId())
+        {
+            ids.push_back(entry.th32ThreadID);
+        }
+    }
+    CloseHandle(snapshot);
+    return ids;
+}
+} // namespace
+
+TEST(ChildWindowFramePacing, DiagnosticWhichThreadsAppearWhileAWindowThatAsksForNothingRuns)
+{
+    std::printf("[ diag ] threads at start:\n");
+    for (const DWORD id : ThreadIdsOfThisProcess())
+    {
+        std::printf("[ diag ]   %s\n", DescribeThread(id).c_str());
+    }
+    std::vector<DWORD> seen     = ThreadIdsOfThisProcess();
+    int                appeared = 0;
+    for (int round = 0; round < 150; ++round)
+    {
+        HWND top = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 240, 160, nullptr, nullptr,
+                                   GetModuleHandleW(nullptr), nullptr);
+        ASSERT_NE(top, nullptr);
+        reckless::view::View root;
+        root.SetBounds({240, 160});
+        auto child = reckless::window::CreateChildWindow(top, root, 240, 160, 1.0f);
+        ASSERT_NE(child, nullptr);
+        int frames = 0;
+        child->SetFrameCallback([&] { ++frames; });
+        MSG             message{};
+        const ULONGLONG until = GetTickCount64() + 60;
+        while (GetTickCount64() < until)
+        {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            for (const DWORD id : ThreadIdsOfThisProcess())
+            {
+                if (std::find(seen.begin(), seen.end(), id) == seen.end())
+                {
+                    seen.push_back(id);
+                    ++appeared;
+                    std::printf("[ diag ] round %d, %d frames, a thread appeared: %s (toolkit clock is %s)\n", round,
+                                frames, DescribeThread(id).c_str(),
+                                child->FramePacingNow().pacing == FramePacing::kDisplayClock ? "ON" : "off");
+                }
+            }
+        }
+        child.reset();
+        DestroyWindow(top);
+    }
+    std::printf("[ diag ] %d threads appeared over 150 rounds\n", appeared);
+    std::fflush(stdout);
+    ADD_FAILURE() << "diagnostic only: fails so that ctest prints the output";
+}
 #endif
 
 #if !defined(_WIN32) && !defined(__APPLE__)
