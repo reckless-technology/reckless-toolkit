@@ -2510,6 +2510,7 @@ class WinChildWindow final : public ChildWindow, public WinSurface
             pacing_ = {FramePacing::kPlatformTimer,          0, pacing_.display_hertz, 0.0,
                        FramePacingFallback::kNoDisplayClock, 0};
         }
+        std::thread([] { Sleep(4000); }).detach(); // PLANTED FAULT: a thread nobody asked for
         SetTimer(hwnd_, kFrameTimer, kFrameMilliseconds, nullptr);
     }
 
