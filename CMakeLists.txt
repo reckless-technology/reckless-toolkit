@@ -824,6 +824,13 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
                                                     GTest::gtest_main)
     add_test(NAME net COMMAND reckless_net_test)
 
+    # The counting allocator on every form of operator new (tests/CountAllocations.h): its own binary, since the header
+    # defines the global allocation functions and so is included by one translation unit of one binary.
+    add_executable(reckless_count_allocations_test tests/test_count_allocations.cpp)
+    target_link_libraries(reckless_count_allocations_test PRIVATE reckless_warnings reckless_toolkit_test_support
+                                                                  GTest::gtest_main)
+    add_test(NAME count_allocations COMMAND reckless_count_allocations_test)
+
     # The update check on a scripted transport and a clock of its own: nothing reaches the internet.
     add_executable(reckless_update_test update/tests/test_update_check.cpp update/tests/test_updates_menu.cpp)
     target_link_libraries(reckless_update_test PRIVATE reckless_update reckless_core_preset_files
