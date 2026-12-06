@@ -28,11 +28,13 @@ constexpr std::chrono::milliseconds kLimit{1500};
 /** What the info callbacks gather. */
 struct Gathered
 {
-    std::vector<Node> nodes;          ///< the card's nodes
-    int               card{-1};       ///< the card asked about
-    bool              is_sink{true};  ///< whether the list is of sinks
-    std::string       default_sink;   ///< the server's default sink
-    std::string       default_source; ///< the server's default source
+    std::vector<Node> nodes;           ///< the card's nodes
+    int               card{-1};        ///< the card asked about
+    bool              is_sink{true};   ///< whether the list is of sinks
+    std::string       default_sink;    ///< the server's default sink
+    std::string       default_source;  ///< the server's default source
+    std::string       looked_for;      ///< a name the list is searched for (HasNode)
+    bool              is_found{false}; ///< whether `looked_for` was in the list
 };
 
 /** One sink or source of the list, kept when it belongs to the card and is no monitor.
@@ -63,6 +65,19 @@ void OnNode(pulse::Context *, const pulse::NodeInfo *node_info, int is_end, void
     node.volumes.assign(node_info->volume.values, node_info->volume.values + node_info->volume.channels);
     node.is_muted = node_info->mute != 0;
     gathered->nodes.push_back(std::move(node));
+}
+
+/** One sink or source of the list, noted when it is the one looked for, whichever card it is on.
+    @param node_info  the node, null at the end of the list
+    @param is_end     non-zero at the end of the list
+    @param data       the Gathered */
+void OnName(pulse::Context *, const pulse::NodeInfo *node_info, int is_end, void *data)
+{
+    auto *gathered = static_cast<Gathered *>(data);
+    if (is_end == 0 && node_info != nullptr && node_info->name != nullptr && gathered->looked_for == node_info->name)
+    {
+        gathered->is_found = true;
+    }
 }
 
 /** The server's defaults.
@@ -170,6 +185,23 @@ class PulseServer final : public SoundServer
             node.is_default = node.name == (i < sinks ? gathered.default_sink : gathered.default_source);
         }
         return gathered.nodes;
+    }
+
+    Defaults LiveDefaults() override
+    {
+        Gathered gathered;
+        Wait(pulse::Library().get_server_info(context_, &OnServer, &gathered));
+        return {gathered.default_sink, gathered.default_source};
+    }
+
+    bool HasNode(bool is_sink, const std::string &name) override
+    {
+        const pulse::Functions &p = pulse::Library();
+        Gathered                gathered;
+        gathered.looked_for = name;
+        Wait(is_sink ? p.get_sink_info_list(context_, &OnName, &gathered)
+                     : p.get_source_info_list(context_, &OnName, &gathered));
+        return gathered.is_found;
     }
 
     void SetVolumes(const Node &node, const std::vector<std::uint32_t> &volumes) override

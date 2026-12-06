@@ -48,6 +48,43 @@ Snapshot Capture(SoundServer &server, int card)
     return server.NodesOfCard(card);
 }
 
+Defaults CaptureDefaults(SoundServer &server)
+{
+    return server.Connect() ? server.LiveDefaults() : Defaults{};
+}
+
+std::string RestoreDefaults(SoundServer &server, const Defaults &before, const Snapshot &snapshot, int card)
+{
+    if ((before.sink.empty() && before.source.empty()) || !server.Connect())
+    {
+        return {};
+    }
+    const Defaults          now   = server.LiveDefaults();
+    const std::vector<Node> nodes = server.NodesOfCard(card);
+    std::string             said;
+    for (const bool is_sink : {true, false})
+    {
+        const std::string &wanted  = is_sink ? before.sink : before.source;
+        const std::string &current = is_sink ? now.sink : now.source;
+        const auto         has     = [&](const std::vector<Node> &list, const std::string &name) {
+            return std::any_of(list.begin(), list.end(),
+                               [&](const Node &node) { return node.is_sink == is_sink && node.name == name; });
+        };
+        if (wanted.empty() || wanted == current || has(snapshot, wanted) || !has(nodes, current) ||
+            !server.HasNode(is_sink, wanted))
+        {
+            continue; // not moved, or was on the card (Restore's), or moved elsewhere (a choice), or is gone
+        }
+        Node node;
+        node.is_sink = is_sink;
+        node.name    = wanted;
+        server.SetLiveDefault(node);
+        said += (said.empty() ? "" : "; ") + std::string("the default ") + (is_sink ? "output" : "input") + " is " +
+                wanted + " again, not " + current;
+    }
+    return said;
+}
+
 Restored Restore(SoundServer &server, const Snapshot &snapshot, int card, int wait_ms)
 {
     Restored result;
