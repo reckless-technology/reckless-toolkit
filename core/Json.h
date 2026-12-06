@@ -438,7 +438,8 @@ class Value
         {
             array = &value_.emplace<Array>();
         }
-        array->push_back(std::move(value));
+        array->emplace_back();
+        array->back().value_.swap(value.value_);
     }
 
     /** Whether two values are the same kind and hold the same: members in the same order for an object.
