@@ -2025,43 +2025,54 @@ TEST(ChildWindowFramePacing, DiagnosticWhichThreadsAppearWhileAWindowThatAsksFor
     }
     std::vector<DWORD> seen     = ThreadIdsOfThisProcess();
     int                appeared = 0;
-    for (int round = 0; round < 150; ++round)
+    const auto         look     = [&](int round, const char *step) {
+        for (const DWORD id : ThreadIdsOfThisProcess())
+        {
+            if (std::find(seen.begin(), seen.end(), id) == seen.end())
+            {
+                seen.push_back(id);
+                ++appeared;
+                std::printf("[ diag ] round %d, after %s, a thread appeared: %s\n", round, step,
+                            DescribeThread(id).c_str());
+            }
+        }
+    };
+    for (int round = 0; round < 400; ++round)
     {
         HWND top = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, 0, 240, 160, nullptr, nullptr,
                                    GetModuleHandleW(nullptr), nullptr);
         ASSERT_NE(top, nullptr);
+        look(round, "creating the top window");
         reckless::view::View root;
         root.SetBounds({240, 160});
         auto child = reckless::window::CreateChildWindow(top, root, 240, 160, 1.0f);
         ASSERT_NE(child, nullptr);
+        look(round, "CreateChildWindow");
+        static_cast<void>(child->FramePacingNow());
+        look(round, "FramePacingNow");
+        static_cast<void>(child->DisplayModeHertz());
+        look(round, "DisplayModeHertz");
         int frames = 0;
         child->SetFrameCallback([&] { ++frames; });
+        look(round, "SetFrameCallback");
         MSG             message{};
-        const ULONGLONG until = GetTickCount64() + 60;
+        const ULONGLONG until = GetTickCount64() + 20;
         while (GetTickCount64() < until)
         {
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 5, QS_ALLINPUT);
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
             {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            for (const DWORD id : ThreadIdsOfThisProcess())
-            {
-                if (std::find(seen.begin(), seen.end(), id) == seen.end())
-                {
-                    seen.push_back(id);
-                    ++appeared;
-                    std::printf("[ diag ] round %d, %d frames, a thread appeared: %s (toolkit clock is %s)\n", round,
-                                frames, DescribeThread(id).c_str(),
-                                child->FramePacingNow().pacing == FramePacing::kDisplayClock ? "ON" : "off");
-                }
-            }
+            look(round, "a pump");
         }
         child.reset();
+        look(round, "destroying the child");
         DestroyWindow(top);
+        look(round, "destroying the top window");
     }
-    std::printf("[ diag ] %d threads appeared over 150 rounds\n", appeared);
+    std::printf("[ diag ] %d threads appeared over 400 rounds\n", appeared);
     std::fflush(stdout);
     ADD_FAILURE() << "diagnostic only: fails so that ctest prints the output";
 }
