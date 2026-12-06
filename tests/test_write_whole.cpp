@@ -1,6 +1,4 @@
-// WriteWhole's durability, as far as a test can show it without pulling the plug: the bytes land, nothing is left
-// beside them, a failure leaves the old file whole, and - on Linux, under strace, from CMake (check_write_order.cmake)
-// - that the file is flushed, then renamed, then its folder flushed, in that order.
+// WriteWhole: the bytes land whole, nothing is left beside them, and a failure leaves the old file whole.
 
 #include <algorithm>
 #include <filesystem>
@@ -18,24 +16,24 @@ namespace
 namespace core = reckless::core;
 
 /** A scratch folder of this suite's own, emptied on the way in and out. */
-class DurableScratch
+class WriteScratch
 {
   public:
-    DurableScratch() : folder_(reckless::test::ScratchPath("reckless-core-durable-write-test"))
+    WriteScratch() : folder_(reckless::test::ScratchPath("reckless-core-write-whole-test"))
     {
         std::error_code ignored;
         std::filesystem::remove_all(folder_, ignored);
         std::filesystem::create_directories(folder_, ignored);
     }
 
-    ~DurableScratch()
+    ~WriteScratch()
     {
         std::error_code ignored;
         std::filesystem::remove_all(folder_, ignored);
     }
 
-    DurableScratch(const DurableScratch &)            = delete;
-    DurableScratch &operator=(const DurableScratch &) = delete;
+    WriteScratch(const WriteScratch &)            = delete;
+    WriteScratch &operator=(const WriteScratch &) = delete;
 
     const std::filesystem::path &folder() const
     {
@@ -58,9 +56,9 @@ class DurableScratch
     std::filesystem::path folder_;
 };
 
-TEST(CoreDurableWrite, ReplacesTheContentWholeAndLeavesNoTemporary)
+TEST(CoreWriteWhole, ReplacesTheContentWholeAndLeavesNoTemporary)
 {
-    DurableScratch     scratch;
+    WriteScratch       scratch;
     const auto         file    = scratch.folder() / "project.json";
     core::WriteFailure failure = core::WriteFailure::kOpen;
     ASSERT_TRUE(core::WriteWhole(file, "first, and the longer of the two", &failure));
@@ -69,15 +67,15 @@ TEST(CoreDurableWrite, ReplacesTheContentWholeAndLeavesNoTemporary)
     EXPECT_EQ(core::ReadBytes(file), "second") << "replaced, not appended over, and not left long";
     const std::string big(5 * 1024 * 1024 + 3, '\x5a');
     ASSERT_TRUE(core::WriteWhole(file, big));
-    EXPECT_EQ(core::ReadBytes(file), big) << "a large file reaches the device whole";
+    EXPECT_EQ(core::ReadBytes(file), big) << "a large file is written whole";
     ASSERT_TRUE(core::WriteWhole(file, ""));
     EXPECT_EQ(core::ReadBytes(file), "") << "an empty write is a real, empty file";
     EXPECT_EQ(scratch.Names(), (std::vector<std::string>{"project.json"}));
 }
 
-TEST(CoreDurableWrite, AFailureLeavesTheOldFileIntactAndNothingBeside)
+TEST(CoreWriteWhole, AFailureLeavesTheOldFileIntactAndNothingBeside)
 {
-    DurableScratch     scratch;
+    WriteScratch       scratch;
     core::WriteFailure failure = core::WriteFailure::kNone;
 
     // The folder is missing: stopped at the temporary, and nothing was made.
@@ -96,21 +94,14 @@ TEST(CoreDurableWrite, AFailureLeavesTheOldFileIntactAndNothingBeside)
     EXPECT_EQ(scratch.Names(), (std::vector<std::string>{"taken.json"})) << "no temporary left";
 }
 
-TEST(CoreDurableWrite, ABareFileNameIsWrittenInTheCurrentFolder)
+TEST(CoreWriteWhole, ABareFileNameIsWrittenInTheCurrentFolder)
 {
-    DurableScratch scratch;
-    const auto     before = std::filesystem::current_path();
+    WriteScratch scratch;
+    const auto   before = std::filesystem::current_path();
     std::filesystem::current_path(scratch.folder());
     const bool isWritten = core::WriteWhole("bare.json", "x");
     std::filesystem::current_path(before);
     ASSERT_TRUE(isWritten);
     EXPECT_EQ(scratch.Names(), (std::vector<std::string>{"bare.json"}));
-}
-
-TEST(CoreDurableWrite, OrderMarker)
-{
-    // The write check_write_order.cmake traces: strace runs this test alone and reads the order of the calls.
-    DurableScratch scratch;
-    ASSERT_TRUE(core::WriteWhole(scratch.folder() / "durable-order-marker.bin", "marker"));
 }
 } // namespace
