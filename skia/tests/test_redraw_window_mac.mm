@@ -334,11 +334,22 @@ class Fixture
     RectI                                 last_asked_;
 
   private:
-    /** Run the loop a little. */
+    /** Run the loop and AppKit's events a little. The events matter: AppKit updates a window's occlusion state, which
+       the visibility gate reads, from the window server only as the app dispatches them, so a turn of the loop alone
+       can leave a shown window reading as covered and its frames held back (#169). */
     static void Turn()
     {
-        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.003]];
+        @autoreleasepool
+        {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                untilDate:[NSDate dateWithTimeIntervalSinceNow:0.003]
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
+            if (event != nil)
+            {
+                [NSApp sendEvent:event];
+            }
+        }
     }
 
     /** The main screen's scale, for a window on screen that is not yet key. */
@@ -453,6 +464,12 @@ void AWindowHiddenChangedAndShownAgainIsPaintedWholeOnce(Fixture &f)
     f.Display({kWidth, kHeight});
     f.Settle();
     f.Show(false);
+    if (f.is_on_screen_)
+    {
+        // The window learns it is hidden from AppKit's occlusion notice or its own look a quarter-second on, not the
+        // moment the host orders it out: "nothing painted while hidden" holds from when it knows
+        ASSERT_TRUE(f.TurnUntil([&] { return !f.child->IsVisibleOnScreen(); })) << "the window sees itself hidden";
+    }
     f.Settle();
     const window::RedrawCounts before = f.child->RedrawCountsNow();
     // Two requests at the far corners: their bounding box is the whole window, so that a list kept through the hide
