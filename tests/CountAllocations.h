@@ -83,12 +83,32 @@ inline void *AllocateAligned(std::size_t size, std::align_val_t alignment)
 
 /** Frees a block AllocateAligned made.
     @param p  the block, or nullptr */
+/** The pointer a delete form was given, passed through an empty assembly statement on GCC and Clang so the
+    optimizer cannot follow it back to the allocation. GCC 13 otherwise inlines these operators into the containers
+    that call them and warns on the correct free that ends them (free-nonheap-object, mismatched-new-delete) (#175).
+    @param p  the block to be freed
+    @return   the same pointer */
+inline void *Untraced(void *p) noexcept
+{
+#if defined(__GNUC__)
+    __asm__("" : "+r"(p));
+#endif
+    return p;
+}
+
+/** Every unaligned delete form's body.
+    @param p  the block to free, or nullptr */
+inline void Free(void *p) noexcept
+{
+    std::free(Untraced(p));
+}
+
 inline void FreeAligned(void *p) noexcept
 {
 #if defined(_MSC_VER)
-    _aligned_free(p);
+    _aligned_free(Untraced(p));
 #else
-    std::free(p);
+    std::free(Untraced(p));
 #endif
 }
 } // namespace allocations
@@ -166,32 +186,32 @@ void *operator new[](std::size_t size, std::align_val_t alignment, const std::no
 // Deallocation: each form the library calls, and the nothrow forms a failed constructor calls.
 void operator delete(void *p) noexcept
 {
-    std::free(p);
+    reckless::test::allocations::Free(p);
 }
 
 void operator delete[](void *p) noexcept
 {
-    std::free(p);
+    reckless::test::allocations::Free(p);
 }
 
 void operator delete(void *p, std::size_t) noexcept
 {
-    std::free(p);
+    reckless::test::allocations::Free(p);
 }
 
 void operator delete[](void *p, std::size_t) noexcept
 {
-    std::free(p);
+    reckless::test::allocations::Free(p);
 }
 
 void operator delete(void *p, const std::nothrow_t &) noexcept
 {
-    std::free(p);
+    reckless::test::allocations::Free(p);
 }
 
 void operator delete[](void *p, const std::nothrow_t &) noexcept
 {
-    std::free(p);
+    reckless::test::allocations::Free(p);
 }
 
 void operator delete(void *p, std::align_val_t) noexcept
