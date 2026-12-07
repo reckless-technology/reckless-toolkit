@@ -11,11 +11,15 @@
 //   - `RedrawWindowMacOnScreen`: a window of the platform's own, ordered in on the display, AppKit doing the asking.
 //     It takes the focus, so it is a window suite (`ctest --preset windows`).
 #import <AppKit/AppKit.h>
+#include <mach/mach.h>
+#include <pthread.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -586,4 +590,108 @@ RECKLESS_REDRAW_CASE(TheOwnCheckCountsAViewThatAsksForTooLittle)
 RECKLESS_REDRAW_CASE(TheOwnCheckKeepsTheRequestsBetweenTheFramesItChecksAt)
 RECKLESS_REDRAW_CASE(TheEnvironmentsCheckGivesARequestForRectanglesItsCheckEvery,
                      window::kRedrawCheckEnvironmentVariable, "1")
+
+/** Whether this build clips the copy to getRectsBeingDrawn's rectangles, as window/mac/WindowMac.mm reads the same
+    definition (kDoesClipToRectsBeingDrawn). */
+#if defined(RECKLESS_MAC_CLIPS_TO_RECTS_BEING_DRAWN) && RECKLESS_MAC_CLIPS_TO_RECTS_BEING_DRAWN
+constexpr bool kIsClipOnInThisBuild = true;
+#else
+constexpr bool kIsClipOnInThisBuild = false;
+#endif
+
+/** The calling thread's CPU time, user and system, in microseconds. */
+double ThreadCpuMicroseconds()
+{
+    thread_basic_info_data_t info{};
+    mach_msg_type_number_t   count = THREAD_BASIC_INFO_COUNT;
+    if (thread_info(pthread_mach_thread_np(pthread_self()), THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info),
+                    &count) != KERN_SUCCESS)
+    {
+        return 0.0;
+    }
+    return (info.user_time.seconds + info.system_time.seconds) * 1e6 + info.user_time.microseconds +
+           info.system_time.microseconds;
+}
+
+// The measurement docs/window/redraw.md leaves blank: the main thread's time, as CPU time per frame and as a share of
+// the run, for a 1280 by 800 point window of two small far-apart views changed every frame on the display's clock,
+// asking for rectangles and not. Run by hand on a visible window, once in each build of kDoesClipToRectsBeingDrawn
+// (RECKLESS_MAC_CLIPS_TO_RECTS_BEING_DRAWN=1 or not); RECKLESS_MEASURE_REDRAW_SHARE=1 asks for it, and it asserts
+// nothing but that frames came.
+TEST(RedrawWindowMacMeasure, TheMainThreadsTimePerFrameForTwoFarApartViews)
+{
+    const char *asked = std::getenv("RECKLESS_MEASURE_REDRAW_SHARE");
+    if (asked == nullptr || std::string(asked) != "1")
+    {
+        GTEST_SKIP() << "a measurement by hand: RECKLESS_MEASURE_REDRAW_SHARE=1 asks for it";
+    }
+    constexpr int kBigWidth  = 1280;
+    constexpr int kBigHeight = 800;
+    for (const bool is_asking : {false, true})
+    {
+        Plate root(kGround);
+        Plate a(0xff804020u);
+        Plate b(0xff208040u);
+        root.SetBounds({kBigWidth, kBigHeight});
+        a.SetBounds({10, 10, 40, 20});
+        b.SetBounds({kBigWidth - 50, kBigHeight - 30, 40, 20});
+        root.AddChild(a);
+        root.AddChild(b);
+        test::TestHostWindow top(kBigWidth, kBigHeight);
+        ASSERT_TRUE(top.Valid());
+        auto child = window::CreateChildWindow(top.Parent(), root, kBigWidth, kBigHeight, 1.0f, nullptr);
+        ASSERT_NE(child, nullptr);
+        if (is_asking)
+        {
+            child->SetRedraw({window::Redraw::kRectangles, 0});
+        }
+        top.Show(true);
+        std::uint32_t shade = 0;
+        child->SetFramePacing({window::FramePacing::kDisplayClock, 1, 1, 0});
+        child->SetFrameCallback([&] {
+            ++shade;
+            a.SetColorValue(0xff000000u | (shade * 0x010203u & 0x00ffffffu));
+            b.SetColorValue(0xff000000u | (shade * 0x030201u & 0x00ffffffu));
+            a.Repaint();
+            b.Repaint();
+        });
+        const auto run = [](double seconds) {
+            NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
+            while ([until timeIntervalSinceNow] > 0)
+            {
+                @autoreleasepool
+                {
+                    NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                        untilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]
+                                                           inMode:NSDefaultRunLoopMode
+                                                          dequeue:YES];
+                    if (event != nil)
+                    {
+                        [NSApp sendEvent:event];
+                    }
+                }
+            }
+        };
+        run(1.0); // settle: shown, drawn whole once, the clock running
+        const auto   frames_before = child->RedrawCountsNow().frames;
+        const auto   pixels_before = child->RedrawCountsNow().pixels;
+        const double cpu_before    = ThreadCpuMicroseconds();
+        const auto   wall_before   = std::chrono::steady_clock::now();
+        run(10.0);
+        const double cpu = ThreadCpuMicroseconds() - cpu_before;
+        const double wall =
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - wall_before).count();
+        const auto frames = child->RedrawCountsNow().frames - frames_before;
+        const auto pixels = child->RedrawCountsNow().pixels - pixels_before;
+        std::printf("[ redraw share ] %s, clip %s: %llu frames in %.2f s, main thread %.1f us of CPU a frame, %.2f %% "
+                    "of the run, %.0f pixels painted a frame\n",
+                    is_asking ? "rectangles asked" : "not asked", kIsClipOnInThisBuild ? "on" : "off",
+                    static_cast<unsigned long long>(frames), wall / 1e6, frames > 0 ? cpu / frames : 0.0,
+                    100.0 * cpu / wall, frames > 0 ? static_cast<double>(pixels) / frames : 0.0);
+        std::fflush(stdout);
+        EXPECT_GT(frames, 100U);
+        child->SetFrameCallback(nullptr);
+        child.reset();
+    }
+}
 } // namespace

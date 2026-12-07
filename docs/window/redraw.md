@@ -211,12 +211,20 @@ compile definition `RECKLESS_MAC_CLIPS_TO_RECTS_BEING_DRAWN=1`, for a window tha
 the context to `getRectsBeingDrawn:count:`'s rectangles in place of the one it is handed. A measurement of a toolkit
 window decides whether it stays.
 
-> **To be measured, by hand, on a visible window, and written here (not yet done):** the share of the main thread's time
-> taken by the copy (AppKit's and CoreGraphics' own frames under `drawRect:` in a `sample` of a toolkit window, or the
-> main thread's CPU time per frame, both modes of `kDoesClipToRectsBeingDrawn`, a window of two far-apart views changed
-> every frame), with the machine and the date: **MEASURED SHARE: ___ % of the main thread, on ___, on ___ (macOS ___),
-> with the clip off, and ___ % with it on.** If the copy is still most of what is left, the remedy is the Metal path, whose
-> present is the GPU's; that is a finding for [gpu-drawing.md](gpu-drawing.md), and no default changes.
+**Measured** (`RedrawWindowMacMeasure.TheMainThreadsTimePerFrameForTwoFarApartViews`, run by hand with
+`RECKLESS_MEASURE_REDRAW_SHARE=1`): a 1280 by 800 point window on a 2x display, two 40 by 20 views at opposite corners
+changed every frame on the display's clock (120 Hz), ten seconds a run, the main thread's CPU time (`thread_info`) per
+frame, with each build of `kDoesClipToRectsBeingDrawn` run twice in alternation. On an M1 Pro laptop, macOS 27.2,
+2026-12-06 (the machine's load average was 18 to 28 throughout, from other work):
+
+| The window | Clip off | Clip on |
+|---|---|---|
+| asking for rectangles (6,400 pixels painted a frame) | 585 and 591 µs a frame: **7.0 %** of the main thread | 585 and 588 µs: **7.0 %** |
+| not asking (the whole raster, 3,931,200 pixels, a frame) | 2,476 and 2,473 µs: 29.7 % | 2,462 and 2,477 µs: 29.5 to 29.7 % |
+
+So the clip changes nothing measurable, as the probe found: it stays **off**. Asking for rectangles cuts the main thread's
+time a frame by more than four times, from about 2.5 ms to 0.59 ms, and what is left is no longer the copy of a
+whole raster. No default changes, and nothing here is a finding for [gpu-drawing.md](gpu-drawing.md).
 
 ## What is held where
 
