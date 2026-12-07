@@ -81,8 +81,6 @@ inline void *AllocateAligned(std::size_t size, std::align_val_t alignment)
     throw std::bad_alloc();
 }
 
-/** Frees a block AllocateAligned made.
-    @param p  the block, or nullptr */
 /** The pointer a delete form was given, passed through an empty assembly statement on GCC and Clang so the
     optimizer cannot follow it back to the allocation. GCC 13 otherwise inlines these operators into the containers
     that call them and warns on the correct free that ends them (free-nonheap-object, mismatched-new-delete) (#175).
@@ -103,6 +101,8 @@ inline void Free(void *p) noexcept
     std::free(Untraced(p));
 }
 
+/** Frees a block AllocateAligned made.
+    @param p  the block, or nullptr */
 inline void FreeAligned(void *p) noexcept
 {
 #if defined(_MSC_VER)
