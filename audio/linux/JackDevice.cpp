@@ -142,9 +142,9 @@ std::vector<DeviceInfo> List(jack_client_t *client)
         device.output_channel_names                   = ChannelNamesOfPorts(playback_ports);
         device.input_channel_names                    = ChannelNamesOfPorts(capture_ports);
         device.duplex_channels                        = std::min(device.input_channels, device.output_channels);
-        device.sample_rates                           = {rate};
-        device.current_sample_rate                    = rate;
-        device.preferred_sample_rate                  = rate;
+        device.sample_rates.assign(1, rate);
+        device.current_sample_rate   = rate;
+        device.preferred_sample_rate = rate;
         if (device.input_channels + device.output_channels > 0)
         {
             devices.push_back(std::move(device));
