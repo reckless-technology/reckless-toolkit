@@ -19,11 +19,12 @@ Jobs:
 - `linux`: gcc, every suite, the device suite with `RECKLESS_AUDIO_REQUIRE=ALSA,JACK` after
   `tools/audio-test-devices.sh` wherever the kernel has sound, the window suites under `xvfb-run` with
   `RECKLESS_REQUIRE_WINDOW`.
-- `sanitizers`: gcc 13 at `-O2` with `-fsanitize=address,undefined -fno-omit-frame-pointer` on every compile and link, the
-  toolkit's `-Werror` warnings on its own targets, every target built, every suite run except the device suite
-  (`audio_devices`, which needs real devices), the window suites under `xvfb-run`. `ASAN_OPTIONS` and `UBSAN_OPTIONS` make any
-  report fail the run, and nothing is suppressed. It catches what only a sanitizer build raises, as #177's false
-  `-Warray-bounds` in `JackDevice.cpp` was.
+- `sanitizers`: gcc 13 at `-O2` with `-fsanitize=address,undefined -fno-omit-frame-pointer` on every compile and link,
+  the toolkit's `-Werror` warnings on its own targets, every target built, every suite run except the device suite
+  (`audio_devices`, which needs real devices), the window suites under `xvfb-run`. `ASAN_OPTIONS` and `UBSAN_OPTIONS`
+  make any report fail the run, and nothing is suppressed. UBSan's `vptr` check alone is off: the prebuilt Skia has no
+  RTTI, so the check cannot link. It catches what only a sanitizer build raises, as #177's false `-Warray-bounds` in
+  `JackDevice.cpp` was.
 - `windows`: MSVC, `RECKLESS_AUDIO_REQUIRE=ASIO` on the SDK fetched by name and hash.
 - `macos`: universal arm64 and x86_64, every binary read with `lipo` and `vtool` for both slices and the 13.3 floor,
   `RECKLESS_AUDIO_REQUIRE=CoreAudio`, `RECKLESS_REQUIRE_WINDOW`.

@@ -218,15 +218,21 @@ jobs:
       # job below, so the loopback card the script loads goes unused.
       - name: ALSA and JACK headers
         run: tools/audio-test-devices.sh
+      # -O2 is set as the Release flags, not added to them: Release's own -O3 would come after it and win, and #177's
+      # false warning was at -O2. UBSan's vptr check is off because it needs the type information of every polymorphic
+      # class, and the prebuilt Skia is compiled without RTTI (the link fails on `typeinfo for SkCanvas`); Studio's
+      # sanitizer build turns it off for the same reason. Every other check of -fsanitize=undefined stays on.
       - name: Configure
         run: >
           cmake -S . -B build/ci-sanitizers -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
           -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
           "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
-          "-DCMAKE_CXX_FLAGS=-O2 -fsanitize=address,undefined -fno-omit-frame-pointer"
-          "-DCMAKE_C_FLAGS=-O2 -fsanitize=address,undefined -fno-omit-frame-pointer"
-          "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"
-          "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined"
+          "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG"
+          "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG"
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer"
+          "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer"
+          "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined -fno-sanitize=vptr"
+          "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined -fno-sanitize=vptr"
       - name: Build
         run: cmake --build build/ci-sanitizers -j ${{ steps.cpp.outputs.jobs }}
       # Every suite that needs no audio device and no display: the CTest label `window` is the windowed ones (below), and
