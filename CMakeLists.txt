@@ -384,8 +384,12 @@ target_compile_definitions(reckless_audio_decoders PUBLIC
     STB_VORBIS_NO_STDIO
     STB_VORBIS_NO_PUSHDATA_API)
 target_compile_options(reckless_audio_decoders INTERFACE $<$<CXX_COMPILER_ID:MSVC>:/external:W0>)
-# The vendored file's warnings are its own; core/VorbisCrcTable.cpp, the toolkit's, keeps the toolkit's.
-set_source_files_properties(core/AudioDecoders.c PROPERTIES COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
+# The vendored file's warnings are its own; core/VorbisCrcTable.cpp, the toolkit's, keeps the toolkit's. -fwrapv makes
+# the decoders' signed arithmetic wrap, as MSVC's already does: dr_flac predicts in 32 bits where a stream says its
+# precision allows, and a damaged stream that lies overflows the sum, which would be undefined on input a user hands us.
+# Wrapped, the frame decodes to wrong samples and the reader goes on; the sanitizer job found it (#179).
+set_source_files_properties(core/AudioDecoders.c PROPERTIES
+    COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>;$<$<NOT:$<C_COMPILER_ID:MSVC>>:-fwrapv>")
 target_link_libraries(reckless_audio_decoders PRIVATE reckless_warnings)
 set_target_properties(reckless_audio_decoders PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden
                                                          CXX_VISIBILITY_PRESET hidden)
