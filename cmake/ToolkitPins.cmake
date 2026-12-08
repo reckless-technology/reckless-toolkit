@@ -13,7 +13,7 @@ set(RECKLESS_ASIO_SDK_RELEASED "2025-10-15")
 
 # The audio file decoders: dr_flac and dr_mp3 from one commit of dr_libs, stb_vorbis (and stb_image, which a consumer
 # may compile from the same tree) from one commit of stb.
-set(RECKLESS_DR_LIBS_COMMIT "dfe8377631000664666519fdb83da193fd8037f4")
+set(RECKLESS_DR_LIBS_COMMIT "dfbebc36e7a17a0f9511798c1bd77d96f0e74413")
 set(RECKLESS_STB_COMMIT "1ee679ca2ef753a528db5ba6801e1067b40481b8")
 
 # Monocypher, whose Ed25519 checks a license's signature.

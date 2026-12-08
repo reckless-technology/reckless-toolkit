@@ -195,12 +195,14 @@ endif()
 # from one commit of stb (public domain or MIT, likewise). Each a tarball with a hash, as every fetch is; neither
 # repository has a build the toolkit wants, so each SOURCE_SUBDIR names a directory that does not exist and
 # MakeAvailable fetches without adding anything (the three files compile, once, into reckless_audio_decoders, below).
-# The dr_libs commit carries fixes after the last tags of both headers (dr_flac 0.13.3, dr_mp3 0.7.3): a decode error
-# dr_flac went on past, and an out-of-bounds read in dr_mp3's Xing parse. stb_vorbis is 1.22, the commit that last
-# touched it. A product finds the stb tree through FetchContent_GetProperties(stb) for stb_image.
+# The dr_libs commit (2026-11-26) is after both headers' last versions (dr_flac 0.13.4, dr_mp3 0.7.4), and carries the
+# earlier fixes (a decode error dr_flac went on past, an out-of-bounds read in dr_mp3's Xing parse) and dr_flac's later
+# robustness work, in which the Rice decode predicts in 64 bits: at the commit before, a damaged file overflowed the
+# 32-bit prediction, signed and undefined, which the sanitizer job found (#179). stb_vorbis is 1.22, the commit that
+# last touched it. A product finds the stb tree through FetchContent_GetProperties(stb) for stb_image.
 reckless_fetch_content(dr_libs
     https://github.com/mackron/dr_libs/archive/${RECKLESS_DR_LIBS_COMMIT}.tar.gz
-    4654acb029f4f2a43ac2edb60c4cb09f40615b4b5bee9709954f910cb979e5fd
+    3b985f8c14fd34718ba209f8df265f49bdbd0800e51b6fec559e4ecfd98d2261
     SOURCE_SUBDIR reckless-builds-this-itself)
 reckless_fetch_content(stb
     https://github.com/nothings/stb/archive/${RECKLESS_STB_COMMIT}.tar.gz
