@@ -1115,7 +1115,7 @@ class WinSurface : public view::Host
         {
             region_.Add(pixels);
         }
-        check_.Asked(pixels);
+        check_.Asked(pixels, counts_);
         gate_.RequestDraw();
         if (!gate_.MayDraw())
         {

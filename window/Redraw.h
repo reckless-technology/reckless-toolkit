@@ -33,6 +33,9 @@ struct RedrawCounts
     std::uint64_t checked_frames{0}; ///< frames at which the views' requests were checked
     std::uint64_t unasked_frames{0}; ///< of those, the frames in which a pixel had changed that nobody asked for
     gfx::RectI    last_unasked; ///< the bounding box of such pixels, in the root's pixels, the last time there were any
+    std::uint64_t asked{0};     ///< requests to paint again handed to the window's check while it was on
+    std::uint64_t most_asked{0};      ///< the most requests the check has held for one check (RedrawCheck::kMostAsked)
+    std::uint64_t asked_overflows{0}; ///< times the check dropped its requests because it held kMostAsked
 };
 
 /** The environment variable that keeps every window on one bounding rectangle whatever its owner asks, as

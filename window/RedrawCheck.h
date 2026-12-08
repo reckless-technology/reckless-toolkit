@@ -55,19 +55,24 @@ class RedrawCheck
     /** A request to paint again, kept for the next check while the check is on. A request that would make the check
         hold more than kMostAsked drops them all instead and starts the check again (Restart), so the next check only
         keeps a raster and no pixel is reported unasked across the gap.
-        @param pixels  the part asked for, in the surface's pixels */
-    void Asked(gfx::RectI pixels)
+        @param pixels  the part asked for, in the surface's pixels
+        @param counts  the window's counts: asked and most_asked for every request kept, asked_overflows for a drop
+                       (what kMostAsked is measured from) */
+    void Asked(gfx::RectI pixels, RedrawCounts &counts)
     {
         if (every_ <= 0)
         {
             return;
         }
+        ++counts.asked;
         if (asked_.size() >= kMostAsked)
         {
+            ++counts.asked_overflows;
             Restart();
             return;
         }
         asked_.push_back(pixels);
+        counts.most_asked = std::max<std::uint64_t>(counts.most_asked, asked_.size());
     }
 
     /** @return how many requests the check holds for its next check; never more than kMostAsked */
