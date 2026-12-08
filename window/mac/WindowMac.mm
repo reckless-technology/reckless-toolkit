@@ -477,7 +477,7 @@ class MacSurface : public view::Host
             {
                 const CGFloat backing =
                     [[view_ window] backingScaleFactor] > 0 ? [[view_ window] backingScaleFactor] : 2.0;
-                check_.Asked(DevicePixels(area, static_cast<float>(backing) * scale_));
+                check_.Asked(DevicePixels(area, static_cast<float>(backing) * scale_), counts_);
             }
         }
         if (!gate_.MayDraw())

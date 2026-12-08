@@ -603,7 +603,7 @@ class LinuxSurface : public view::Host
     {
         const gfx::RectI pixels = ToPixels(area);
         region_.Add(pixels);
-        check_.Asked(pixels);
+        check_.Asked(pixels, counts_);
     }
 
     /** Whether a view's request is cut to what shows of it: while the window keeps a list of rectangles.

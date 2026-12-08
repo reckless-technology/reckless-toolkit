@@ -68,10 +68,10 @@ class Scene
         return check.AfterPaint(root, scale, width, height, counts);
     }
 
-    /** A request of the root's, as a window hands it on: in the surface's pixels. */
-    void Asked(RedrawCheck &check, RectI design) const
+    /** A request of the root's, as a window hands it on: in the surface's pixels, with the window's counts. */
+    void Asked(RedrawCheck &check, RectI design)
     {
-        check.Asked(window::DevicePixels(design, scale));
+        check.Asked(window::DevicePixels(design, scale), counts);
     }
 
     float        scale;
@@ -192,12 +192,19 @@ TEST(RedrawCheck, HoldsNoMoreRequestsThanItsBoundAndThenStartsAgain)
         scene.Asked(check, scene.b.bounds());
     }
     EXPECT_EQ(check.AskedCount(), RedrawCheck::kMostAsked) << "held up to the bound";
+    EXPECT_EQ(scene.counts.most_asked, RedrawCheck::kMostAsked);
+    EXPECT_EQ(scene.counts.asked_overflows, 0u) << "reaching the bound is not passing it";
     for (std::size_t request = 0; request < 3 * RedrawCheck::kMostAsked; ++request)
     {
         scene.Asked(check, scene.b.bounds());
         ASSERT_LE(check.AskedCount(), RedrawCheck::kMostAsked) << "at request " << request;
     }
     EXPECT_LE(check.AskedCount(), RedrawCheck::kMostAsked);
+    EXPECT_EQ(scene.counts.asked, 4 * RedrawCheck::kMostAsked) << "every request counted, kept or not";
+    EXPECT_EQ(scene.counts.most_asked, RedrawCheck::kMostAsked) << "never more held than the bound";
+    // The first request past a full check drops it, the next kMostAsked fill it again, and so on: three drops in
+    // 3 x kMostAsked requests
+    EXPECT_EQ(scene.counts.asked_overflows, 3u);
     EXPECT_TRUE(scene.AfterPaint(check));
     EXPECT_EQ(scene.counts.checked_frames, 2u);
     EXPECT_EQ(scene.counts.unasked_frames, 0u) << "the check started again, so it only kept a raster";
@@ -217,6 +224,27 @@ TEST(RedrawCheck, KeepsNoRequestsWhileOff)
         scene.Asked(check, scene.a.bounds());
     }
     EXPECT_EQ(check.AskedCount(), 0u);
+    EXPECT_EQ(scene.counts.asked, 0u) << "a check that is off counts nothing";
+    EXPECT_EQ(scene.counts.most_asked, 0u);
+    EXPECT_EQ(scene.counts.asked_overflows, 0u);
+}
+
+TEST(RedrawCheck, CountsEveryRequestAndTheMostHeldForOneCheck)
+{
+    Scene       scene;
+    RedrawCheck check;
+    check.SetEvery(1);
+    ASSERT_TRUE(scene.AfterPaint(check));
+    scene.Asked(check, scene.a.bounds());
+    scene.Asked(check, scene.b.bounds());
+    scene.Asked(check, scene.a.bounds());
+    EXPECT_EQ(scene.counts.asked, 3u);
+    EXPECT_EQ(scene.counts.most_asked, 3u);
+    ASSERT_TRUE(scene.AfterPaint(check)) << "a check lets its requests go";
+    scene.Asked(check, scene.b.bounds());
+    EXPECT_EQ(scene.counts.asked, 4u) << "the count runs on across checks";
+    EXPECT_EQ(scene.counts.most_asked, 3u) << "the most held for one check, not the last";
+    EXPECT_EQ(scene.counts.asked_overflows, 0u);
 }
 
 TEST(RedrawCheck, AskingAgainStartsItAgain)

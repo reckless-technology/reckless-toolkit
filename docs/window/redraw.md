@@ -65,7 +65,9 @@ own host answers, so the tree inside a zoom is cut, and its scaled request is cu
 `RedrawRequest` asks for `Redraw::kBoundingRectangle` (the default, what every window did) or `Redraw::kRectangles`,
 and for a check every `check_every` painted frames (0 for never). `RedrawCounts` is what a window has painted: frames,
 rectangles, pixels, the frames checked and, of those, the frames in which a pixel changed that nobody asked for, with
-the bounding box of the last such pixels. The counts are meant to be kept in both modes, so an app measures before and
+the bounding box of the last such pixels. While the check is on it also counts the requests handed to it (`asked`), the
+most it held for one check (`most_asked`) and the times it dropped them at its bound (`asked_overflows`), which is
+what the bound below is measured from. The counts are meant to be kept in both modes, so an app measures before and
 after with the same numbers.
 
 ## The two promises, and the check of each
@@ -158,7 +160,9 @@ The requests it keeps are bounded (`RedrawCheck::kMostAsked`, 4,096): a window t
 or minimized, would otherwise grow the list for as long as its views ask, about 60 a second for each changing view. A
 request past the bound drops them all and starts the check again, as a whole paint does, so the next check only keeps a
 raster and no pixel is reported unasked across the gap. The number is a placeholder, still to be measured from a busy
-playing view, as requests per second times the longest gap worth checking across.
+playing view, as requests per second times the longest gap worth checking across: with the check on, the window's
+counts give the requests (`asked`), the most held between two checks (`most_asked`) and the drops at the bound
+(`asked_overflows`), and an app that logs them once a second gives the rate.
 
 ## macOS
 
@@ -235,7 +239,7 @@ whole raster. No default changes, and nothing here is a finding for [gpu-drawing
 | A request is cut to what shows, only where the host says so; a zoom answers as its host | `tests/test_dirty_region.cpp` |
 | The list paints its rectangles and nothing else, at four scales | `skia/tests/test_retained_picture.cpp` |
 | The check finds a view that asks for too little | `skia/tests/test_retained_picture.cpp` |
-| The window's own check counts a change nobody asked for, in design pixels at whole and fractional scales; keeps requests between its checks; a whole paint starts it again | `skia/tests/test_redraw_check.cpp` |
+| The window's own check counts a change nobody asked for, in design pixels at whole and fractional scales; keeps requests between its checks; a whole paint starts it again; counts every request, the most held for one check and the drops at the bound | `skia/tests/test_redraw_check.cpp` |
 | A window not asked paints one bounding rectangle, and what a whole paint draws | `skia/tests/test_redraw_window.cpp` |
 | A window asked paints the two views; `SetRedraw({})` and the environment's `bounding` put it back | `skia/tests/test_redraw_window.cpp` |
 | An `Expose` paints that strip; a show paints the whole window once | `skia/tests/test_redraw_window.cpp` |
