@@ -288,6 +288,16 @@ struct Scene
         picture->Paint();
     }
 
+    // The members go in reverse: the picture and the host first, then the plate, which leaves the ground and repaints
+    // through the ground's host. Detached here, that repaint reaches no host that is already gone.
+    ~Scene()
+    {
+        ground.SetHost(nullptr);
+    }
+
+    Scene(const Scene &)            = delete;
+    Scene &operator=(const Scene &) = delete;
+
     Plate                            ground;
     Plate                            plate;
     PictureHost                      host;
