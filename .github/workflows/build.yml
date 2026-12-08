@@ -188,6 +188,57 @@ jobs:
           RECKLESS_REQUIRE_WINDOW: 1
         run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-toolkit --output-on-failure -L '^window$'
 
+  # gcc 13 at -O2 under AddressSanitizer and UndefinedBehaviorSanitizer, the toolkit's own -Werror warnings on. The Release
+  # job above never sees a warning that only a sanitizer build raises (the false -Warray-bounds in JackDevice.cpp, #177,
+  # failed a consumer's sanitizer build and no toolkit job), and never a memory or undefined-behavior error the suites
+  # trip over. Every target builds, the ALSA and JACK back ends among them (the headers come from the same script the
+  # Linux job runs). The sanitizer flags are on every compile and link, third-party code's included; the warning flags
+  # are on the toolkit's own targets only (reckless_warnings), as in every other job. Any report ends the process, so
+  # fails the test; nothing is suppressed.
+  sanitizers:
+    name: Linux (gcc, ASan and UBSan)
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:print_stacktrace=1:detect_leaks=1:strict_string_checks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          clean: false
+      - name: Toolchain
+        id: cpp
+        uses: ./.github/actions/cpp
+        with:
+          gui: "true"
+      # Only for the ALSA and JACK headers (and dbus), so those back ends compile. The device suites are left out of this
+      # job below, so the loopback card the script loads goes unused.
+      - name: ALSA and JACK headers
+        run: tools/audio-test-devices.sh
+      - name: Configure
+        run: >
+          cmake -S . -B build/ci-sanitizers -G Ninja -DRECKLESS_TOOLKIT_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+          "-DFETCHCONTENT_BASE_DIR=${{ steps.cpp.outputs.deps }}"
+          "-DCMAKE_CXX_FLAGS=-O2 -fsanitize=address,undefined -fno-omit-frame-pointer"
+          "-DCMAKE_C_FLAGS=-O2 -fsanitize=address,undefined -fno-omit-frame-pointer"
+          "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"
+          "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined"
+      - name: Build
+        run: cmake --build build/ci-sanitizers -j ${{ steps.cpp.outputs.jobs }}
+      # Every suite that needs no audio device and no display: the CTest label `window` is the windowed ones (below), and
+      # `audio_devices` is the device suite, which opens real ALSA and JACK devices and takes minutes (the Linux job runs
+      # it; a sanitizer's slowdown would only make it slower and the hosted kernel may have no loopback card).
+      - name: Test
+        run: ctest --test-dir build/ci-sanitizers --output-on-failure -j "$(nproc)" -LE '^window$' -E '^audio_devices$'
+      - name: Test the windows on a display (xvfb-run)
+        env:
+          RECKLESS_REQUIRE_WINDOW: 1
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-sanitizers --output-on-failure -L '^window$'
+
   windows:
     name: Windows (MSVC)
     needs: changes
@@ -524,7 +575,7 @@ jobs:
   # others' results.
   ci:
     name: CI
-    needs: [changes, linux, windows, macos, minimal, consumers, coverage, format, doxygen]
+    needs: [changes, linux, sanitizers, windows, macos, minimal, consumers, coverage, format, doxygen]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
