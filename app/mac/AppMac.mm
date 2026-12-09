@@ -1195,6 +1195,15 @@ class MacPlatform final : public AppPlatform
 
     void SetOpenFilesHandler(std::function<void(const std::vector<std::string> &paths)> handler) override
     {
+        if (handler)
+        {
+            // AppKit takes a program's command-line arguments that do not begin with "-" as documents to open, and
+            // would hand them to the open-file events answered here; an app that asks for opened files reads its own
+            // command line (AppOptions::unknown), so it got each file twice, and an option's value as a document
+            // (#182). AppKit reads this as the loop starts, which is after this call. A document opened from the
+            // Finder, the Dock or `open` comes as an Apple event, not an argument, and still arrives.
+            [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen" : @"NO"}];
+        }
         delegate_->wants_open_files = static_cast<bool>(handler);
         // AppKit asks its delegate which calls it answers when the delegate is set, so it is set again now that this
         // has changed: the open-file events are answered only once the app has asked for them.

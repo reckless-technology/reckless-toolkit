@@ -914,7 +914,7 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
         # window's keyDown on macOS.
         set(app_menu_sources tests/test_app_menu.cpp)
         if(APPLE)
-            list(APPEND app_menu_sources tests/test_app_menu_mac.mm)
+            list(APPEND app_menu_sources tests/test_app_menu_mac.mm tests/test_app_open_files_mac.mm)
         endif()
         add_executable(reckless_app_menu_test ${app_menu_sources})
         target_link_libraries(reckless_app_menu_test PRIVATE reckless_app_platform reckless_toolkit_test_support
