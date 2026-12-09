@@ -38,7 +38,7 @@ doxygen Doxyfile                                                                
 Build trees are directories under `build/`: `release`, `debug` (RelWithDebInfo), `tests`, `cov`, and CI's
 `ci-toolkit`, `ci-toolkit-minimal`, `ci-toolkit-cov` and `ci-toolkit-consumers`. Run long builds detached with `-j 16`
 and write their logs to the session's scratchpad, never into the repository. `tools/setup-dev.ps1` /
-`tools/setup-dev.sh` (`-Check` / `--check` reports only) install the compiler, CMake, Ninja, clang-format 22.1.8 and
+`tools/setup-dev.sh` (`-Check` / `--check` reports only) install the compiler, CMake, Ninja, clang-format 23.1.5 and
 gcovr and set `core.hooksPath .githooks`.
 
 ## Rules
@@ -69,7 +69,7 @@ gcovr and set `core.hooksPath .githooks`.
 
 ## Commits and pull requests
 
-Naming, clang-format 22.1.8 and identity are the practice skills'; the pre-commit hook checks the staged format and
+Naming, clang-format 23.1.5 and identity are the practice skills'; the pre-commit hook checks the staged format and
 identity, and CI's `clang-format` job checks the tree. **Commit messages**: an imperative subject, a body that says why,
 and a `Co-Authored-By: Claude <model> <noreply@anthropic.com>` trailer. **Dependabot's commits must be made again under
 Jonny's identity before they can merge** ([docs/ci.md](docs/ci.md)).
