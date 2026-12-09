@@ -532,9 +532,10 @@ RECKLESS_MIDI_KEYBOARD="Impact LX88+ MIDI1" build/tests/reckless_audio_device_te
 
 The cable carries quiet noise, 30 dB under full scale, on the patched outputs alone; set the inputs' gain so it comes
 back well over the noise floor and well under clipping (about -2 dB through a UMC1820 at its lowest gain). The
-terminal the suite runs in needs the microphone (System Settings, Privacy and Security): an input it is refused records
-exact silence rather than failing, which the loop then fails on. A Mac with its lid shut and a display attached hands
-the built-in microphone's input over as silence too.
+terminal the suite runs in needs the microphone (System Settings, Privacy and Security): refused, the stream opens its
+outputs alone and says so (`StreamFormat::input_access`, toolkit #184), and the loop then has no input to fail on.
+The suite's own tests of that answer the permission with a stand-in, so they never ask the person at the machine. A Mac
+with its lid shut and a display attached hands the built-in microphone's input over as silence too.
 
 Look for, in each run: the loop's delay through the cable against two blocks and the latency the API reports; both
 channels' 64-tap fit at 0.9995 or better; every burst through silence at the first one's delay to a hundredth of a

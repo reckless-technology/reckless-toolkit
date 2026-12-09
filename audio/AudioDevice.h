@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "MicrophoneAccess.h"
 #include "RealtimeThread.h"
 
 namespace reckless::audio
@@ -219,6 +220,13 @@ struct StreamFormat
        was free, nothing was reserved or the back end does not reserve: the thing a product tells its person when it
        took a card from a sound server. Appended after the older members. */
     std::string reserved_from;
+
+    /** What the system allowed the inputs the stream asked for: kGranted where they opened, or none were asked. Any
+        other answer (macOS's microphone permission, MicrophoneAccess.h) means the stream opened its outputs alone,
+        `input_channels` 0, so playback runs and the inputs record no silence; MicrophoneRefusal words it. kUndecided:
+        the system is asking, and AudioCallback::InputAccessAnswered tells the answer. Appended after the older
+        members. */
+    MicrophoneAccess input_access{MicrophoneAccess::kGranted};
 };
 
 /** What runs a stream. */
@@ -264,6 +272,16 @@ class AudioCallback
         in Start, on ALSA and Windows Audio). */
     virtual void StreamThreadStarted() noexcept
     {
+    }
+
+    /** Any thread, the system's: the answer to the question a stream asked when it opened without its inputs because
+        the app's permission to record was undecided (StreamFormat::input_access kUndecided). kGranted: the inputs can
+        be had now, by opening the stream again - from the message thread, so post it there; never Close or Open from
+        here. Called at most once a stream, and never once the stream that asked is closed: Close waits for a call that
+        is under way. The default does nothing. */
+    virtual void InputAccessAnswered(MicrophoneAccess access) noexcept
+    {
+        static_cast<void>(access);
     }
 };
 

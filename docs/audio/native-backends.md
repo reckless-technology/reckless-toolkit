@@ -454,6 +454,25 @@ and no bus, no library or no answer leaves the open as it always was. `StreamFor
 that yielded. [device-reservation.md](device-reservation.md) is the design, with the decisions, the sentences and what
 was measured.
 
+## The microphone permission (macOS)
+
+Every audio input on macOS, an interface's as much as the built-in microphone, is behind the app's microphone
+permission. Refused, CoreAudio opens the inputs anyway and every sample is silence, which a person would take for a dead
+cable. So the CoreAudio back end reads the permission (`audio/MicrophoneAccess.h`, the system's answers in
+`audio/mac/MicrophoneAccess.mm`) when a stream with inputs is opened (toolkit #184):
+
+- **Granted**: the stream opens as asked.
+- **Refused or restricted**: the stream opens its outputs alone, so playback runs, and `StreamFormat::input_access`
+  says why; `MicrophoneRefusal` words it, with where to allow it where the person can.
+- **Undecided**: the same, and the back end asks without waiting: macOS shows its question, and the answer is told to
+  `AudioCallback::InputAccessAnswered`, on a queue of the system's, unless the stream has closed first (Close waits
+  for an answer being told). Granted, the product opens the stream again, from its message thread, to have the inputs.
+
+A stream with outputs alone never asks. The permission is read afresh at every open, so one allowed later in System
+Settings takes effect the next time the device is chosen. A test answers in the system's place with
+`ScopedMicrophoneAccessStandIn`. Windows Audio refuses a stream it is denied (`E_ACCESSDENIED`) with the reason, as
+before; it has no outputs-alone fallback.
+
 ## A device in use is listed, as busy
 
 ALSA's `Devices()` used to drop a PCM that would not open ("in use since before the program started"), so a card the

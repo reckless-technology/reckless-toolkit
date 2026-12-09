@@ -18,7 +18,10 @@
 // wherever their headers are), so a build that silently loses one fails here.
 #include "devices/DeviceSuite.h"
 
+#include <functional>
+
 #include "ChannelNames.h"
+#include "MicrophoneAccess.h"
 #include "MidiOutputSender.h"
 #include "RealtimeThreadScope.h"
 
@@ -1055,6 +1058,184 @@ TEST_P(AudioDevices, RefusesADeviceThatIsNotThereAndOpensTheNextOne)
         .Row("then the test device", Str(after.callbacks()) + " callbacks")
         .Print();
     EXPECT_GT(after.callbacks(), 0);
+}
+
+// ---- CoreAudio: the microphone permission --------------------------------------------------------------------------
+
+namespace
+{
+using reckless::audio::MicrophoneAccess;
+
+/** A stream's callback that plays silence and counts what the microphone-permission tests judge: the callbacks, those
+    that carried inputs, and the answers told. */
+class AccessRecorder final : public AudioCallback
+{
+  public:
+    void Process(const float *const *inputs, int input_channels, float *const *outputs, int output_channels, int frames,
+                 std::int64_t, bool) noexcept override
+    {
+        for (int channel = 0; channel < output_channels; ++channel)
+        {
+            std::fill(outputs[channel], outputs[channel] + frames, 0.0f);
+        }
+        callbacks_.fetch_add(1, std::memory_order_relaxed);
+        if (inputs != nullptr || input_channels > 0)
+        {
+            with_inputs_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    void StreamFailed() noexcept override
+    {
+    }
+
+    void InputAccessAnswered(MicrophoneAccess access) noexcept override
+    {
+        last_answer_.store(access, std::memory_order_relaxed);
+        answers_.fetch_add(1, std::memory_order_release);
+    }
+
+    int callbacks() const
+    {
+        return callbacks_.load(std::memory_order_relaxed);
+    }
+
+    int with_inputs() const
+    {
+        return with_inputs_.load(std::memory_order_relaxed);
+    }
+
+    int answers() const
+    {
+        return answers_.load(std::memory_order_acquire);
+    }
+
+    MicrophoneAccess last_answer() const
+    {
+        return last_answer_.load(std::memory_order_relaxed);
+    }
+
+  private:
+    std::atomic<int>              callbacks_{0};
+    std::atomic<int>              with_inputs_{0};
+    std::atomic<int>              answers_{0};
+    std::atomic<MicrophoneAccess> last_answer_{MicrophoneAccess::kGranted};
+};
+
+/** The first device CoreAudio lists with inputs, empty where none has any.
+    @param devices  the listing
+    @return         its name */
+std::string AnInputDevice(const std::vector<DeviceInfo> &devices)
+{
+    for (const DeviceInfo &info : devices)
+    {
+        if (info.input_channels > 0)
+        {
+            return info.name;
+        }
+    }
+    return {};
+}
+} // namespace
+
+// A stream that asks for inputs the app may not record from opens its outputs alone and plays, saying why: refused,
+// nothing is asked. The permission is a stand-in's, so no test asks the person at the machine (toolkit #184).
+TEST_P(AudioDevices, PlaysWithoutItsInputsWhenTheMicrophoneIsRefused)
+{
+    if (api_ != "CoreAudio")
+    {
+        GTEST_SKIP() << "the microphone permission is macOS's alone";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const std::string input = AnInputDevice(system_->Devices());
+    if (input.empty())
+    {
+        GTEST_SKIP() << "CoreAudio lists no device with inputs here";
+    }
+    int                                                  asked = 0;
+    const reckless::audio::ScopedMicrophoneAccessStandIn stand_in(
+        {MicrophoneAccess::kRefused, [&asked](std::function<void(MicrophoneAccess)>) { ++asked; }});
+
+    StreamRequest request = RequestFor(device, false);
+    request.input_device  = input;
+    request.input_count   = 1;
+    AccessRecorder recorder;
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError();
+    const reckless::audio::StreamFormat format = system_->Format();
+    ASSERT_TRUE(system_->Start()) << system_->LastError();
+    RunFor(0.3);
+    system_->Stop();
+    system_->Close();
+    Table(api_ + ": a refused microphone")
+        .Row("the input asked", input)
+        .Row("opened", Str(format.output_channels) + " outputs, " + Str(format.input_channels) + " inputs")
+        .Row("callbacks", Str(recorder.callbacks()) + ", " + Str(recorder.with_inputs()) + " with inputs")
+        .Print();
+    EXPECT_EQ(format.input_access, MicrophoneAccess::kRefused);
+    EXPECT_EQ(format.input_channels, 0);
+    EXPECT_EQ(format.output_channels, device.channels);
+    EXPECT_GT(recorder.callbacks(), 0) << "a refused microphone stopped playback";
+    EXPECT_EQ(recorder.with_inputs(), 0);
+    EXPECT_EQ(asked, 0) << "a refusal is not asked again";
+}
+
+// Undecided, the stream opens its outputs at once and asks, without waiting for the answer, which its callback is
+// told; a stream closed before the answer is not told it.
+TEST_P(AudioDevices, OpensItsOutputsAtOnceAndAsksWhenTheMicrophoneIsUndecided)
+{
+    if (api_ != "CoreAudio")
+    {
+        GTEST_SKIP() << "the microphone permission is macOS's alone";
+    }
+    const TestDevice device = Find();
+    RECKLESS_NEED_TEST_DEVICE(device);
+    const std::string input = AnInputDevice(system_->Devices());
+    if (input.empty())
+    {
+        GTEST_SKIP() << "CoreAudio lists no device with inputs here";
+    }
+    std::vector<std::function<void(MicrophoneAccess)>>   questions; // asked, never answered by the stand-in itself
+    const reckless::audio::ScopedMicrophoneAccessStandIn stand_in(
+        {MicrophoneAccess::kUndecided,
+         [&questions](std::function<void(MicrophoneAccess)> answered) { questions.push_back(std::move(answered)); }});
+
+    StreamRequest request = RequestFor(device, false);
+    request.input_device  = input;
+    request.input_count   = 1;
+    AccessRecorder recorder;
+    ASSERT_TRUE(system_->Open(request, recorder)) << system_->LastError(); // returns with the question unanswered
+    const reckless::audio::StreamFormat format = system_->Format();
+    ASSERT_TRUE(system_->Start()) << system_->LastError();
+    RunFor(0.3);
+    ASSERT_EQ(questions.size(), 1U) << "an undecided permission is asked once";
+    EXPECT_EQ(recorder.answers(), 0);
+    std::thread system_queue([&questions] { questions.front()(MicrophoneAccess::kGranted); });
+    system_queue.join();
+    const int told_open = recorder.answers();
+    system_->Stop();
+    system_->Close();
+
+    // A second stream asks again, and is closed before the answer comes: no one is told.
+    AccessRecorder closed_first;
+    ASSERT_TRUE(system_->Open(request, closed_first)) << system_->LastError();
+    system_->Close();
+    ASSERT_EQ(questions.size(), 2U);
+    questions.back()(MicrophoneAccess::kGranted);
+
+    Table(api_ + ": an undecided microphone")
+        .Row("the input asked", input)
+        .Row("opened", Str(format.output_channels) + " outputs, " + Str(format.input_channels) + " inputs")
+        .Row("callbacks before the answer", Str(recorder.callbacks()))
+        .Row("answers told", Str(told_open) + " open, " + Str(closed_first.answers()) + " after closing")
+        .Print();
+    EXPECT_EQ(format.input_access, MicrophoneAccess::kUndecided);
+    EXPECT_EQ(format.input_channels, 0);
+    EXPECT_GT(recorder.callbacks(), 0) << "an undecided microphone held playback back";
+    EXPECT_EQ(recorder.with_inputs(), 0);
+    EXPECT_EQ(told_open, 1);
+    EXPECT_EQ(recorder.last_answer(), MicrophoneAccess::kGranted);
+    EXPECT_EQ(closed_first.answers(), 0) << "a closed stream was told an answer";
 }
 
 // ---- Each API: an xrun ---------------------------------------------------------------------------------------------
