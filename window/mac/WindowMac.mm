@@ -1065,9 +1065,9 @@ class MacSurface : public view::Host
     VisibilityGate gate_; ///< whether the window may draw and be given frames, by what AppKit says of it.
 
     // What the window keeps to paint again (SetRedraw), in the root's coordinates: **nothing until it is asked**.
-    Redraw      redraw_{Redraw::kBoundingRectangle}; ///< how the window keeps it
-    DirtyRegion region_{1};      ///< the parts of the CPU raster to paint again, while the window keeps a list
-    gfx::RectI  gpu_dirty_;      ///< the part of the root to paint again on the GPU while the window has not
+    Redraw       redraw_{Redraw::kBoundingRectangle}; ///< how the window keeps it
+    DirtyRegion  region_{1};     ///< the parts of the CPU raster to paint again, while the window keeps a list
+    gfx::RectI   gpu_dirty_;     ///< the part of the root to paint again on the GPU while the window has not
                                  ///< asked for a list; empty for none
     DirtyRegion  gpu_region_{1}; ///< the parts of the GPU's surface to paint again, while the window keeps a list
     RedrawCounts counts_;        ///< what the window has painted, in both modes

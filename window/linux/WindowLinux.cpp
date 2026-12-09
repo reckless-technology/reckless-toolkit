@@ -1210,14 +1210,14 @@ class LinuxSurface : public view::Host
     int               pixel_height_{1}; ///< the raster's height, in pixels
     DirtyRegion       region_{1};       ///< the parts of the raster to draw and put on screen again, in pixels: one
                                         ///< bounding rectangle until the window is asked for a list
-    Redraw         redraw_{Redraw::kBoundingRectangle}; ///< how it is kept (SetRedraw)
-    RedrawCheck    check_;                    ///< the window's own check of the views' requests, off until asked
-    RedrawCounts   counts_;                   ///< what has been painted
-    bool           released_{false};          ///< true once Release ran: nothing of the surface reaches the display
-    VisibilityGate gate_;                     ///< whether the window may draw and be given frames, by what X says of it
-    bool           is_fully_obscured_{false}; ///< the last VisibilityNotify said fully obscured
-    ::Window       iconic_window_{0};         ///< the window whose iconic state hides this one: the host's; 0 for none
-    bool           popup_does_not_watch_{false}; ///< a popup is shown by its opener, and tracks nothing
+    Redraw            redraw_{Redraw::kBoundingRectangle}; ///< how it is kept (SetRedraw)
+    RedrawCheck       check_;           ///< the window's own check of the views' requests, off until asked
+    RedrawCounts      counts_;          ///< what has been painted
+    bool              released_{false}; ///< true once Release ran: nothing of the surface reaches the display
+    VisibilityGate    gate_;            ///< whether the window may draw and be given frames, by what X says of it
+    bool              is_fully_obscured_{false}; ///< the last VisibilityNotify said fully obscured
+    ::Window          iconic_window_{0}; ///< the window whose iconic state hides this one: the host's; 0 for none
+    bool              popup_does_not_watch_{false}; ///< a popup is shown by its opener, and tracks nothing
 
   private:
     /** The atoms XDND names its messages and its selection by, interned once by AcceptDrops. */
