@@ -278,7 +278,8 @@ class AudioCallback
         the app's permission to record was undecided (StreamFormat::input_access kUndecided). kGranted: the inputs can
         be had now, by opening the stream again - from the message thread, so post it there; never Close or Open from
         here. Called at most once a stream, and never once the stream that asked is closed: Close waits for a call that
-        is under way. The default does nothing. */
+        is under way. The default does nothing.
+        @param access  the answer: kGranted, kRefused or kRestricted */
     virtual void InputAccessAnswered(MicrophoneAccess access) noexcept
     {
         static_cast<void>(access);
