@@ -468,8 +468,10 @@ cable. So the CoreAudio back end reads the permission (`audio/MicrophoneAccess.h
   `AudioCallback::InputAccessAnswered`, on a queue of the system's, unless the stream has closed first (Close waits
   for an answer being told). Granted, the product opens the stream again, from its message thread, to have the inputs.
 
-A stream with outputs alone never asks. The permission is read afresh at every open, so one allowed later in System
-Settings takes effect the next time the device is chosen. A test answers in the system's place with
+A stream with outputs alone never asks. The permission is read afresh at every open, but a refusal lifted in System
+Settings while the app runs does not reach the running process (macOS keeps it there, which is why it offers Quit &
+Reopen): choosing the device again stays refused, and the refusal's sentence says to quit and reopen the app. Only an
+undecided app's first answer opens the inputs in place. A test answers in the system's place with
 `ScopedMicrophoneAccessStandIn`. Windows Audio refuses a stream it is denied (`E_ACCESSDENIED`) with the reason, as
 before; it has no outputs-alone fallback.
 

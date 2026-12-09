@@ -13,7 +13,9 @@ namespace reckless::audio
     the inputs anyway and every sample would be silence. So the CoreAudio back end reads it where a stream with inputs
     is opened (mac/CoreAudioDevice.cpp) and, where it is not granted, opens the stream's outputs alone and says why in
     StreamFormat::input_access; undecided, it asks without waiting, and AudioCallback::InputAccessAnswered tells the
-    answer (toolkit #184). Elsewhere it is always granted.
+    answer (toolkit #184). A refusal that is lifted in System Settings while the app runs does not reach it: macOS keeps
+    the answer in the running process, so choosing the device again stays refused and only a restart opens the inputs.
+    Elsewhere it is always granted.
 
     This header is platform-neutral, so the audio suite holds its words on every platform
     (tests/test_microphone_access.cpp); the system's answers are mac/MicrophoneAccess.mm's.
@@ -37,8 +39,8 @@ inline std::optional<std::string> MicrophoneRefusal(MicrophoneAccess access)
         return std::nullopt;
     case MicrophoneAccess::kRefused:
         return std::string("macOS refused this app the microphone, so the audio inputs are not open (playback is): "
-                           "allow it in System Settings, Privacy & Security, Microphone, then choose the device "
-                           "again");
+                           "allow it in System Settings, Privacy & Security, Microphone, then quit and reopen "
+                           "this app");
     case MicrophoneAccess::kRestricted:
         return std::string("macOS does not let this app use the microphone, and this Mac's user cannot change that (a "
                            "device-management profile or Screen Time restricts it), so the audio inputs are not open "
