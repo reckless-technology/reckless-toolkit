@@ -3,6 +3,7 @@
 #include "CoreAudioDevice.h"
 
 #include "ChannelNames.h"
+#include "MicrophoneAccess.h"
 #include "TimeConstraintThread.h"
 
 #include <algorithm>
@@ -542,8 +543,9 @@ class CoreAudioSystem final : public AudioSystem
     {
         Close();
         SetError({});
-        const std::vector<Listed> listed = Enumerate();
-        const Listed             *output = Find(listed, request.output_device, Direction::kOutput);
+        MicrophoneAccess          input_access = MicrophoneAccess::kGranted;
+        const std::vector<Listed> listed       = Enumerate();
+        const Listed             *output       = Find(listed, request.output_device, Direction::kOutput);
         if (output == nullptr || request.output_count <= 0)
         {
             return Refuse("no output device named '" + request.output_device + "' on CoreAudio");
@@ -555,7 +557,7 @@ class CoreAudioSystem final : public AudioSystem
                           std::to_string(request.first_output + 1) + " to " +
                           std::to_string(request.first_output + request.output_count));
         }
-        const bool    with_input = !request.input_device.empty() && request.input_count > 0;
+        bool          with_input = !request.input_device.empty() && request.input_count > 0;
         const Listed *input      = nullptr;
         if (with_input)
         {
@@ -570,6 +572,15 @@ class CoreAudioSystem final : public AudioSystem
                               " input channels, and the stream asks for channels " +
                               std::to_string(request.first_input + 1) + " to " +
                               std::to_string(request.first_input + request.input_count));
+            }
+            // Every input is behind the app's microphone permission: refused, CoreAudio opens the inputs anyway and
+            // each sample is silence. So the stream opens its outputs alone and says why, and playback runs; undecided,
+            // it asks without waiting and tells the answer (toolkit #184).
+            input_access = CurrentMicrophoneAccess();
+            if (input_access != MicrophoneAccess::kGranted)
+            {
+                input      = nullptr;
+                with_input = false;
             }
         }
 
@@ -622,10 +633,15 @@ class CoreAudioSystem final : public AudioSystem
         format_.output_latency_frames = Latency(kAudioObjectPropertyScopeOutput);
         format_.input_latency_frames  = input_places_.empty() ? 0 : Latency(kAudioObjectPropertyScopeInput);
         format_.reported_latency      = format_.output_latency_frames + format_.input_latency_frames;
+        format_.input_access          = input_access;
         callback_.store(&callback, std::memory_order_release);
         failed_.store(false, std::memory_order_relaxed);
         pending_xrun_.store(false, std::memory_order_relaxed);
         open_ = true;
+        if (input_access == MicrophoneAccess::kUndecided)
+        {
+            Ask(callback); // once open, so a stream that failed to open leaves no one to be told
+        }
         return true;
     }
 
@@ -665,6 +681,7 @@ class CoreAudioSystem final : public AudioSystem
 
     void Close() override
     {
+        StopListening();
         Stop();
         Detach();
         if (aggregate_ != kAudioObjectUnknown)
@@ -686,6 +703,45 @@ class CoreAudioSystem final : public AudioSystem
         return open_;
     }
 
+  private:
+    /** Who is told the answer to a question a stream asked: its callback until the stream closes, then no one. Shared
+        with the answer, which may come after the stream, and the system, are gone. */
+    struct AnswerListener
+    {
+        std::mutex     mutex;             ///< held while the callback is told, so Close waits for it
+        AudioCallback *callback{nullptr}; ///< told the answer; null once the stream that asked closed
+    };
+
+    /** Asks for the permission to record without waiting, the answer told to `callback` unless the stream has closed.
+        @param callback  the stream's callback */
+    void Ask(AudioCallback &callback)
+    {
+        listener_           = std::make_shared<AnswerListener>();
+        listener_->callback = &callback;
+        AskForMicrophoneAccess([listener = listener_](MicrophoneAccess access) {
+            const std::lock_guard<std::mutex> lock(listener->mutex);
+            if (listener->callback != nullptr)
+            {
+                listener->callback->InputAccessAnswered(access);
+                listener->callback = nullptr;
+            }
+        });
+    }
+
+    /** No answer is told after this returns, and one being told has been. */
+    void StopListening()
+    {
+        if (listener_)
+        {
+            const std::lock_guard<std::mutex> lock(listener_->mutex);
+            listener_->callback = nullptr;
+        }
+        listener_.reset();
+    }
+
+    std::shared_ptr<AnswerListener> listener_; ///< the open stream's question's listener, if it asked one
+
+  public:
     StreamFormat Format() const override
     {
         return format_;

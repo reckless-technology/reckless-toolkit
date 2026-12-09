@@ -597,9 +597,14 @@ if(RECKLESS_BUILD_AUDIO)
     if(APPLE)
         # CoreAudio, the toolkit's own back end on the HAL (audio/mac/CoreAudioDevice.cpp), and MIDI on CoreMIDI
         # (audio/mac/CoreMidi.cpp).
-        target_sources(reckless_audio_devices PRIVATE audio/mac/CoreAudioDevice.cpp audio/mac/CoreMidi.cpp)
+        # The app's microphone permission (audio/mac/MicrophoneAccess.mm, AVFoundation), read where a stream with
+        # inputs is opened: refused, CoreAudio would open the inputs and record silence.
+        target_sources(reckless_audio_devices PRIVATE audio/mac/CoreAudioDevice.cpp audio/mac/CoreMidi.cpp
+                                                      audio/mac/MicrophoneAccess.mm)
+        set_source_files_properties(audio/mac/MicrophoneAccess.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         target_link_libraries(reckless_audio_devices PRIVATE
-            "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation")
+            "-framework CoreAudio" "-framework CoreMIDI" "-framework CoreFoundation" "-framework AVFoundation"
+            "-framework Foundation")
         target_compile_definitions(reckless_audio_devices PRIVATE RECKLESS_AUDIO_COREAUDIO RECKLESS_AUDIO_COREMIDI)
     endif()
     if(WIN32)
@@ -805,13 +810,19 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
                                        tests/test_asio_formats.cpp tests/test_win_midi_formats.cpp
                                        tests/test_core_midi_formats.cpp tests/test_realtime_threads.cpp
                                        tests/test_stream_format.cpp tests/test_channel_names.cpp
-                                       tests/test_midi_output.cpp tests/test_card_reservation.cpp tests/test_desktop_sound.cpp)
+                                       tests/test_midi_output.cpp tests/test_card_reservation.cpp tests/test_desktop_sound.cpp
+                                       tests/test_microphone_access.cpp)
     target_link_libraries(reckless_audio_test PRIVATE reckless_common_audio reckless_audio_realtime
                                                       reckless_card_reservation
                                                       reckless_toolkit_test_support reckless_warnings
                                                       GTest::gtest_main)
     if(WIN32)
         target_link_libraries(reckless_audio_test PRIVATE avrt) # the multimedia scheduler, which the join test calls
+    endif()
+    if(APPLE)
+        # The microphone permission's system answers, which MicrophoneAccess.h's inline functions name on macOS.
+        target_sources(reckless_audio_test PRIVATE audio/mac/MicrophoneAccess.mm)
+        target_link_libraries(reckless_audio_test PRIVATE "-framework AVFoundation" "-framework Foundation")
     endif()
     add_test(NAME audio COMMAND reckless_audio_test)
 
