@@ -60,7 +60,8 @@ struct MicrophoneAccessStandIn
 };
 
 /** The stand-in in force, if any: one per program (an inline function's static is one object in every unit). Set and
-    cleared on the message thread with no stream open, by ScopedMicrophoneAccessStandIn. */
+    cleared on the message thread with no stream open, by ScopedMicrophoneAccessStandIn.
+    @return  the slot, empty where the system answers */
 inline std::optional<MicrophoneAccessStandIn> &MicrophoneAccessStandInSlot()
 {
     static std::optional<MicrophoneAccessStandIn> slot;
@@ -78,6 +79,7 @@ class ScopedMicrophoneAccessStandIn
         MicrophoneAccessStandInSlot() = std::move(stand_in);
     }
 
+    /** The system answers again. */
     ~ScopedMicrophoneAccessStandIn()
     {
         MicrophoneAccessStandInSlot().reset();
@@ -87,13 +89,15 @@ class ScopedMicrophoneAccessStandIn
     ScopedMicrophoneAccessStandIn &operator=(const ScopedMicrophoneAccessStandIn &) = delete;
 };
 
-#if defined(__APPLE__)
-/** macOS's answer now (mac/MicrophoneAccess.mm). Any thread. */
+/** macOS's answer now (mac/MicrophoneAccess.mm, built on macOS alone; call CurrentMicrophoneAccess instead). Any
+    thread.
+    @return  what the system allows */
 MicrophoneAccess SystemMicrophoneAccess();
-/** Asks macOS, which shows its question, and returns at once; `answered` is called once, on a queue of the system's
-    (mac/MicrophoneAccess.mm). */
+
+/** Asks macOS, which shows its question, and returns at once (mac/MicrophoneAccess.mm, built on macOS alone; call
+    AskForMicrophoneAccess instead).
+    @param answered  called once with the answer, on a queue of the system's */
 void AskSystemForMicrophoneAccess(std::function<void(MicrophoneAccess)> answered);
-#endif
 
 /** The app's permission to record now: the stand-in's where one is in force, else the system's; kGranted where the
     platform has no such permission. Any thread.

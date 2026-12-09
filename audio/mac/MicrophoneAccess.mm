@@ -9,7 +9,9 @@ namespace reckless::audio
 {
 namespace
 {
-/** @return  AVFoundation's answer for audio in the toolkit's words */
+/** AVFoundation's answer for audio in the toolkit's words.
+    @param status  AVFoundation's answer
+    @return        the same answer */
 MicrophoneAccess FromStatus(AVAuthorizationStatus status)
 {
     switch (status)
