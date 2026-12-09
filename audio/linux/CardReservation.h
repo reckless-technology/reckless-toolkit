@@ -52,8 +52,8 @@ struct Result
     Outcome     outcome{Outcome::kNoBus}; ///< what came of it
     std::string holder;                   ///< kRefused: the `ApplicationName` of who would not release it, or empty;
                                           ///< kHeld: of the holder that released it, empty where it was free
-    bool was_displaced{false};            ///< kHeld: true when another holder released the card for this one
-    int  refused_card{-1};                ///< kRefused: the card that was not given up
+    bool        was_displaced{false};     ///< kHeld: true when another holder released the card for this one
+    int         refused_card{-1};         ///< kRefused: the card that was not given up
 };
 
 /** The cards a stream holds on one bus. */
