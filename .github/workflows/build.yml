@@ -496,7 +496,7 @@ jobs:
 
   # ---- Checked whatever changed ----------------------------------------------------------------------------------
 
-  # Every C++ file clang-format clean under the repository's .clang-format, with 22.1.8 from the PyPI wheel (the one
+  # Every C++ file clang-format clean under the repository's .clang-format, with 23.1.5 from the PyPI wheel (the one
   # version every Reckless repository formats with), kept in a venv under the tool cache.
   format:
     name: clang-format
@@ -507,12 +507,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           clean: false
-      - name: clang-format 22.1.8
+      - name: clang-format 23.1.5
         run: |
-          venv="$RUNNER_TOOL_CACHE/clang-format-22.1.8"
+          venv="$RUNNER_TOOL_CACHE/clang-format-23.1.5"
           if [ ! -x "$venv/bin/clang-format" ]; then
             python3 -m venv "$venv"
-            "$venv/bin/pip" install --quiet 'clang-format==22.1.8'
+            "$venv/bin/pip" install --quiet 'clang-format==23.1.5'
           fi
           "$venv/bin/clang-format" --version
           files=$(git ls-files -- '*.h' '*.cpp' '*.mm' || true)

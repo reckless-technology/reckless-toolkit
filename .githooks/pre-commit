@@ -23,17 +23,18 @@ for role in AUTHOR COMMITTER; do
 done
 
 # Staged C++ must be clean under the repository's .clang-format (vst-plugins', which the toolkit came from) with
-# clang-format 22.1.8, the one version every Reckless repository formats with: another major restyles code 22 leaves
-# alone. The staged content is checked, not the working file, so a file formatted after `git add` needs adding again.
+# clang-format 23.1.5, the one version every Reckless repository formats with: another release restyles code this one
+# leaves alone. The staged content is checked, not the working file, so a file formatted after `git add` needs
+# adding again.
 staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.h' '*.cpp' '*.mm' || true)
 if [ -n "$staged" ]; then
     formatter=$(command -v clang-format || true)
     if [ -z "$formatter" ] && [ -n "${LOCALAPPDATA:-}" ] && [ -x "$LOCALAPPDATA/llvm-tools/clang-format.exe" ]; then
         formatter="$LOCALAPPDATA/llvm-tools/clang-format.exe"
     fi
-    if [ -z "$formatter" ] || ! "$formatter" --version | grep -q 'version 22\.1\.8'; then
-        echo "pre-commit: staged C++ needs clang-format 22.1.8 on the PATH (found: ${formatter:-none})." >&2
-        echo "pre-commit:   tools/setup-dev.sh (tools/setup-dev.ps1 on Windows) installs it: uv tool install clang-format==22.1.8" >&2
+    if [ -z "$formatter" ] || ! "$formatter" --version | grep -q 'version 23\.1\.5'; then
+        echo "pre-commit: staged C++ needs clang-format 23.1.5 on the PATH (found: ${formatter:-none})." >&2
+        echo "pre-commit:   tools/setup-dev.sh (tools/setup-dev.ps1 on Windows) installs it: uv tool install clang-format==23.1.5" >&2
         exit 1
     fi
     bad=""

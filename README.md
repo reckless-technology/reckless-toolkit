@@ -85,7 +85,7 @@ ctest --test-dir build/release -LE "^window$" -E "^audio_devices$"
 ```
 
 `tools/setup-dev.ps1` (Windows) and `tools/setup-dev.sh` (Linux, macOS) install what that needs - the compiler, CMake,
-Ninja, clang-format 22.1.8 and gcovr - and set the git hooks (`core.hooksPath .githooks`); VS Code's "setup
+Ninja, clang-format 23.1.5 and gcovr - and set the git hooks (`core.hooksPath .githooks`); VS Code's "setup
 environment" task runs them. `tools/coverage-windows.ps1` measures coverage natively on Windows, as CI's coverage job
 does on Linux. Configured on its own it sets C++20, the static MSVC runtime and the macOS floor (13.3).
 
@@ -194,4 +194,4 @@ these scripts through the environment of its release job; the scripts never prin
 | `cmake/` | The helpers above and the pins (`ToolkitPins.cmake`). |
 | `docs/` | The documents, every one listed in [docs/index.md](docs/index.md), and `docs/namespaces.dox`, every namespace documented once for Doxygen. |
 | `tools/` | The setup scripts, coverage on Windows, every consumer configured on this checkout (`check-consumers.sh`, CI's `consumers` job), the Linux test devices' setup, the license's reference signer (`licence.py`), the documents' check (`check-docs.py`), the README's filter for Doxygen, and the release signing every product shares (`sign-mac.sh`, `esigner-sign.ps1`, `installer/app.entitlements`; above, under Release signing). |
-| `.githooks/` | `pre-commit` (the one identity, and staged C++ clean under clang-format 22.1.8) and `pre-push` (no push to `main`, no commit under another identity). |
+| `.githooks/` | `pre-commit` (the one identity, and staged C++ clean under clang-format 23.1.5) and `pre-push` (no push to `main`, no commit under another identity). |

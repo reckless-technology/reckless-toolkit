@@ -111,7 +111,7 @@
         },
         {
             "label": "Format: the changed C++",
-            "detail": "clang-format 22.1.8 over every C++ file that differs from main",
+            "detail": "clang-format 23.1.5 over every C++ file that differs from main",
             "type": "shell",
             "command": "git diff --name-only main -- '*.h' '*.cpp' '*.mm' | xargs clang-format -i",
             "problemMatcher": []

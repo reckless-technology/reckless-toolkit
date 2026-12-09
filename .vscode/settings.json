@@ -1,5 +1,5 @@
 {
-    // CMake's presets (CMakePresets.json) configure and build; clang-format 22.1.8 formats (the repository's
+    // CMake's presets (CMakePresets.json) configure and build; clang-format 23.1.5 formats (the repository's
     // .clang-format, vst-plugins').
     "cmake.useCMakePresets": "always",
     "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
