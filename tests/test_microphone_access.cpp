@@ -30,6 +30,10 @@ TEST(MicrophoneAccess, ARefusalSaysTheInputsAreNotOpenAndWhereToAllowThem)
     EXPECT_NE(refused->find("inputs are not open"), std::string::npos) << *refused;
     EXPECT_NE(refused->find("playback is"), std::string::npos) << *refused;
     EXPECT_NE(refused->find("Privacy & Security, Microphone"), std::string::npos) << *refused;
+    EXPECT_NE(refused->find("quit and reopen this app"), std::string::npos)
+        << "a running app keeps the refusal after an allow: " << *refused;
+    EXPECT_EQ(refused->find("choose the device again"), std::string::npos)
+        << "choosing the device again does not lift a refusal: " << *refused;
 
     const std::optional<std::string> undecided = MicrophoneRefusal(MicrophoneAccess::kUndecided);
     ASSERT_TRUE(undecided.has_value());
