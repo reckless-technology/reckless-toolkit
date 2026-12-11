@@ -1,5 +1,6 @@
 // The desktop's sound put back after a card is given back (audio/linux/DesktopSound.h) on an in-memory sound server:
 // no libpulse, no PipeWire, nothing of the desktop's. Every platform runs it.
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,9 @@ class FakeSound final : public SoundServer
     std::vector<Node>        nodes;            ///< the card's nodes now
     std::vector<std::string> log;
     std::string              configured_default{"out"}; ///< the saved choice, which a restore must leave as it is
-    std::string              live_default{"other"};     ///< where streams go now              ///< every set, in order
+    std::string              live_default{"other"};     ///< where streams go now
+    Defaults                 defaults;                  ///< the live default sink and source
+    std::vector<std::string> elsewhere;                 ///< names of nodes on other cards, which exist
 
     bool Connect() override
     {
@@ -33,6 +36,17 @@ class FakeSound final : public SoundServer
     std::vector<Node> NodesOfCard(int) override
     {
         return nodes;
+    }
+
+    Defaults LiveDefaults() override
+    {
+        return defaults;
+    }
+
+    bool HasNode(bool is_sink, const std::string &name) override
+    {
+        static_cast<void>(is_sink);
+        return std::find(elsewhere.begin(), elsewhere.end(), name) != elsewhere.end();
     }
 
     void SetVolumes(const Node &node, const std::vector<std::uint32_t> &volumes) override
@@ -169,5 +183,73 @@ TEST(DesktopSound, RestoresNothingWhereThereIsNoServerOrNothingWasRecorded)
     EXPECT_TRUE(Capture(sound, 2).empty()) << "no server: nothing recorded (and a line logged)";
     sound.has_server = true;
     EXPECT_EQ(Restore(sound, {}, 2, 100).nodes_matched, 0);
+    EXPECT_TRUE(sound.log.empty());
+}
+
+namespace
+{
+/** The interface's input, which is never the default source: the person's default microphone is a webcam's. */
+Node InterfaceSource(const std::string &name)
+{
+    Node node;
+    node.is_sink    = false;
+    node.name       = name;
+    node.profile    = "multichannel-input";
+    node.volumes    = std::vector<std::uint32_t>(10, 65536);
+    node.is_default = false;
+    return node;
+}
+} // namespace
+
+// Taking one card must leave the defaults that were on other cards where they were (issue 595 of Reckless Studio).
+TEST(DesktopSound, PutsTheDefaultMicrophoneOfAnotherCardBackWhenTheReturnedInputTookItOver)
+{
+    FakeSound sound;
+    sound.elsewhere         = {"webcam.mono", "builtin.analog-stereo"};
+    sound.nodes             = {InterfaceSink("out"), InterfaceSource("in")};
+    sound.defaults          = {"out", "webcam.mono"};
+    const Snapshot snapshot = Capture(sound, 2);
+    const Defaults before   = CaptureDefaults(sound);
+    EXPECT_EQ(before.source, "webcam.mono");
+
+    // The card comes back, and the session manager makes its input the default source.
+    sound.nodes    = {InterfaceSink("out.2"), InterfaceSource("in.2")};
+    sound.defaults = {"out.2", "in.2"};
+    Restore(sound, snapshot, 2, 100);
+    sound.log.clear();
+    const std::string said = RestoreDefaults(sound, before, snapshot, 2);
+    ASSERT_EQ(sound.log.size(), 1u) << "only the source, and nothing of the webcam's volume or mute";
+    EXPECT_EQ(sound.log[0], "default webcam.mono");
+    EXPECT_EQ(sound.live_default, "webcam.mono");
+    EXPECT_NE(said.find("webcam.mono"), std::string::npos) << said;
+}
+
+TEST(DesktopSound, LeavesADefaultThePersonMovedToAnotherCardAndADefaultThatWasOnTheCard)
+{
+    FakeSound sound;
+    sound.elsewhere         = {"webcam.mono", "builtin.mic"};
+    sound.nodes             = {InterfaceSink("out"), InterfaceSource("in")};
+    sound.defaults          = {"out", "webcam.mono"};
+    const Snapshot snapshot = Capture(sound, 2);
+    const Defaults before   = CaptureDefaults(sound);
+
+    sound.nodes    = {InterfaceSink("out.2"), InterfaceSource("in.2")};
+    sound.defaults = {"out.2", "builtin.mic"}; // the person chose the built-in microphone meanwhile
+    sound.log.clear();
+    EXPECT_TRUE(RestoreDefaults(sound, before, snapshot, 2).empty());
+    EXPECT_TRUE(sound.log.empty()) << "a default now on another card is the person's choice; the sink was on the card";
+}
+
+TEST(DesktopSound, PutsNothingBackWhereTheRecordedDefaultIsGoneOrNothingWasRecorded)
+{
+    FakeSound sound;
+    sound.nodes             = {InterfaceSource("in")};
+    sound.defaults          = {"", "webcam.mono"};
+    const Snapshot snapshot = Capture(sound, 2);
+    const Defaults before   = CaptureDefaults(sound);
+    sound.nodes             = {InterfaceSource("in.2")};
+    sound.defaults          = {"", "in.2"}; // the webcam was unplugged meanwhile: it is not in `elsewhere`
+    EXPECT_TRUE(RestoreDefaults(sound, before, snapshot, 2).empty());
+    EXPECT_TRUE(RestoreDefaults(sound, Defaults{}, snapshot, 2).empty());
     EXPECT_TRUE(sound.log.empty());
 }
