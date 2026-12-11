@@ -1261,7 +1261,8 @@ TEST_P(AudioDevices, CountsAnXrunAndPlaysOnAfterIt)
     RunFor(0.4);
     const std::int64_t before         = recorder.xruns();
     const std::int64_t before_counted = recorder.callbacks();
-    // A stall of two blocks or 30 ms, whichever is longer: long enough past the block to run any device dry.
+    // A stall of two blocks or 30 ms, whichever is longer: long enough past the block to run dry a device that keeps a
+    // block or two ahead, as the interfaces here do (a driver that keeps 100 ms ahead takes it in its stride).
     const int stall_ms =
         std::max(30, static_cast<int>(std::ceil(2000.0 * static_cast<double>(format.block_size) / format.sample_rate)));
     if (device.xrun_by == reckless::audio::test::XrunBy::kStall)

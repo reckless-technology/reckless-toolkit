@@ -138,6 +138,20 @@ an interface"):
   rate it is the same at 32 frames as at 1024, which is what says it is the converters' own delay and not anything the
   stream does.
 
+A laptop's built-in output (a Realtek codec, Windows 11, exclusive mode at 48 kHz), measured with a renderer of
+nothing but silence and none of this code:
+
+- **A driver may fire its period events in bursts.** Asked for 144 or 256 frames it opened 160 and 256, and fired
+  about 24 period events within 5 ms and then none for about 75 ms, some 13 times a second, while keeping 1,000 to
+  4,900 frames written ahead of its clock's position: the mean interval was exactly one period and nothing ran dry.
+  The back end once took an event more than two and a half periods after the last for an xrun, and so told about 13
+  a second where there were none. **It now tells an underrun by the device's clock** (`IAudioClock`, in
+  `wasapi::RenderUnderruns`): the position past the frames written is the device run dry, told once, as the device
+  plays on without them. Made to sleep 20, 100 and 300 ms at 160 frames, the renderer ran the same driver dry by
+  nothing, 3,796 and 13,145 frames, and each that dried it was told once (at 256 frames the 20 ms one dried it by 193
+  frames, and was told). A stream whose client has no clock still takes the interval. So a stall long enough to dry a device that keeps a block or two ahead, as `CountsAnXrunAndPlaysOnAfterIt`
+  plants, need not dry one that keeps 100 ms.
+
 One fault the hardware found, in the back end, and two in the suite that hid it:
 
 - **ASIO reported the blocks twice.** `ASIOGetLatencies` is measured from the buffer switch, so its two figures already

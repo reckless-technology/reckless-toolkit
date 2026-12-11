@@ -247,6 +247,8 @@ struct Side
     ComPtr<IAudioClient>        client;         ///< the endpoint's audio client
     ComPtr<IAudioRenderClient>  render;         ///< the render service, on the output side
     ComPtr<IAudioCaptureClient> capture;        ///< the capture service, on the input side
+    ComPtr<IAudioClock>         clock;          ///< the render side's clock, which tells an underrun; null without one
+    UINT64                      clock_hertz{0}; ///< the clock's units a second; 0 without a clock
     HANDLE                      event{nullptr}; ///< the endpoint's period event; null where none is used (loopback)
     Encoding                    encoding{Encoding::kFloat32}; ///< the samples' encoding in the endpoint's buffer
     int                         channels{0};                  ///< the device frame's channels
@@ -259,6 +261,8 @@ struct Side
     {
         render.Reset();
         capture.Reset();
+        clock.Reset();
+        clock_hertz = 0;
         client.Reset();
         if (event != nullptr)
         {
@@ -756,6 +760,16 @@ class WasapiSystem final : public AudioSystem
         {
             hr = Events(side);
         }
+        // The clock that tells an underrun (Play); a stream without one falls back on the time between events.
+        if (SUCCEEDED(hr) && FAILED(side.client->GetService(IID_PPV_ARGS(side.clock.GetAddressOf()))))
+        {
+            side.clock.Reset();
+        }
+        if (side.clock != nullptr && (FAILED(side.clock->GetFrequency(&side.clock_hertz)) || side.clock_hertz == 0))
+        {
+            side.clock.Reset();
+            side.clock_hertz = 0;
+        }
         if (FAILED(hr))
         {
             why = Describe(hr);
@@ -1145,8 +1159,10 @@ class WasapiSystem final : public AudioSystem
             callback->StreamThreadStarted();
         }
         ring_.Clear();
-        last_play_    = 0;
-        pending_xrun_ = false;
+        last_play_      = 0;
+        pending_xrun_   = false;
+        frames_written_ = 0;
+        underruns_.Restart(); // Stop resets the client, so its position starts again from 0
 
         HRESULT hr = Prime();
         if (SUCCEEDED(hr) && in_.client != nullptr)
@@ -1179,6 +1195,10 @@ class WasapiSystem final : public AudioSystem
         if (SUCCEEDED(hr))
         {
             hr = out_.render->ReleaseBuffer(static_cast<UINT32>(frames), AUDCLNT_BUFFERFLAGS_SILENT);
+        }
+        if (SUCCEEDED(hr))
+        {
+            frames_written_ += frames;
         }
         return hr;
     }
@@ -1290,12 +1310,23 @@ class WasapiSystem final : public AudioSystem
                 return S_OK; // full: the next event
             }
         }
-        // WASAPI tells a render stream of no underrun; what one is - a callback that overran, a thread held off - is a
-        // period event come late, past two and a half periods after the last, which loses the device a period or more.
-        const std::int64_t now = NowNanoseconds();
-        xrun                   = xrun || (last_play_ != 0 && now - last_play_ > late_after_);
-        last_play_             = now;
-        pending_xrun_          = false;
+        // WASAPI tells a render stream of no underrun. The device's clock does: its position past the frames written
+        // is the device run dry (wasapi::RenderUnderruns) - not a long wait between two events, which a driver that
+        // fires them in bursts makes many times a second with its buffer full. Without a clock, a period event past
+        // two and a half periods after the last stands in.
+        const std::int64_t now      = NowNanoseconds();
+        UINT64             position = 0;
+        if (out_.clock != nullptr && SUCCEEDED(out_.clock->GetPosition(&position, nullptr)))
+        {
+            const std::int64_t played = wasapi::FramesAt(position, out_.clock_hertz, rate_);
+            xrun                      = underruns_.Passed(played, frames_written_) || xrun;
+        }
+        else if (out_.clock == nullptr)
+        {
+            xrun = xrun || (last_play_ != 0 && now - last_play_ > late_after_);
+        }
+        last_play_    = now;
+        pending_xrun_ = false;
         // Each channel's frames where the channel before's end, the layout every API's callback hands the engine.
         for (int c = 0; c < input_count_; ++c)
         {
@@ -1327,6 +1358,10 @@ class WasapiSystem final : public AudioSystem
         else
         {
             hr = out_.render->ReleaseBuffer(static_cast<UINT32>(frames), AUDCLNT_BUFFERFLAGS_SILENT);
+        }
+        if (SUCCEEDED(hr))
+        {
+            frames_written_ += frames;
         }
         return hr;
     }
@@ -1371,6 +1406,8 @@ class WasapiSystem final : public AudioSystem
     mutable std::mutex           error_mutex_;       ///< guards `last_error_`
     std::string                  last_error_;        ///< the last error, for a person to read
     std::thread                  thread_;            ///< the stream's thread, from Start until Stop
+    std::int64_t                 frames_written_{0}; ///< frames released to the render buffer since the start
+    wasapi::RenderUnderruns      underruns_;         ///< the render side's underruns, told by its clock
 };
 } // namespace
 
