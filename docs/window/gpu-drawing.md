@@ -387,7 +387,7 @@ The display is the X server's, so the GPU is the one EGL's vendor library picks 
 offload that is the integrated GPU, and the discrete one where the product is started with
 `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` (glvnd's EGL follows them as GLX does); the toolkit
 chooses neither. Under Xvfb, and wherever the user cannot open a render node, Mesa offers only llvmpipe, which step 2
-refuses.
+refuses - unless the run names a software GL (`RECKLESS_GPU_DRAWING=software`, below).
 
 ### What it did
 
@@ -421,6 +421,17 @@ Every refusal is a reason (`window::DrawingFallback`), said in words by `window:
 check off: any other value, and none, leaves it to the request. It is for a person whose driver misdraws, for a suite
 that is to hold the fallback on any machine, and for comparing the two paths with nothing rebuilt. It is said first, on
 every platform, so a run with the GPU turned off reports that rather than a platform's reason.
+
+**`RECKLESS_GPU_DRAWING=software` lets a window draw on a software GL**, which is refused (`kSoftwareRenderer`) without
+it, because the CPU raster is as fast and is Skia's own: no window is given a rasteriser's threads by accident, and the
+refusal is the default on every machine. The name is for a run that wants the GPU path exercised where there is no GPU -
+a suite on a build machine under a virtual display, where Mesa gives llvmpipe, a desktop GL 4.5 - so that the context,
+the surface, the frame, the readback and the loss handling all run there. It proves the code path, not a driver and not
+a speed. The value is exactly `software` (`IsSoftwareGpuDrawingAllowed`; any other word, in any capitalization, leaves
+the refusal), it is one word with `off`, so the two never hold together, and it lifts only the two software checks of
+the EGL back end - the device's and the renderer string's - and no other refusal: a GL older than 3.0, a context that
+cannot be made and the rest still fall back with their own reasons. It is read on Linux; the other platforms' software
+GLs are refused for a reason of their own (Windows' GL 1.1 by its version).
 
 ## What a product can ask
 
@@ -505,3 +516,19 @@ that wait for a first paint, too.
   `RECKLESS_GPU_DRAWING=off`, `kNotLinked`, and the suite loading libEGL and not libGL. Each GPU case skips with the
   window's own reason where EGL will not draw, as under CI's Xvfb, unless `RECKLESS_REQUIRE_GPU=1` says a GPU is there,
   and then it fails. The window suite (`ChildWindowDrawing`) holds that a window not asked loads no EGL or GL.
+- **The GPU window on a software GL** (Linux): the same executable run a second time as the CTest
+  `gpu_window_software`, with `RECKLESS_GPU_DRAWING=software`, `LIBGL_ALWAYS_SOFTWARE=1` and `GALLIUM_DRIVER=llvmpipe`
+  in its environment. Every case that skips under CI's Xvfb draws there on Mesa's llvmpipe, and CI's Linux job runs it
+  with `RECKLESS_REQUIRE_GPU=1` so that a runner whose Mesa gave no llvmpipe fails instead of skipping. It adds a frame
+  that the known frame is too plain to be (antialiased edges, a rotated rounded rectangle, a curved stroke, gradients,
+  a clip, a layer at partial opacity, text) drawn on the GPU and on the CPU raster and compared by the tolerance in
+  `skia/tests/PixelTolerance.h`: no more than 2 % of the pixels differing by more than 8 levels in a channel, and no
+  32 by 32 block whose mean difference is over 24 - a bar that passes an edge and fails a view that is missing,
+  misplaced or in the wrong order. The measure holds itself (`PixelTolerance`, no GPU needed: each bar fails what the
+  other passes), and the case that names the software GL holds that it is drawn on only where named (`software`, and
+  no other word) and that `off` still wins. **Measured** on x86-64 Linux, Mesa 25.2.8 llvmpipe (LLVM 20.1.2, GL 4.5
+  compatibility), under Xvfb at 24 bits, 2026-12-11, the 480 x 320 frame: 1.19 % of pixels over 8 levels, the worst
+  block's mean 2.25 levels, the largest single difference 80 levels (an antialiased text or curve edge), the same
+  figures on three runs. The sanitizer job leaves this CTest out, since Mesa's and LLVM's own code would run under the
+  sanitizers with nothing suppressed. A real GPU's own figures are measured with a GPU, which no CI runner has, and are
+  not claimed here. What this reaches of the back end is in [ci.md](../ci.md).

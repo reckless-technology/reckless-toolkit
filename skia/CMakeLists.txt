@@ -363,6 +363,18 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     if(RECKLESS_WINDOW_GPU_EGL)
         # Linux's half holds that the back end it links is EGL's, and loads libEGL (the window suite's control).
         target_compile_definitions(reckless_gpu_window_test PRIVATE RECKLESS_GPU_EGL)
+        # The same suite again with a software GL named (RECKLESS_GPU_DRAWING=software, window/GpuDrawing.h) and Mesa
+        # told to give llvmpipe, so that on a machine with no GPU - CI's runners, under Xvfb - the context, the surface,
+        # the frame, the readback, the loss handling and the comparison with the CPU raster all run, where the test
+        # above skips them with the window's reason. It proves the code path, not a driver and not a speed. On a
+        # machine whose EGL is not Mesa's (NVIDIA's ignores LIBGL_ALWAYS_SOFTWARE, and glvnd fixes its vendor at the
+        # process's first EGL call) the cases that need llvmpipe skip: start the test with
+        # __EGL_VENDOR_LIBRARY_FILENAMES set to Mesa's vendor file to run them. Not under the sanitizers
+        # (.github/workflows/build.yml): Mesa's and LLVM's own code is not ours to run under them, nothing suppressed.
+        add_test(NAME gpu_window_software COMMAND reckless_gpu_window_test)
+        set_tests_properties(gpu_window_software PROPERTIES
+            LABELS window RESOURCE_LOCK display TIMEOUT 40
+            ENVIRONMENT "RECKLESS_GPU_DRAWING=software;LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
     endif()
 endif()
 

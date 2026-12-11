@@ -17,9 +17,11 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <vector>
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 #include "include/gpu/ganesh/GrRecordingContext.h"
 
@@ -28,6 +30,7 @@
 #include "GpuDrawingBackend.h"
 #include "GpuSurfacePresenter.h"
 #include "GpuSwapInterval.h"
+#include "PixelTolerance.h"
 #include "SkiaCanvas.h"
 #include "View.h"
 #include "Window.h"
@@ -850,6 +853,24 @@ bool GpuRequired()
     return required != nullptr && *required != '\0' && std::string_view(required) != "0";
 }
 
+/** Whether the run was started with RECKLESS_GPU_DRAWING=software, which lets a software GL (llvmpipe, under CI's
+    Xvfb) be drawn on: read once, as the suite starts, before any case sets the variable for itself.
+    @return  true when the run draws on a software GL */
+bool IsRunOnSoftwareGl()
+{
+    static const bool is_software = reckless::window::IsSoftwareGpuDrawingAllowed(
+        reckless::core::EnvironmentVariable(reckless::window::kGpuDrawingEnvironmentVariable));
+    return is_software;
+}
+
+/** The value of RECKLESS_GPU_DRAWING a case that wants the GPU runs under: what turns nothing off, and keeps the
+    run's software GL where it asked for one.
+    @return  `software` where the run asked for it, else empty (the variable taken away) */
+const char *DrawingValueForTheRun()
+{
+    return IsRunOnSoftwareGl() ? reckless::window::kSoftwareGpuDrawingValue : "";
+}
+
 /** How many of this process's threads are a software rasteriser's: Mesa names llvmpipe's "llvmpipe-0" and on, one a
     core. What a GL that was refused before it drew must not have started.
     @return  the count */
@@ -1060,6 +1081,142 @@ struct GpuChild
     std::unique_ptr<reckless::window::ChildWindow> child;         ///< the child window; null where none was made.
 };
 
+/** A frame with what a real window draws and the known frame does not: antialiased edges (an ellipse, a rotated rounded
+    rectangle, a curved stroke, diagonal lines), a gradient, a clip, a layer drawn at partial opacity, and text. Painted
+    on the GPU it reads its whole canvas back, to be held against the same painting on the CPU raster. */
+class RichFrame final : public reckless::view::View
+{
+  public:
+    void Paint(reckless::gfx::Canvas &canvas) override
+    {
+        Draw(canvas);
+        ++paints;
+        auto *skia_canvas = dynamic_cast<reckless::gfx::SkiaCanvas *>(&canvas);
+        if (skia_canvas == nullptr)
+        {
+            return;
+        }
+        SkCanvas &sk = skia_canvas->skia();
+        is_on_gpu    = sk.recordingContext() != nullptr;
+        pixels       = ReadPixels(sk, width(), height());
+    }
+
+    /** The frame's drawing, on any canvas.
+        @param canvas  the canvas to draw on */
+    void Draw(reckless::gfx::Canvas &canvas)
+    {
+        using namespace reckless::gfx;
+        const float w = static_cast<float>(width());
+        const float h = static_cast<float>(height());
+        canvas.FillAll(Color::FromRgb(24, 26, 32));
+        canvas.SetGradient({Color::FromRgb(250, 190, 40), {0.0f, 0.0f}, Color::FromRgb(40, 80, 200), {w, h * 0.5f}});
+        canvas.FillRoundedRect({12.0f, 12.0f, w * 0.45f, h * 0.35f}, 14.0f);
+        canvas.SetGradient({Color::FromRgb(255, 255, 255),
+                            {w * 0.75f, h * 0.2f},
+                            Color::FromRgb(20, 120, 60),
+                            {w * 0.95f, h * 0.2f},
+                            true});
+        canvas.FillEllipse({w * 0.55f, 14.0f, w * 0.4f, h * 0.3f});
+        canvas.SetColor(Color::FromRgb(230, 60, 90));
+        canvas.Save();
+        canvas.AddTransform(Affine::Rotation(0.35f, 0.0f, 0.0f).Translated(w * 0.3f, h * 0.62f));
+        canvas.FillRoundedRect({-60.0f, -30.0f, 120.0f, 60.0f}, 10.0f);
+        canvas.Restore();
+        Path curve;
+        curve.MoveTo(w * 0.5f, h * 0.55f);
+        curve.CubicTo(w * 0.6f, h * 0.3f, w * 0.8f, h * 0.9f, w * 0.95f, h * 0.6f);
+        canvas.SetColor(Color::FromRgb(240, 240, 240));
+        canvas.StrokePath(curve, Stroke(3.5f, Stroke::Join::kCurved, Stroke::Cap::kRounded));
+        canvas.SetColor(Color::FromRgb(120, 200, 255));
+        canvas.DrawLine({8.0f, h - 8.0f}, {w - 8.0f, h * 0.45f}, 1.5f);
+        canvas.DrawEllipse({w * 0.1f, h * 0.55f, 50.0f, 50.0f}, 2.0f);
+        canvas.Save();
+        canvas.ClipToRect(RectI{static_cast<int>(w * 0.6f), static_cast<int>(h * 0.7f), static_cast<int>(w * 0.35f),
+                                static_cast<int>(h * 0.25f)});
+        canvas.SetColor(Color::FromRgb(250, 250, 120));
+        canvas.FillEllipse({w * 0.55f, h * 0.65f, w * 0.3f, h * 0.4f});
+        canvas.Restore();
+        canvas.BeginTransparencyLayer(0.5f);
+        canvas.SetColor(Color::FromRgb(255, 255, 255));
+        canvas.FillRect(RectF{w * 0.05f, h * 0.88f, w * 0.4f, h * 0.1f});
+        canvas.SetColor(Color::FromRgb(255, 0, 0));
+        canvas.FillRect(RectF{w * 0.25f, h * 0.84f, w * 0.1f, h * 0.14f});
+        canvas.EndTransparencyLayer();
+        canvas.SetColor(Color::FromRgb(245, 245, 245));
+        canvas.SetFont(reckless::gfx::Font(18.0f));
+        canvas.DrawText("Reckless 1234 gpu window", {16.0f, h * 0.4f, w * 0.5f, 26.0f}, Justify::kLeft);
+        reckless::gfx::Font bold(11.0f);
+        bold.bold = true;
+        canvas.SetFont(bold);
+        canvas.DrawText("small bold text, edges and all", {16.0f, h * 0.4f + 28.0f, w * 0.5f, 18.0f}, Justify::kLeft);
+    }
+
+    /** The canvas's pixels, 0xAARRGGBB premultiplied, row after row.
+        @param sk      the canvas
+        @param width   its width, in pixels
+        @param height  its height, in pixels
+        @return        the pixels; empty where they could not be read */
+    static std::vector<std::uint32_t> ReadPixels(SkCanvas &sk, int width, int height)
+    {
+        std::vector<std::uint32_t> read(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0u);
+        const SkImageInfo          info = SkImageInfo::Make(width, height, kBGRA_8888_SkColorType, kPremul_SkAlphaType);
+        if (!sk.readPixels(info, read.data(), static_cast<std::size_t>(width) * 4u, 0, 0))
+        {
+            read.clear();
+        }
+        return read;
+    }
+
+    /** This frame painted on the CPU raster, the reference.
+        @return  its pixels, or empty where no raster surface could be made */
+    std::vector<std::uint32_t> OnTheCpuRaster()
+    {
+        const SkImageInfo info    = SkImageInfo::Make(width(), height(), kBGRA_8888_SkColorType, kPremul_SkAlphaType);
+        sk_sp<SkSurface>  surface = SkSurfaces::Raster(info);
+        if (!surface)
+        {
+            return {};
+        }
+        reckless::gfx::SkiaCanvas canvas(*surface->getCanvas());
+        Draw(canvas);
+        return ReadPixels(*surface->getCanvas(), width(), height());
+    }
+
+    int                        paints{0};        ///< how many times it has been painted.
+    bool                       is_on_gpu{false}; ///< the last paint's canvas had a GPU context.
+    std::vector<std::uint32_t> pixels;           ///< the last paint's canvas, read back whole.
+};
+
+/** A child window on its own turned loop, in a shown host, with the rich frame in it. */
+struct RichChild
+{
+    /** @param width   the frame's width and the host's, in pixels
+        @param height  the frame's height and the host's */
+    RichChild(int width, int height) : host(width, height)
+    {
+        frame.SetBounds({width, height});
+        if (host.Valid())
+        {
+            auto made = std::make_unique<TurnedLoop>();
+            loop      = made.get();
+            child     = reckless::window::CreateChildWindow(host.Parent(), frame, width, height, 1.0f, std::move(made));
+        }
+    }
+
+    ~RichChild()
+    {
+        child.reset(); // before the window it sits in
+    }
+
+    RichChild(const RichChild &)            = delete;
+    RichChild &operator=(const RichChild &) = delete;
+
+    ShownHost                                      host;          ///< the shown window.
+    RichFrame                                      frame;         ///< the frame drawn.
+    TurnedLoop                                    *loop{nullptr}; ///< the child's loop, owned by the child.
+    std::unique_ptr<reckless::window::ChildWindow> child;         ///< the child window; null where none was made.
+};
+
 /** Whether a window could be made at all, failing where the run promised one (RECKLESS_REQUIRE_WINDOW).
     @param made  the child and its host
     @return      true to go on; false where the case is to skip */
@@ -1137,7 +1294,7 @@ bool AskedForTheGpu(GpuChild &made, DrawingState &state)
 
 TEST(GpuWindow, DrawsAKnownFrameOnTheGpuThatTheCanvasAndTheWindowBothGiveBack)
 {
-    GpuDrawingVariable unset("");
+    GpuDrawingVariable asked(DrawingValueForTheRun());
     constexpr int      kWidth  = 240;
     constexpr int      kHeight = 160;
     GpuChild           made(kWidth, kHeight, kWidth, kHeight);
@@ -1150,7 +1307,10 @@ TEST(GpuWindow, DrawsAKnownFrameOnTheGpuThatTheCanvasAndTheWindowBothGiveBack)
     EXPECT_EQ(made.child->DrawingNow().drawing, Drawing::kGpu) << "and says the same when asked again";
     EXPECT_EQ(state.why, DrawingFallback::kNone);
     EXPECT_FALSE(state.renderer.empty()) << "the GL is named, for a product's log";
-    EXPECT_FALSE(reckless::window::IsSoftwareRenderer(state.renderer.c_str())) << state.renderer;
+    if (!IsRunOnSoftwareGl())
+    {
+        EXPECT_FALSE(reckless::window::IsSoftwareRenderer(state.renderer.c_str())) << state.renderer;
+    }
 
     Turn(*made.loop, 1500, [&] { return made.frame.paints > 0; });
     ASSERT_GT(made.frame.paints, 0) << "a window on the GPU is painted";
@@ -1170,7 +1330,7 @@ TEST(GpuWindow, DrawsAKnownFrameOnTheGpuThatTheCanvasAndTheWindowBothGiveBack)
 
 TEST(GpuWindow, AScaleAndASizeChangeRebuildTheSurfaceAndItGoesOnDrawing)
 {
-    GpuDrawingVariable unset("");
+    GpuDrawingVariable asked(DrawingValueForTheRun());
     constexpr int      kWidth  = 200;
     constexpr int      kHeight = 120;
     GpuChild           made(kWidth, kHeight, kWidth * 2, kHeight * 2);
@@ -1207,7 +1367,7 @@ TEST(GpuWindow, AScaleAndASizeChangeRebuildTheSurfaceAndItGoesOnDrawing)
 
 TEST(GpuWindow, ALostGpuIsMadeAgainAndOneLostTooOftenIsGivenUpForTheCpuRaster)
 {
-    GpuDrawingVariable unset("");
+    GpuDrawingVariable asked(DrawingValueForTheRun());
     constexpr int      kSize = 160;
     GpuChild           made(kSize, kSize, kSize, kSize);
     if (!HasAWindow(made))
@@ -1261,7 +1421,7 @@ TEST(GpuWindow, ALostGpuIsMadeAgainAndOneLostTooOftenIsGivenUpForTheCpuRaster)
 
 TEST(GpuWindow, AWindowAskedBackToTheCpuRasterDrawsThereAgain)
 {
-    GpuDrawingVariable unset("");
+    GpuDrawingVariable asked(DrawingValueForTheRun());
     constexpr int      kSize = 160;
     GpuChild           made(kSize, kSize, kSize, kSize);
     if (!HasAWindow(made))
@@ -1291,7 +1451,7 @@ TEST(GpuWindow, AWindowAskedBackToTheCpuRasterDrawsThereAgain)
 
 TEST(GpuWindow, APopupOverAWindowOnTheGpuStaysOnTheCpuRaster)
 {
-    GpuDrawingVariable unset("");
+    GpuDrawingVariable asked(DrawingValueForTheRun());
     constexpr int      kSize = 160;
     GpuChild           made(kSize, kSize, kSize, kSize);
     if (!HasAWindow(made))
@@ -1312,6 +1472,101 @@ TEST(GpuWindow, APopupOverAWindowOnTheGpuStaysOnTheCpuRaster)
     EXPECT_TRUE(AreTheKnownFrame(menu.canvas_pixels)) << TextOfPixels(menu.canvas_pixels);
     EXPECT_EQ(made.child->DrawingNow().drawing, Drawing::kGpu) << "while the window it is over stays on the GPU";
     popup.reset();
+}
+
+TEST(GpuWindow, ARichFrameDrawnOnTheGpuIsTheCpuRastersWithinTheTolerance)
+{
+    // What the known frame cannot say: that Ganesh draws edges, gradients, clips, layers and text as the CPU raster
+    // does, to a tolerance that passes antialiasing and fails a missing or misplaced view
+    // (skia/tests/PixelTolerance.h).
+    GpuDrawingVariable asked(DrawingValueForTheRun());
+    constexpr int      kWidth  = 480;
+    constexpr int      kHeight = 320;
+    RichChild          made(kWidth, kHeight);
+    if (!made.host.Valid() || made.child == nullptr)
+    {
+        EXPECT_FALSE(reckless::test::WindowRequired()) << "a window is required and none was made";
+        GTEST_SKIP() << "no display";
+    }
+    const DrawingState state = made.child->SetDrawing(reckless::window::GpuDrawingRequest());
+    std::printf("[ gpu window ] asked for the GPU: %s\n", Described(state).c_str());
+    if (state.drawing != Drawing::kGpu)
+    {
+        EXPECT_FALSE(GpuRequired()) << "the run requires a GPU (RECKLESS_REQUIRE_GPU), and the window fell back: "
+                                    << Described(state);
+        GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(state.why);
+    }
+    Turn(*made.loop, 1500, [&] { return made.frame.paints > 0; });
+    ASSERT_GT(made.frame.paints, 0);
+    ASSERT_TRUE(made.frame.is_on_gpu);
+    const std::vector<std::uint32_t> reference = made.frame.OnTheCpuRaster();
+    ASSERT_EQ(reference.size(), made.frame.pixels.size()) << "both pictures were read back, whole";
+    ASSERT_FALSE(reference.empty());
+    const reckless::test::PixelDifference difference =
+        reckless::test::MeasuredDifference(made.frame.pixels.data(), reference.data(), kWidth, kHeight);
+    std::printf("[ gpu window ] %s against the CPU raster: %.4f %% of pixels over %d levels (at most %.1f %%), "
+                "worst %dx%d block mean %.3f levels (at most %.1f), largest difference %d levels\n",
+                state.renderer.c_str(), difference.share_over_levels * 100.0, reckless::test::kPixelLevelsAllowed,
+                reckless::test::kShareOfPixelsAllowed * 100.0, reckless::test::kBlockSide, reckless::test::kBlockSide,
+                difference.worst_block_mean, reckless::test::kBlockMeanAllowed, difference.largest_difference);
+    EXPECT_LE(difference.share_over_levels, reckless::test::kShareOfPixelsAllowed);
+    EXPECT_LE(difference.worst_block_mean, reckless::test::kBlockMeanAllowed);
+}
+
+TEST(GpuWindow, ASoftwareGlIsDrawnOnWhereTheEnvironmentNamesItAndNowhereElse)
+{
+    // The other half of the refusal above: RECKLESS_GPU_DRAWING=software, and nothing else, lets Mesa's llvmpipe be
+    // drawn on, so the GPU path's code runs where a machine has no GPU. Mesa is told to rasterise in software; a
+    // driver that is not Mesa's does not hear that and draws on its GPU, and the case skips there.
+    EnvironmentVariable software("LIBGL_ALWAYS_SOFTWARE", "1");
+    EnvironmentVariable llvmpipe("GALLIUM_DRIVER", "llvmpipe");
+    constexpr int       kSize = 160;
+    {
+        GpuDrawingVariable named("software");
+        GpuChild           made(kSize, kSize, kSize, kSize);
+        if (!HasAWindow(made))
+        {
+            GTEST_SKIP() << "no display";
+        }
+        const DrawingState state = made.child->SetDrawing(reckless::window::GpuDrawingRequest());
+        std::printf("[ gpu window ] asked for the GPU, software GL named: %s\n", Described(state).c_str());
+        if (state.drawing == Drawing::kCpuRaster && state.why != DrawingFallback::kSoftwareRenderer)
+        {
+            GTEST_SKIP() << "no GL context to draw on here: " << reckless::window::TextOf(state.why);
+        }
+        if (state.drawing == Drawing::kGpu && !reckless::window::IsSoftwareRenderer(state.renderer.c_str()))
+        {
+            GTEST_SKIP() << "this EGL is not Mesa's, and draws on its GPU whatever LIBGL_ALWAYS_SOFTWARE says: "
+                         << state.renderer;
+        }
+        EXPECT_EQ(state.drawing, Drawing::kGpu) << "named, a software GL is drawn on";
+        EXPECT_EQ(state.why, DrawingFallback::kNone);
+        EXPECT_TRUE(reckless::window::IsSoftwareRenderer(state.renderer.c_str())) << state.renderer;
+        EXPECT_EQ(made.child->DrawingNow().drawing, Drawing::kGpu) << "and says the same when asked again";
+        Turn(*made.loop, 1500, [&] { return made.frame.paints > 0; });
+        EXPECT_TRUE(made.frame.is_on_gpu);
+        EXPECT_TRUE(AreTheKnownFrame(made.frame.canvas_pixels)) << TextOfPixels(made.frame.canvas_pixels);
+    }
+    // Any other word, in any capitalization, is not the name: the refusal stands.
+    for (const char *other : {"Software", "SOFTWARE", "on", "1", "true", "software ", "soft"})
+    {
+        GpuDrawingVariable not_the_name(other);
+        GpuChild           made(kSize, kSize, kSize, kSize);
+        if (!HasAWindow(made))
+        {
+            GTEST_SKIP() << "no display";
+        }
+        const DrawingState state = made.child->SetDrawing(reckless::window::GpuDrawingRequest());
+        EXPECT_EQ(state.drawing, Drawing::kCpuRaster) << '"' << other << "\": " << Described(state);
+        EXPECT_EQ(state.why, DrawingFallback::kSoftwareRenderer) << '"' << other << '"';
+    }
+    // And off still wins over a software GL that is named elsewhere: the one value is one word.
+    GpuDrawingVariable off("off");
+    GpuChild           made(kSize, kSize, kSize, kSize);
+    if (HasAWindow(made))
+    {
+        EXPECT_EQ(made.child->SetDrawing(reckless::window::GpuDrawingRequest()).why, DrawingFallback::kForcedOff);
+    }
 }
 
 TEST(GpuWindow, ASoftwareGlIsRefusedAndTheWindowDrawsOnTheCpuRaster)
@@ -1409,6 +1664,103 @@ TEST(GpuWindow, ThisSuiteLinksTheEglBackEndAndLoadsLibEgl)
 #endif
 }
 #endif
+
+// The tolerance's own measure (skia/tests/PixelTolerance.h), which needs no GPU: it passes the antialiased edge a
+// rasterizer differs from another by, and fails an area that is missing, misplaced or in the wrong order - and each of
+// its two bars fails what the other passes. Without it the comparison above could pass for any pair of pictures.
+namespace
+{
+/** A picture of one color.
+    @param side   its width and height, in pixels
+    @param color  the pixel, 0xAARRGGBB
+    @return       the pixels */
+std::vector<std::uint32_t> Plain(int side, std::uint32_t color)
+{
+    return std::vector<std::uint32_t>(static_cast<std::size_t>(side) * static_cast<std::size_t>(side), color);
+}
+
+/** A square of a picture set to a color.
+    @param picture  the picture, `side` pixels square
+    @param side     its side
+    @param left     the square's left
+    @param top      its top
+    @param extent   its side
+    @param color    the pixel to set */
+void SetSquare(std::vector<std::uint32_t> &picture, int side, int left, int top, int extent, std::uint32_t color)
+{
+    for (int y = top; y < top + extent; ++y)
+    {
+        for (int x = left; x < left + extent; ++x)
+        {
+            picture[static_cast<std::size_t>(y) * static_cast<std::size_t>(side) + static_cast<std::size_t>(x)] = color;
+        }
+    }
+}
+} // namespace
+
+TEST(PixelTolerance, TwoEqualPicturesDifferByNothingAndAnEdgeOfOneRowIsPassed)
+{
+    constexpr int kSide = 128;
+    auto          first = Plain(kSide, 0xFF204060u);
+    auto          other = first;
+    EXPECT_EQ(reckless::test::MeasuredDifference(first.data(), other.data(), kSide, kSide).largest_difference, 0);
+    EXPECT_TRUE(reckless::test::MeasuredDifference(first.data(), other.data(), kSide, kSide).IsWithinTolerance());
+    for (int x = 0; x < kSide; ++x)
+    {
+        other[static_cast<std::size_t>(60 * kSide + x)] = 0xFF204060u + 0x00640000u; // a line, 100 levels of red off
+    }
+    const auto difference = reckless::test::MeasuredDifference(first.data(), other.data(), kSide, kSide);
+    EXPECT_EQ(difference.largest_difference, 100);
+    EXPECT_NEAR(difference.share_over_levels, 1.0 / 128.0, 1e-9) << "one row in 128";
+    EXPECT_TRUE(difference.IsWithinTolerance()) << "an edge is the rasterizers' to differ on";
+}
+
+TEST(PixelTolerance, ASmallLevelDifferenceEverywhereIsPassed)
+{
+    constexpr int kSide      = 128;
+    const auto    first      = Plain(kSide, 0xFF204060u);
+    const auto    other      = Plain(kSide, 0xFF204060u + 0x00080808u); // 8 levels a channel: not over the bar
+    const auto    difference = reckless::test::MeasuredDifference(first.data(), other.data(), kSide, kSide);
+    EXPECT_EQ(difference.share_over_levels, 0.0);
+    EXPECT_TRUE(difference.IsWithinTolerance());
+    const auto nine = Plain(kSide, 0xFF204060u + 0x00090909u);
+    EXPECT_NEAR(reckless::test::MeasuredDifference(first.data(), nine.data(), kSide, kSide).share_over_levels, 1.0,
+                1e-9)
+        << "9 levels is over the bar everywhere";
+}
+
+TEST(PixelTolerance, AMissingViewFailsTheShareOfPixels)
+{
+    constexpr int kSide = 128;
+    const auto    first = Plain(kSide, 0xFF204060u);
+    auto          other = first;
+    // A view 40 pixels square drawn 20 levels off: a faint fault, which the block bar (24) passes and the share does
+    // not.
+    SetSquare(other, kSide, 10, 10, 40, 0xFF204060u + 0x00141414u);
+    const auto difference = reckless::test::MeasuredDifference(first.data(), other.data(), kSide, kSide);
+    EXPECT_GT(difference.share_over_levels, reckless::test::kShareOfPixelsAllowed);
+    EXPECT_LE(difference.worst_block_mean, reckless::test::kBlockMeanAllowed) << "so only the share can fail it";
+    EXPECT_FALSE(difference.IsWithinTolerance());
+}
+
+TEST(PixelTolerance, ASmallWrongAreaFailsTheBlockMeanAlthoughTheShareIsFew)
+{
+    constexpr int kSide = 128;
+    const auto    first = Plain(kSide, 0xFF000000u);
+    auto          other = first;
+    SetSquare(other, kSide, 32, 32, 16, 0xFFFFFFFFu); // 256 pixels, 1.6 %: under the share, and a block's mean of 64
+    const auto difference = reckless::test::MeasuredDifference(first.data(), other.data(), kSide, kSide);
+    EXPECT_LT(difference.share_over_levels, reckless::test::kShareOfPixelsAllowed);
+    EXPECT_GT(difference.worst_block_mean, reckless::test::kBlockMeanAllowed);
+    EXPECT_FALSE(difference.IsWithinTolerance());
+}
+
+TEST(PixelTolerance, AnEmptyOrMissingPictureDiffersByNothing)
+{
+    const auto picture = Plain(8, 0u);
+    EXPECT_EQ(reckless::test::MeasuredDifference(nullptr, picture.data(), 8, 8).largest_difference, 0);
+    EXPECT_EQ(reckless::test::MeasuredDifference(picture.data(), picture.data(), 0, 8).largest_difference, 0);
+}
 
 // The interface's own default (window/GpuPresenter.h): a back end that takes no back buffer early is asked on every
 // frame and does nothing, so Windows and Linux are unchanged until each is measured and a product that calls it is

@@ -186,7 +186,16 @@ jobs:
       - name: Test the windows on a display (xvfb-run)
         env:
           RECKLESS_REQUIRE_WINDOW: 1
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-toolkit --output-on-failure -L '^window$'
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-toolkit --output-on-failure -L '^window$' -E '^gpu_window_software$'
+      # The GPU window's suite again, with a software GL named (RECKLESS_GPU_DRAWING=software, set by the test) so that
+      # on these runners, which have no GPU, Mesa's llvmpipe is drawn on and the GPU path's context, surface, frame,
+      # readback and loss handling run; the step before leaves them skipped. RECKLESS_REQUIRE_GPU makes a runner whose
+      # Mesa gave no llvmpipe fail here instead of skipping. It proves the code path, not a driver and not a speed.
+      - name: Test the GPU window on a software GL (xvfb-run, llvmpipe)
+        env:
+          RECKLESS_REQUIRE_WINDOW: 1
+          RECKLESS_REQUIRE_GPU: 1
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-toolkit --output-on-failure -R '^gpu_window_software$'
 
   # gcc 13 at -O2 under AddressSanitizer and UndefinedBehaviorSanitizer, the toolkit's own -Werror warnings on. The Release
   # job above never sees a warning that only a sanitizer build raises (the false -Warray-bounds in JackDevice.cpp, #177,
@@ -240,10 +249,12 @@ jobs:
       # it; a sanitizer's slowdown would only make it slower and the hosted kernel may have no loopback card).
       - name: Test
         run: ctest --test-dir build/ci-sanitizers --output-on-failure -j "$(nproc)" -LE '^window$' -E '^audio_devices$'
+      # Not gpu_window_software: it runs Mesa's llvmpipe, whose own code and LLVM's would be under the sanitizers with
+      # nothing suppressed; the Linux job runs it.
       - name: Test the windows on a display (xvfb-run)
         env:
           RECKLESS_REQUIRE_WINDOW: 1
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-sanitizers --output-on-failure -L '^window$'
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-sanitizers --output-on-failure -L '^window$' -E '^gpu_window_software$'
 
   windows:
     name: Windows (MSVC)
