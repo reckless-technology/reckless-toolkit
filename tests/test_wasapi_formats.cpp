@@ -1,8 +1,9 @@
 // The arithmetic of the suite's WASAPI back end (audio/WasapiFormats.h, and the encodings it shares with ALSA's,
 // audio/SampleEncodings.h), held on every platform: the modes' names, every encoding's round trip and its full scale,
 // the callback's channels landing on the device channels they name with the rest silent and the device's landing on
-// the callback's that name them, the period each mode opens at, the 100 ns arithmetic, and the capture ring - written
-// and read, silent before its first packet, dry said once it has been written, and full dropping its oldest.
+// the callback's that name them, the period each mode opens at, the 100 ns arithmetic, the capture ring - written
+// and read, silent before its first packet, dry said once it has been written, and full dropping its oldest - and a
+// render stream's underruns told by its clock, on a steady stream and on a real driver's bursts and stall.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -277,4 +278,110 @@ TEST(WasapiFormats, TheCaptureRingGathersItsMarginBeforeItIsRead)
     ring.Write(frames.data(), 4);
     EXPECT_TRUE(ring.Read(channel, 1, 0, 4)) << "eight gathered: read again";
     EXPECT_EQ(out, (std::array<float, 4>{1, 2, 3, 4}));
+}
+
+namespace
+{
+/** One period event as a render stream sees it: the device's position and the frames written before it, in frames. */
+struct Event
+{
+    std::int64_t position; ///< the device's position at the event
+    std::int64_t written;  ///< the frames the stream had written by then
+};
+
+/** The underruns a sequence of events tells, one look at each.
+    @param events  the events, in order
+    @param lost    where the frames played without the stream's are put
+    @return        how many underruns were told */
+template <std::size_t kCount> int UnderrunsIn(const std::array<Event, kCount> &events, std::int64_t &lost)
+{
+    wasapi::RenderUnderruns underruns;
+    int                     told = 0;
+    for (const Event &event : events)
+    {
+        told += underruns.Passed(event.position, event.written) ? 1 : 0;
+    }
+    lost = underruns.lost();
+    return told;
+}
+
+// Recorded on a laptop's built-in output in exclusive mode at 48 kHz, a period of 160 frames (3.33 ms), with a renderer
+// of nothing but silence: the position from IAudioClock at each period event and the frames written by then, both
+// counted from the first event shown. The driver fires about 24 events within 5 ms and then none for about 75 ms,
+// three such gaps here, while it keeps 1,351 to 4,800 frames written ahead of what it has played.
+constexpr std::array<Event, 56> kBursting{{
+    {0, 4523},     {26, 4683},    {48, 4843},    {3652, 5003},  {3663, 5163},   {3673, 5323},   {3682, 5483},
+    {3692, 5643},  {3702, 5803},  {3710, 5963},  {3723, 6123},  {3732, 6283},   {3742, 6443},   {3751, 6603},
+    {3761, 6763},  {3771, 6923},  {3781, 7083},  {3790, 7243},  {3800, 7403},   {3810, 7563},   {3819, 7723},
+    {3828, 7883},  {3837, 8043},  {3844, 8203},  {3852, 8363},  {3861, 8523},   {3870, 8683},   {7481, 8843},
+    {7502, 9003},  {7519, 9163},  {7539, 9323},  {7562, 9483},  {7587, 9643},   {7610, 9803},   {7634, 9963},
+    {7657, 10123}, {7681, 10283}, {7703, 10443}, {7731, 10603}, {7753, 10763},  {7776, 10923},  {7800, 11083},
+    {7821, 11243}, {7838, 11403}, {7858, 11563}, {7878, 11723}, {7893, 11883},  {7909, 12043},  {7924, 12203},
+    {7938, 12363}, {7953, 12523}, {7970, 12683}, {7988, 12843}, {11455, 13003}, {11474, 13163}, {11491, 13323},
+}};
+
+// The same driver and renderer, the renderer made to sleep 100 ms at one event: the device played 3,796 frames past
+// what was written, then on through the next burst and gap, its position ahead of the frames written from then on.
+constexpr std::array<Event, 46> kStall{{
+    {0, 4064},      {10, 4224},     {21, 4384},     {31, 4544},     {40, 4704},    {51, 4864},     {8820, 5024},
+    {8839, 5184},   {8854, 5344},   {8869, 5504},   {8883, 5664},   {8899, 5824},  {8914, 5984},   {8929, 6144},
+    {8943, 6304},   {8958, 6464},   {8972, 6624},   {8987, 6784},   {9003, 6944},  {9017, 7104},   {9032, 7264},
+    {9046, 7424},   {9064, 7584},   {9079, 7744},   {9096, 7904},   {9112, 8064},  {9126, 8224},   {9141, 8384},
+    {9156, 8544},   {9170, 8704},   {9185, 8864},   {9204, 9024},   {9223, 9184},  {9238, 9344},   {9252, 9504},
+    {9271, 9664},   {9296, 9824},   {9321, 9984},   {9345, 10144},  {9368, 10304}, {11894, 10464}, {11917, 10624},
+    {11936, 10784}, {11956, 10944}, {11977, 11104}, {11994, 11264},
+}};
+} // namespace
+
+TEST(WasapiFormats, AClockPositionIsFramesAtTheStreamsRate)
+{
+    EXPECT_EQ(wasapi::FramesAt(48'000, 48'000, 48'000), 48'000) << "a clock in frames";
+    EXPECT_EQ(wasapi::FramesAt(384'000, 192'000, 48'000), 96'000) << "a clock in bytes of 16-bit stereo";
+    EXPECT_EQ(wasapi::FramesAt(10'000'000, 10'000'000, 44'100), 44'100) << "a clock in 100 ns units";
+    EXPECT_EQ(wasapi::FramesAt(5, 192'000, 48'000), 1) << "rounded down";
+    EXPECT_EQ(wasapi::FramesAt(0xFFFF'FFFF'FFFFull, 10'000'000, 192'000),
+              0xFFFF'FFFF'FFFFll / 10'000'000 * 192'000 + 0xFFFF'FFFF'FFFFll % 10'000'000 * 192'000 / 10'000'000)
+        << "no overflow at a position of years";
+    EXPECT_EQ(wasapi::FramesAt(48'000, 0, 48'000), 0) << "no clock";
+}
+
+TEST(WasapiFormats, ASteadyStreamAheadOfItsDeviceNeverRanDry)
+{
+    // A period of 144 frames, an event every period, the device a period behind what was written at each.
+    wasapi::RenderUnderruns underruns;
+    int                     told = 0;
+    for (std::int64_t event = 1; event <= 10'000; ++event)
+    {
+        told += underruns.Passed((event - 1) * 144, event * 144) ? 1 : 0;
+    }
+    EXPECT_EQ(told, 0);
+    EXPECT_EQ(underruns.lost(), 0);
+    EXPECT_FALSE(underruns.Passed(144, 144)) << "the device at the last frame written has not run dry";
+}
+
+TEST(WasapiFormats, ABurstingDriverWithItsBufferFullNeverRanDry)
+{
+    std::int64_t lost = 0;
+    EXPECT_EQ(UnderrunsIn(kBursting, lost), 0) << "a long wait between two events is not an underrun";
+    EXPECT_EQ(lost, 0);
+}
+
+TEST(WasapiFormats, ARealStallIsOneUnderrunToldOnce)
+{
+    std::int64_t lost = 0;
+    EXPECT_EQ(UnderrunsIn(kStall, lost), 1) << "the position stays past the frames written after the stall";
+    EXPECT_EQ(lost, 3'796) << "the frames the device played without the stream's";
+}
+
+TEST(WasapiFormats, AnUnderrunAfterAnUnderrunIsToldAgainAndAStartForgetsThem)
+{
+    wasapi::RenderUnderruns underruns;
+    EXPECT_FALSE(underruns.Passed(100, 300));
+    EXPECT_TRUE(underruns.Passed(500, 400)) << "100 frames played without the stream's";
+    EXPECT_FALSE(underruns.Passed(600, 600)) << "the same underrun, not told again";
+    EXPECT_TRUE(underruns.Passed(800, 650)) << "a second, of 50 frames more";
+    EXPECT_EQ(underruns.lost(), 150);
+    underruns.Restart();
+    EXPECT_EQ(underruns.lost(), 0);
+    EXPECT_FALSE(underruns.Passed(0, 144)) << "a stream started again, its position from 0";
 }

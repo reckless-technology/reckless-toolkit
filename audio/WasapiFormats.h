@@ -15,9 +15,9 @@ namespace reckless::audio::wasapi
     The arithmetic of the suite's WASAPI back end (win/WasapiDevice.cpp) that needs no Windows to hold: the two modes
     and their names, the encodings an exclusive stream asks a device for (the encodings themselves, and their
     conversion to and from the callback's float channels, are SampleEncodings.h's, which ALSA's back end shares), the
-    period each mode opens at, and the ring the capture side's samples wait in until the render side's
-    callback takes them. Header only and platform-neutral, so the audio suite holds it on every platform
-    (tests/test_wasapi_formats.cpp); the COM is the .cpp's alone.
+    period each mode opens at, a render stream's underruns told by the device's clock, and the ring the capture
+    side's samples wait in until the render side's callback takes them. Header only and platform-neutral, so the audio
+   suite holds it on every platform (tests/test_wasapi_formats.cpp); the COM is the .cpp's alone.
 */
 
 /** How a stream opens the endpoints: through the audio engine's mixer (kShared), at the driver's smallest period that
@@ -154,6 +154,67 @@ constexpr int FramesOf(std::int64_t duration, int rate) noexcept
 {
     return static_cast<int>((duration * rate + 5'000'000) / 10'000'000);
 }
+
+/** A stream position as `IAudioClock` reports it - in its own units, `frequency` of them a second - as frames at a
+    rate, rounded down, the whole seconds apart so that no product of the two can overflow.
+    @param position   the position, in the clock's units
+    @param frequency  the clock's units a second (`IAudioClock::GetFrequency`); 0 gives 0
+    @param rate       the stream's rate, in hertz
+    @return           the frames */
+constexpr std::int64_t FramesAt(std::uint64_t position, std::uint64_t frequency, int rate) noexcept
+{
+    if (frequency == 0 || rate <= 0)
+    {
+        return 0;
+    }
+    const auto per_second = static_cast<std::uint64_t>(rate);
+    return static_cast<std::int64_t>(position / frequency * per_second + position % frequency * per_second / frequency);
+}
+
+/**
+    A render stream's underruns, told by the device's own clock: the device ran dry when its position - the frames it
+    has played since the stream started - has passed the frames the stream has written. WASAPI tells a render stream
+    of no underrun, and the time between its period events cannot stand in for one: a driver may fire its events in
+    bursts, a few dozen within a few milliseconds and then none for tens of milliseconds, while it keeps that much
+    written ahead of what it plays, so a long wait between two events is no sign that anything ran dry. A device that
+    runs dry plays on without the frames, so its position stays ahead of the frames written from then on; the frames it
+    passed them by are kept, and the same underrun is told once. Pure arithmetic, held by tests/test_wasapi_formats.cpp
+    on the intervals of a real bursting driver and of a real stall.
+*/
+class RenderUnderruns
+{
+  public:
+    /** A stream starting again from a position of 0, nothing yet played without its frames. */
+    void Restart() noexcept
+    {
+        lost_ = 0;
+    }
+
+    /** Whether the device has run dry since the last look, at a period event.
+        @param position  the device's position, in frames since the stream started
+        @param written   the frames the stream has written since it started, the silent first period included
+        @return          true when the position has passed the frames written and the frames it played without them
+                         since the last underrun - a new underrun, which is then counted in */
+    bool Passed(std::int64_t position, std::int64_t written) noexcept
+    {
+        const std::int64_t short_by = position - (written + lost_);
+        if (short_by <= 0)
+        {
+            return false;
+        }
+        lost_ += short_by;
+        return true;
+    }
+
+    /** @return  the frames the device has played without the stream's frames since it started, every underrun's */
+    std::int64_t lost() const noexcept
+    {
+        return lost_;
+    }
+
+  private:
+    std::int64_t lost_{0}; ///< the frames played without the stream's frames, every underrun's since the start
+};
 
 /**
     The capture side's samples on their way to the render side's callback: a ring of interleaved float frames, written
