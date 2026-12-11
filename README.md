@@ -155,7 +155,7 @@ thread through, the menu bar and its shortcuts, the suites' own platform, and an
 build's platform, which on Linux needs a display and on macOS takes the focus; the clipboard's round trips use the
 system's clipboard only in CI or where `RECKLESS_TEST_CLIPBOARD=1` asks). The environment steers them:
 `RECKLESS_AUDIO_REQUIRE` (a comma-separated list of APIs whose missing test device fails rather than skips),
-`RECKLESS_REQUIRE_WINDOW` (a window suite that finds no window fails rather than skips), `RECKLESS_NET_LIVE` (the
+`RECKLESS_REQUIRE_WINDOW` (a window suite that finds no window fails rather than skips), `RECKLESS_REQUIRE_GPU` (a GPU case that finds none fails rather than skips), `RECKLESS_GPU_DRAWING` (`off` draws every window on the CPU raster; `software` lets one draw on a software GL where there is no GPU, which is otherwise refused - [docs/window/gpu-drawing.md](docs/window/gpu-drawing.md)), `RECKLESS_NET_LIVE` (the
 network's suite reaches the internet) and `RECKLESS_RUN_MEASUREMENTS` (a long measurement runs under a sanitizer too).
 
 ## Release signing

@@ -143,7 +143,8 @@ struct DrawingState
 
 /** The environment variable that turns the GPU off for a whole run: set to `off`, every window asked for the GPU draws
     with the CPU raster instead and says kForcedOff. For a person whose driver misdraws, a suite that is to hold the
-    fallback, and a comparison of the two paths with nothing rebuilt. */
+    fallback, and a comparison of the two paths with nothing rebuilt. Set to `software` (kSoftwareGpuDrawingValue), a
+    software GL is drawn on where there is no other (IsSoftwareGpuDrawingAllowed). */
 inline constexpr const char *kGpuDrawingEnvironmentVariable = "RECKLESS_GPU_DRAWING";
 
 /** Whether the environment turns the GPU off: RECKLESS_GPU_DRAWING set to `off`, as RECKLESS_UPDATE_CHECK=off turns
@@ -153,6 +154,22 @@ inline constexpr const char *kGpuDrawingEnvironmentVariable = "RECKLESS_GPU_DRAW
 inline bool IsGpuDrawingForcedOff(const std::optional<std::string> &value)
 {
     return value == std::optional<std::string>("off");
+}
+
+/** The value of RECKLESS_GPU_DRAWING that lets a window draw on a software GL (llvmpipe and the like), which is refused
+    otherwise. */
+inline constexpr const char *kSoftwareGpuDrawingValue = "software";
+
+/** Whether the environment asks, by name, for a software GL to be drawn on: RECKLESS_GPU_DRAWING set to `software`. A
+    software GL is refused (kSoftwareRenderer) unless it is: the CPU raster is as fast and is Skia's own, so no window
+    is given a rasteriser's threads by accident. The name is for a run that wants the GPU path exercised where there is
+    no GPU - a suite under a virtual display on a build machine - and holds the path's code, not a driver and not a
+    speed. Nothing else lifts the refusal, and `off` (IsGpuDrawingForcedOff) is a different value, so it still wins.
+    @param value  the variable's value, as core::EnvironmentVariable reads it; empty where it is not set
+    @return       true when a software GL is to be drawn on */
+inline bool IsSoftwareGpuDrawingAllowed(const std::optional<std::string> &value)
+{
+    return value == std::optional<std::string>(kSoftwareGpuDrawingValue);
 }
 
 /** The most times a window makes its GPU context again after losing it. A driver that resets once - an update, a

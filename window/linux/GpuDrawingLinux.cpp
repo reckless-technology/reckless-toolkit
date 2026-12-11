@@ -30,8 +30,10 @@
 #include "include/gpu/ganesh/gl/GrGLDirectContext.h"
 #include "include/gpu/ganesh/gl/GrGLInterface.h"
 
+#include "GpuDrawing.h"
 #include "GpuDrawingBackend.h"
 #include "GpuSurfacePresenter.h"
+#include "ProcessEnvironment.h"
 
 // Xlib and EGL after Skia's headers: Xlib's macros (None, Bool, Status, Success, Always) would reach into them. Xlib
 // first, which EGL's own platform header includes only where it is told to (USE_X11).
@@ -376,7 +378,9 @@ GpuPresenterMade MakeEglPresenter(Display *x_display, ::Window window, Visual *v
         made.why = why;
         return std::move(made);
     };
-    if (IsSoftwareDevice(display, client_extensions))
+    const bool is_software_allowed =
+        IsSoftwareGpuDrawingAllowed(core::EnvironmentVariable(kGpuDrawingEnvironmentVariable));
+    if (!is_software_allowed && IsSoftwareDevice(display, client_extensions))
     {
         return give_up(DrawingFallback::kSoftwareRenderer);
     }
@@ -414,7 +418,7 @@ GpuPresenterMade MakeEglPresenter(Display *x_display, ::Window window, Visual *v
     const auto *renderer   = get_string != nullptr ? reinterpret_cast<const char *>(get_string(kGlRenderer)) : nullptr;
     const auto *gl_version = get_string != nullptr ? reinterpret_cast<const char *>(get_string(kGlVersion)) : nullptr;
     made.renderer = std::string(renderer != nullptr ? renderer : "") + ", " + (gl_version != nullptr ? gl_version : "");
-    if (IsSoftwareRenderer(renderer))
+    if (!is_software_allowed && IsSoftwareRenderer(renderer))
     {
         return give_up(DrawingFallback::kSoftwareRenderer);
     }

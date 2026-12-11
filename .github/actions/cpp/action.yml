@@ -38,6 +38,7 @@ runs:
           packages=""
           if [ "$GUI" = "true" ]; then
             apt_line="$apt_line xvfb libfreetype-dev libfontconfig1-dev libx11-dev libegl-dev libxpresent-dev"
+            apt_line="$apt_line libegl-mesa0 libgl1-mesa-dri"
             tools="$tools xvfb-run"
             packages="freetype2 fontconfig x11 egl xpresent"
           fi
@@ -45,6 +46,12 @@ runs:
             missing=""
             for tool in $tools; do command -v "$tool" > /dev/null || missing="$missing $tool"; done
             for package in $packages; do pkg-config --exists "$package" 2> /dev/null || missing="$missing $package.pc"; done
+            # Mesa's EGL and its llvmpipe, which the GPU window's software suite draws on
+            # (RECKLESS_GPU_DRAWING=software).
+            mesa_vendor=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+            if [ "$GUI" = "true" ] && [ "$(uname -s)" = "Linux" ] && [ ! -e "$mesa_vendor" ]; then
+              missing="$missing mesa-egl-vendor-file"
+            fi
           }
           find_missing
           if [ -n "$missing" ] && sudo -n true 2> /dev/null; then

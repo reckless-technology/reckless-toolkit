@@ -126,6 +126,21 @@ TEST(GpuDrawing, OnlyOffInTheEnvironmentTurnsTheGpuOff)
     }
 }
 
+TEST(GpuDrawing, OnlySoftwareInTheEnvironmentNamesASoftwareGl)
+{
+    EXPECT_STREQ(reckless::window::kSoftwareGpuDrawingValue, "software");
+    EXPECT_TRUE(reckless::window::IsSoftwareGpuDrawingAllowed(std::optional<std::string>("software")));
+    EXPECT_FALSE(reckless::window::IsSoftwareGpuDrawingAllowed(std::nullopt)) << "unset: a software GL is refused";
+    for (const char *other : {"", "on", "off", "Software", "SOFTWARE", "software ", " software", "soft", "1", "true"})
+    {
+        EXPECT_FALSE(reckless::window::IsSoftwareGpuDrawingAllowed(std::optional<std::string>(other)))
+            << "'" << other << "' is not the name: the refusal stands";
+    }
+    // One word, so the two switches never both hold: `off` is not `software`, and `software` is not `off`.
+    EXPECT_FALSE(reckless::window::IsGpuDrawingForcedOff(std::optional<std::string>("software")));
+    EXPECT_FALSE(reckless::window::IsSoftwareGpuDrawingAllowed(std::optional<std::string>("off")));
+}
+
 TEST(GpuDrawing, AGlIsDrawnOnFromThreeAndWindowsOwnSoftwareGlIsNot)
 {
     using reckless::window::IsGlNewEnough;
