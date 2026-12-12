@@ -158,6 +158,13 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
         RECKLESS_ASSETS_DIR="${RECKLESS_TOOLKIT_DIR}/assets")
     add_test(NAME list_text_views COMMAND reckless_list_text_views_test)
 
+    # A menu note (view/Menu.h) painted on Skia: its text's contrast with the menu's fill measured from the pixels.
+    add_executable(reckless_menu_notes_test tests/test_menu_notes.cpp)
+    target_link_libraries(reckless_menu_notes_test PRIVATE reckless_gfx_skia reckless_common_panel
+                                                           reckless_warnings GTest::gtest_main)
+    target_compile_definitions(reckless_menu_notes_test PRIVATE RECKLESS_ASSETS_DIR="${RECKLESS_TOOLKIT_DIR}/assets")
+    add_test(NAME menu_notes COMMAND reckless_menu_notes_test)
+
     # The two promises of a window that paints a list of rectangles (window/RegionPaint.h, window/RetainedPicture.h),
     # held with no window at four scales: every pixel of every rectangle painted and none outside, and the views'
     # requests checked against two whole paints.

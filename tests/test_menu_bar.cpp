@@ -254,6 +254,29 @@ TEST(MenuBar, AnEntrysOtherShortcutsChooseItTooAndTheMenuShowsTheOneAlone)
     EXPECT_EQ(rows[0].shortcut, "Ctrl+=") << "the menu shows the one shortcut";
 }
 
+TEST(MenuBar, ANoteIsNumberedAsNoCommandAndTheDrawnMenuCarriesItsFlag)
+{
+    MenuBar bar;
+    bar.menus.push_back(MenuEntry::Menu(
+        "View", {MenuEntry::Item("Larger", 41), MenuEntry::Note("Drawn by the CPU"), MenuEntry::Item("Smaller", 42)}));
+    MenuBarController controller;
+    controller.Set(bar, {});
+    EXPECT_EQ(controller.command_count(), 2) << "a note is no command";
+    const std::vector<MenuEntry> &entries = controller.bar().menus[0].submenu;
+    ASSERT_EQ(entries.size(), 3u);
+    EXPECT_TRUE(entries[1].is_note);
+    EXPECT_EQ(controller.CommandOf(entries[1]), 0);
+    const std::vector<reckless::view::MenuItem> rows = controller.ItemsOf(entries);
+    ASSERT_EQ(rows.size(), 3u);
+    EXPECT_FALSE(rows[0].is_note);
+    EXPECT_TRUE(rows[1].is_note) << "ItemsOf carries the flag to the drawn menu";
+    EXPECT_EQ(rows[1].text, "Drawn by the CPU");
+    EXPECT_EQ(rows[1].id, 0);
+    EXPECT_FALSE(rows[1].separator);
+    EXPECT_FALSE(rows[2].is_note);
+    EXPECT_EQ(rows[2].id, 2) << "the command after a note is numbered as if it were not there";
+}
+
 TEST(MenuBar, AnEntryIsFoundByItsIdForTheAppMenusAbout)
 {
     std::vector<std::string> log;

@@ -1221,6 +1221,16 @@ view::MenuItem Submenu(std::string text, std::vector<view::MenuItem> items)
     return item;
 }
 
+/** A note that would be chosen if it were taken for an item: enabled, with an id, so only is_note keeps it quiet. */
+view::MenuItem Note(std::string text)
+{
+    view::MenuItem item;
+    item.text    = std::move(text);
+    item.id      = 7;
+    item.is_note = true;
+    return item;
+}
+
 std::vector<view::MenuItem> ThreeItems()
 {
     return {Item("Rational", 1), Item("Triode", 2, true, true), Rule(), Item("Off", 3, false)};
@@ -1272,6 +1282,39 @@ TEST(Menu, ADisabledItemOrARuleIsNotChosen)
     Drain(s.queue);
     EXPECT_TRUE(s.chosen.empty());
     EXPECT_NE(s.session, nullptr);
+}
+
+TEST(Menu, ANoteKeepsATextRowsHeightAndIsNeitherLitNorChosenByThePointer)
+{
+    MenuScene s;
+    s.Open({Item("Rational", 1), Note("Drawn by the CPU"), Item("Triode", 2)});
+    const view::MenuStyle style;
+    EXPECT_EQ(s.session->menu().height(), 3 * style.row_height + 2 * style.border_width) << "a note is a text row";
+    view::MouseRouter &menu = s.opened[0]->router;
+    const RectI        row  = s.session->menu().RowBounds(1);
+    const PointF       at{static_cast<float>(row.x() + 5), static_cast<float>(row.y() + row.height() / 2)};
+    menu.Move({at.x, static_cast<float>(s.session->menu().RowBounds(0).y() + 5)}, {});
+    ASSERT_EQ(s.session->menu().hovered_row(), 0);
+    menu.Move(at, {});
+    EXPECT_EQ(s.session->menu().hovered_row(), -1) << "the pointer on a note lights nothing";
+    menu.Down(at, 1, false, {});
+    menu.Up(at, {});
+    Drain(s.queue);
+    EXPECT_TRUE(s.chosen.empty()) << "a press and release on a note chooses nothing, though it has an id";
+    EXPECT_NE(s.session, nullptr) << "and the menu stays open";
+}
+
+TEST(Menu, ANoteAboveASubmenuClosesTheOneBeforeIt)
+{
+    MenuScene s;
+    s.Open({Submenu("Presets", {Item("Warm", 11)}), Note("Information")});
+    const RectI first = s.session->menu().RowBounds(0);
+    s.opened[0]->router.Move({static_cast<float>(first.x() + 5), static_cast<float>(first.y() + 5)}, {});
+    ASSERT_EQ(s.opened.size(), 2u);
+    const RectI note = s.session->menu().RowBounds(1);
+    s.opened[0]->router.Move({static_cast<float>(note.x() + 5), static_cast<float>(note.y() + 5)}, {});
+    EXPECT_EQ(s.session->menu().hovered_row(), -1);
+    EXPECT_EQ(s.opened.size(), 1u) << "moving onto a note leaves the row before it, as a rule does";
 }
 
 TEST(Menu, APressOutsideDismissesItWithNoChoice)
