@@ -194,8 +194,9 @@ TEST(MenuNotesOnSkia, ANotesPaintedTextContrastsWithTheFillAtFourAndAHalfToOneAn
     const view::MenuStyle style;
     RenderedMenu  m({Entry("Command", 1, true), Note("Drawn by the processor"), Entry("Unavailable", 2, false)});
     const SkColor fill = Sk(style.background);
-    ASSERT_EQ(m.bitmap.getColor(m.bitmap.width() / 2, m.bitmap.height() / 2), fill)
-        << "the fill is where none is inked";
+    // The row's right margin, past every face's text, is the fill: the ground the ink is measured against.
+    const gfx::RectI first_row = m.session->menu().RowBounds(0);
+    ASSERT_EQ(m.bitmap.getColor(first_row.right() - 3, first_row.y() + 2), fill) << "the fill where none is inked";
 
     const SkColor note_ink     = m.InkIn(m.session->menu().RowBounds(1), fill);
     const SkColor disabled_ink = m.InkIn(m.session->menu().RowBounds(2), fill);
