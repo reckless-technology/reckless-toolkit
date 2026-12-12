@@ -1284,6 +1284,16 @@ TEST(Menu, ADisabledItemOrARuleIsNotChosen)
     EXPECT_NE(s.session, nullptr);
 }
 
+TEST(Menu, ARowListedInOrderByAConsumerStillMeansWhatItDid)
+{
+    // A consumer lists a row's members positionally; a member added later goes after `tooltip`, so this keeps meaning
+    // what it did and is not a note.
+    const view::MenuItem item{"Rename...", 3, true, false, false, {}, {}, "Give it a new name."};
+    EXPECT_EQ(item.tooltip, "Give it a new name.");
+    EXPECT_EQ(item.id, 3);
+    EXPECT_FALSE(item.is_note);
+}
+
 TEST(Menu, ANoteKeepsATextRowsHeightAndIsNeitherLitNorChosenByThePointer)
 {
     MenuScene s;

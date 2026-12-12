@@ -18,21 +18,22 @@ namespace reckless::view
     itself. */
 struct MenuItem
 {
-    std::string text;             ///< the item's text
-    int         id{0};            ///< what choosing the item reports; 0 for an item that cannot be chosen
-    bool        enabled{true};    ///< false: drawn dim and not chosen
-    bool        ticked{false};    ///< a tick in the left column
-    bool        separator{false}; ///< a rule between groups, with no text
-    /** A line of information, not a command: drawn in MenuStyle::text whatever `enabled` says, never lit by the
-        pointer, never chosen and passed over by keys, with the height of a text row. See docs/app/platform.md, "Notes".
-     */
-    bool                  is_note{false};
-    std::vector<MenuItem> submenu;  ///< not empty: the item opens these beside itself
-    std::string           shortcut; ///< the key that chooses it from anywhere ("Ctrl+N"), drawn at the right
+    std::string           text;             ///< the item's text
+    int                   id{0};            ///< what choosing the item reports; 0 for an item that cannot be chosen
+    bool                  enabled{true};    ///< false: drawn dim and not chosen
+    bool                  ticked{false};    ///< a tick in the left column
+    bool                  separator{false}; ///< a rule between groups, with no text
+    std::vector<MenuItem> submenu;          ///< not empty: the item opens these beside itself
+    std::string           shortcut;         ///< the key that chooses it from anywhere ("Ctrl+N"), drawn at the right
     /** An optional tip for the item: shown, as the toolkit's tooltips are (view/Tooltip.h), once the pointer has
         rested on the item for MenuStyle::tooltip_delay_ms - beside the menu, never over it - and gone when it leaves
         the item. Empty for none, which is as an item always was. */
     std::string tooltip;
+    /** Declared last: a consumer may list a row's members in order, so a new one goes after the rest. */
+    /** A line of information, not a command: drawn in MenuStyle::text whatever `enabled` says, never lit by the
+        pointer, never chosen and passed over by keys, with the height of a text row. See docs/app/platform.md, "Notes".
+     */
+    bool is_note{false};
 };
 
 /** How a menu looks: its colors, its font and its rows' sizes, in design pixels. */
