@@ -1751,6 +1751,7 @@ class WinSurface : public view::Host
             return false;
         }
         gpu_ = std::move(made.presenter);
+        gpu_->SetCache(gpu_cache_);
         gpu_->SetFullScreen(is_full_screen_);
         drawing_.drawing = Drawing::kGpu;
         drawing_.why     = DrawingFallback::kNone;
@@ -1810,6 +1811,7 @@ class WinSurface : public view::Host
     sk_sp<SkSurface>              surface_; ///< Skia's surface the tree is drawn into: over the raster, or on the GPU.
     /** The back end the GPU was asked for with, to make it again with when it is lost; null until a product asks. */
     const GpuBackend     *gpu_backend_{nullptr};
+    GpuCacheRequest       gpu_cache_;   ///< the cache the product asked for, put on each presenter made.
     DrawingState          drawing_{};   ///< what the window draws with, and why where it fell back.
     std::function<void()> frame_;       ///< the frame callback, run on the frame timer; may be empty.
     VisibilityGate        gate_;        ///< whether the window may draw and be given frames (window/VisibilityGate.h).
@@ -2370,10 +2372,13 @@ class WinChildWindow final : public ChildWindow, public WinSurface
         }
         if (gpu_ && request.gpu_backend == gpu_backend_)
         {
-            return DrawingNow(); // asked again for what it has
+            gpu_cache_ = GpuCacheOf(request);
+            gpu_->SetCache(gpu_cache_); // asked again for what it has, with the cache's numbers as now asked
+            return DrawingNow();
         }
         LetGoOfTheGpu(DrawingFallback::kNotAsked);
         gpu_backend_           = request.gpu_backend;
+        gpu_cache_             = GpuCacheOf(request);
         drawing_.contexts_lost = 0;
         drawing_.renderer.clear();
         MakeGpu();

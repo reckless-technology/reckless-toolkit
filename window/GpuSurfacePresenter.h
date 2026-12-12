@@ -12,6 +12,7 @@
 #include "include/core/SkSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 
+#include <chrono>
 #include <optional>
 #include <span>
 
@@ -38,6 +39,7 @@ class SkiaGpuPresenter : public GpuPresenter
     void             AcquireBackBuffer() final;
     void             SetFullScreen(bool is_full_screen) final;
     PresentOutcome   LastPresent() const final;
+    void             SetCache(const GpuCacheRequest &cache) final;
 
   private:
     /// The back buffer taken before the frame was drawn, held until that frame is presented (EarlyBackBuffer.h).
@@ -131,12 +133,21 @@ class SkiaGpuPresenter : public GpuPresenter
     void ApplySwapInterval() noexcept;
 
   private:
-    sk_sp<GrDirectContext> context_;               ///< Skia's GPU context on the platform's.
-    sk_sp<SkSurface>       offscreen_;             ///< the surface the views draw into, which keeps its pixels.
-    SwapIntervalRequest    swap_request_;          ///< what decides the interval.
-    bool                   is_full_screen_{false}; ///< the window is the app's full screen.
-    int                    swap_interval_{0};      ///< the interval last set.
-    PartialPresent         partial_present_;       ///< the change of the frames presented, for a partial present.
-    PresentOutcome         last_present_;          ///< how the last present went.
+    sk_sp<GrDirectContext> context_;                ///< Skia's GPU context on the platform's.
+    sk_sp<SkSurface>       offscreen_;              ///< the surface the views draw into, which keeps its pixels.
+    SwapIntervalRequest    swap_request_;           ///< what decides the interval.
+    bool                   is_full_screen_{false};  ///< the window is the app's full screen.
+    int                    swap_interval_{0};       ///< the interval last set.
+    PartialPresent         partial_present_;        ///< the change of the frames presented, for a partial present.
+    PresentOutcome         last_present_;           ///< how the last present went.
+    GpuCacheRequest        cache_;                  ///< what the product asked of the cache; two zeros before it asks.
+    std::size_t            default_cache_bytes_{0}; ///< the context's limit as Skia made it, before any was asked.
+    bool                   has_cache_limit_set_{false};  ///< a limit of the product's is on the context.
+    std::chrono::steady_clock::time_point last_cleanup_; ///< when the idle purge last ran.
+
+    /** The idle purge, where the product asked for one and its interval has passed since the last: Skia lets go of
+        every unlocked resource not used within the idle time. Called with the context current, after the frame's work
+        is submitted, so what the frame drew with is the freshest there is. */
+    void PurgeWhatHasGoneIdle() noexcept;
 };
 } // namespace reckless::window

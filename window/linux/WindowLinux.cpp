@@ -1192,10 +1192,13 @@ class LinuxSurface : public view::Host
         }
         if (gpu_ && request.gpu_backend == gpu_backend_)
         {
-            return drawing_; // asked again for what it has
+            gpu_cache_ = GpuCacheOf(request);
+            gpu_->SetCache(gpu_cache_); // asked again for what it has, with the cache's numbers as now asked
+            return drawing_;
         }
         LetGoOfTheGpu(DrawingFallback::kNotAsked);
         gpu_backend_           = request.gpu_backend;
+        gpu_cache_             = GpuCacheOf(request);
         drawing_.contexts_lost = 0;
         drawing_.renderer.clear();
         MakeGpu();
@@ -1529,6 +1532,7 @@ class LinuxSurface : public view::Host
         drawing_.drawing            = Drawing::kGpu;
         drawing_.why                = DrawingFallback::kNone;
         drawing_.is_present_partial = gpu_->IsPresentPartial();
+        gpu_->SetCache(gpu_cache_);
         return true;
     }
 
@@ -1655,7 +1659,9 @@ class LinuxSurface : public view::Host
     sk_sp<SkSurface>              surface_;        ///< Skia's surface the tree is drawn into: on pixels_, or on the GPU
     XImage                       *image_{nullptr}; ///< the XImage on pixels_, which XPutImage reads; null on the GPU
     /** The back end the GPU was asked for with, to make it again with when it is lost; null until a product asks. */
-    const GpuBackend         *gpu_backend_{nullptr};
+    const GpuBackend *gpu_backend_{nullptr};
+    /** The cache the product asked for, put on each presenter made. */
+    GpuCacheRequest           gpu_cache_;
     DrawingState              drawing_{};               ///< what the window draws with, and why where it fell back
     bool                      pressed_{false};          ///< a button is down, so moves are drags
     Time                      last_press_time_{0};      ///< the server time of the last press; 0 after a double click

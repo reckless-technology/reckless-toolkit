@@ -62,6 +62,41 @@ if (state.drawing != reckless::window::Drawing::kGpu)
   both slices, and `reckless_window_gpu` adds `-framework Metal` and `-framework QuartzCore`; the window itself names
   no Metal, and its suite holds that from the binary (below, "Metal on macOS").
 
+## The resource cache: a limit and an idle purge
+
+A window that draws on the GPU keeps what it uploads - the textures of CPU-made pictures a product draws, the glyph
+atlas, spare surfaces - in Ganesh's resource cache, which Skia holds to a limit of its own choosing and never trims for
+age. A product whose pictures are many asks for both in the request:
+
+```cpp
+reckless::window::DrawingRequest request = reckless::window::GpuDrawingRequest();
+request.gpu_cache_bytes        = 128u * 1024u * 1024u; // the cache holds no more than this; 0 for Skia's own limit
+request.gpu_cache_idle_seconds = 30.0;                 // a resource unused this long is let go; 0 for never
+child.SetDrawing(request);
+```
+
+- **The limit** is set on the window's `GrDirectContext` (`setResourceCacheLimit`) as soon as the presenter is made,
+  and again on every presenter made after it where the GPU was lost. Above it Skia evicts by its own rule, the least
+  recently used first; the toolkit writes no eviction. What a frame is drawing with cannot be evicted until the frame is
+  submitted, so the cache stands at or under the limit once each present is made, and may stand over it inside a frame
+  that draws more than the limit at once.
+- **The idle purge** is `performDeferredCleanup` with the idle time, run on the window's thread at the end of a present,
+  after the frame's work is submitted so that what the frame drew with is the freshest there is. It looks at most once a
+  second (`GpuCacheCleanupInterval`: a second, or half the idle time where that is under two seconds), so a purge that
+  walks the cache is never made every frame. **A window that presents nothing purges nothing**: the purge rides on the
+  presents, so a window left untouched keeps its cache until it is drawn again, when the first present lets go what had
+  been idle.
+- **A request that asks for neither changes nothing.** Both numbers default to 0. With 0 for the limit the window never
+  calls `setResourceCacheLimit`, so the context keeps the limit Skia gave it; with 0 for the idle time the purge's
+  interval is zero and the present does not read the clock, let alone call into the cache. A request asked again with
+  other numbers (`SetDrawing` on a window already on the GPU) applies them to the presenter it has, and asked again with
+  a limit of 0 puts back the limit the context was made with. A consumer that never sets the fields - every one of them
+  today - is therefore exactly what it was. Held by the `GpuCache` case "asked again with no limit, the context is back
+  at Skia's own, and a default request never changed it" (a default request leaves the context's limit at the value a
+  fresh one has) and by the `GpuDrawing` suite's check that the defaults are zero.
+- **Where it is applied.** `GpuPresenter::SetCache`, called by each platform's window when it makes a presenter, applied
+  by `SkiaGpuPresenter` for every back end alike; the back ends' `make` functions are unchanged.
+
 ## How a frame is drawn
 
 On Windows, through WGL (macOS's is [Metal on macOS](#metal-on-macos), below):
@@ -605,6 +640,20 @@ that wait for a first paint, too.
   figures on three runs. The sanitizer job leaves this CTest out, since Mesa's and LLVM's own code would run under the
   sanitizers with nothing suppressed. A real GPU's own figures are measured with a GPU, which no CI runner has, and are
   not claimed here. What this reaches of the back end is in [ci.md](../ci.md).
+- **The cache** ([The resource cache](#the-resource-cache-a-limit-and-an-idle-purge)). With no GPU, in `GpuDrawing`
+  (`tests/test_gpu_drawing.cpp`): a default request asks for no limit and no purge, in the request, in
+  `GpuCacheOf` and by position as `GpuDrawingRequest()` makes it; the cache's numbers carried from the request; the
+  purge's interval (a second, half the idle time under two seconds, zero for none) and the idle time rounded up to whole
+  milliseconds. In `gpu_window_software`, on llvmpipe, in `GpuCache` (`skia/tests/test_gpu_window.cpp`; the frame
+  draws 64 KiB CPU pictures, which Ganesh uploads): the limit asked for is the context's limit, before and after
+  drawing; 64
+  pictures (4 MiB) drawn 8 a frame under a 1 MiB limit leave the cache at or under it after every frame, where the
+  control, a request with no limit, holds all 4 MiB; two sets of 16 pictures drawn once and then only the second set for
+  a second, with an idle time of 0.3 s, leave the second set in the cache and let the first go, where the control, no
+  idle time, keeps both; and a default request leaves the limit at what a fresh context has, and a window asked back
+  for no limit gets that value again. Each fails on a fault planted in it (the limit never set; the limit set to zero
+  for a request that asks none; the idle purge never run; the idle purge run with no idle time, which lets go what the
+  frame had just used).
 - **The partial present** ([Presenting only what changed](#presenting-only-what-changed)). The accounting, with no GPU,
   in the `view` suite (`tests/test_partial_present.cpp`): for every age from 1 to 4 the part copied is exactly the
   change of this frame and of the frames the buffer missed, held pixel by pixel, and the swap is told this frame's

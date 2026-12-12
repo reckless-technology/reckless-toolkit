@@ -19,6 +19,10 @@
 // context and presenting through it (window/win/GpuDrawingWin.cpp on Windows), over the neutral half of a presenter
 // that every back end shares (window/GpuPresenter.h, window/GpuSurfacePresenter.h).
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <optional>
 #include <string>
 
@@ -116,7 +120,63 @@ struct DrawingRequest
     /** The GPU back end to draw with, from GpuDrawingBackend(); null for none. Read only where `drawing` asks for the
         GPU. */
     const GpuBackend *gpu_backend{nullptr};
+
+    /** The most video memory, in bytes, the GPU's resource cache may hold of what a frame uploaded and drew with and
+        has left unused (the textures of CPU-made pictures, the glyph atlas, spare surfaces); above it the least
+        recently used go first, which is Skia's own rule. 0, the default, leaves the limit at what Skia chose for the
+        context, so a product that does not ask is unchanged. Read only where `drawing` asks for the GPU. */
+    std::size_t gpu_cache_bytes{0};
+
+    /** How many seconds a cached GPU resource may go unused before it is let go, though the cache is under its limit.
+        0, the default, lets nothing go for being old, as before this existed. Read only where `drawing` asks for the
+        GPU. The window does the purging as it presents (GpuCacheCleanupInterval), so a window that presents nothing
+        purges nothing. */
+    double gpu_cache_idle_seconds{0.0};
 };
+
+/** What a window hands its GPU presenter of the request: the cache's two numbers (DrawingRequest::gpu_cache_bytes and
+    gpu_cache_idle_seconds), with 0 for each meaning what the GPU did before they existed. */
+struct GpuCacheRequest
+{
+    std::size_t bytes{0};        ///< the cache's limit, in bytes; 0 for Skia's own.
+    double      idle_seconds{0}; ///< how long an unused resource is kept, in seconds; 0 for for ever.
+
+    /** @return  whether two requests ask for the same */
+    bool operator==(const GpuCacheRequest &) const = default;
+};
+
+/** The cache's part of a request.
+    @param request  what the product asks for
+    @return         its cache limit and idle time */
+inline GpuCacheRequest GpuCacheOf(const DrawingRequest &request) noexcept
+{
+    return {request.gpu_cache_bytes, request.gpu_cache_idle_seconds};
+}
+
+/** How often the idle purge looks: once a second, or oftener where the idle time is under two seconds (half of it), so
+    a resource is let go at most half an idle time late and a purge that costs a walk of the cache is never made every
+    frame. Zero where nothing is purged for being idle. Skia's own purge of the cache above its limit is not paced by
+    this: it runs as the cache fills.
+    @param idle_seconds  the idle time asked for; 0 or less for none
+    @return              the time between looks; zero where there is no idle purge */
+inline std::chrono::milliseconds GpuCacheCleanupInterval(double idle_seconds) noexcept
+{
+    if (!(idle_seconds > 0.0))
+    {
+        return std::chrono::milliseconds::zero();
+    }
+    const double milliseconds = std::min(1000.0, idle_seconds * 500.0);
+    return std::chrono::milliseconds(std::max<long long>(1, static_cast<long long>(milliseconds)));
+}
+
+/** The idle time as the whole milliseconds Skia's cleanup takes, rounded up so a resource is never let go early.
+    @param idle_seconds  the idle time asked for, above 0
+    @return              at least 1 millisecond */
+inline std::chrono::milliseconds GpuCacheIdleTime(double idle_seconds) noexcept
+{
+    const double milliseconds = std::min(idle_seconds * 1000.0, 3.0e11);
+    return std::chrono::milliseconds(std::max<long long>(1, static_cast<long long>(std::ceil(milliseconds))));
+}
 
 /** What a window ended up drawing with, for a product to report, log or adapt to (ChildWindow::SetDrawing,
     ChildWindow::DrawingNow). A product that would draw differently on a GPU canvas - a picture uploaded once rather
