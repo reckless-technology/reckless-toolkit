@@ -884,8 +884,9 @@ class LinuxSurface : public view::Host
         }
     }
 
-    /** The tree drawn over what was invalidated, and that part put on screen - or, on the GPU, the whole surface
-        presented. */
+    /** The tree drawn over what was invalidated, and that part put on screen - or, on the GPU, presented with that
+        part named as the change, which the presenter copies alone where it knows what the back buffer holds and the
+        whole surface where it does not (window/PartialPresent.h). */
     void Paint()
     {
         if (!gate_.MayDraw())
@@ -923,12 +924,23 @@ class LinuxSurface : public view::Host
         }
         if (gpu_)
         {
-            // The whole surface to the window and swapped: the swap leaves the back buffer undefined, so the part
-            // drawn again is not all a present can carry.
-            if (!gpu_->Present())
+            // The part drawn again, as the CPU raster would put it, is the change the presenter is told of: it copies
+            // that and what its back buffer missed of the frames before, or the whole surface wherever that is in
+            // doubt.
+            std::vector<gfx::RectI> changed;
+            changed.reserve(design.size());
+            for (const gfx::RectI &rectangle : design)
+            {
+                changed.push_back(ToPixels(rectangle).Intersection(window_area));
+            }
+            if (!gpu_->Present(changed))
             {
                 GpuLost();
+                return;
             }
+            const PresentOutcome outcome = gpu_->LastPresent();
+            ++(outcome.is_partial ? counts_.partial_presents : counts_.whole_presents);
+            counts_.largest_back_buffer_age = std::max(counts_.largest_back_buffer_age, outcome.back_buffer_age);
             return;
         }
         for (const gfx::RectI &rectangle : design)
@@ -1141,8 +1153,9 @@ class LinuxSurface : public view::Host
             }
             // No surface of this size on the GPU, or the GPU gone: the CPU raster from here, and the reason kept.
             gpu_.reset();
-            drawing_.drawing = Drawing::kCpuRaster;
-            drawing_.why     = DrawingFallback::kNoSurface;
+            drawing_.drawing            = Drawing::kCpuRaster;
+            drawing_.is_present_partial = false;
+            drawing_.why                = DrawingFallback::kNoSurface;
         }
         pixels_.assign(static_cast<std::size_t>(pixel_width_) * static_cast<std::size_t>(pixel_height_), 0u);
         const std::size_t row_bytes = static_cast<std::size_t>(pixel_width_) * 4u;
@@ -1172,8 +1185,9 @@ class LinuxSurface : public view::Host
         if (chosen.drawing != Drawing::kGpu)
         {
             LetGoOfTheGpu(chosen.why);
-            drawing_.drawing = chosen.drawing;
-            drawing_.why     = chosen.why;
+            drawing_.drawing            = chosen.drawing;
+            drawing_.is_present_partial = false;
+            drawing_.why                = chosen.why;
             return drawing_;
         }
         if (gpu_ && request.gpu_backend == gpu_backend_)
@@ -1506,13 +1520,15 @@ class LinuxSurface : public view::Host
         }
         if (!made.presenter)
         {
-            drawing_.drawing = Drawing::kCpuRaster;
-            drawing_.why     = made.why;
+            drawing_.drawing            = Drawing::kCpuRaster;
+            drawing_.is_present_partial = false;
+            drawing_.why                = made.why;
             return false;
         }
-        gpu_             = std::move(made.presenter);
-        drawing_.drawing = Drawing::kGpu;
-        drawing_.why     = DrawingFallback::kNone;
+        gpu_                        = std::move(made.presenter);
+        drawing_.drawing            = Drawing::kGpu;
+        drawing_.why                = DrawingFallback::kNone;
+        drawing_.is_present_partial = gpu_->IsPresentPartial();
         return true;
     }
 
@@ -1525,8 +1541,9 @@ class LinuxSurface : public view::Host
         {
             surface_.reset();
             gpu_.reset();
-            drawing_.drawing = Drawing::kCpuRaster;
-            drawing_.why     = why;
+            drawing_.drawing            = Drawing::kCpuRaster;
+            drawing_.is_present_partial = false;
+            drawing_.why                = why;
             ResizeRaster();
             DirtyWhole();
         }
@@ -1542,8 +1559,9 @@ class LinuxSurface : public view::Host
         ++drawing_.contexts_lost;
         if (!MayMakeTheGpuContextAgain(drawing_.contexts_lost))
         {
-            drawing_.drawing = Drawing::kCpuRaster;
-            drawing_.why     = DrawingFallback::kContextLostTooOften;
+            drawing_.drawing            = Drawing::kCpuRaster;
+            drawing_.is_present_partial = false;
+            drawing_.why                = DrawingFallback::kContextLostTooOften;
         }
         else if (!MakeGpu())
         {

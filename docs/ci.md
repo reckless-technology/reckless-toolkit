@@ -25,8 +25,11 @@ Jobs:
   the job with the apt line). The first run skips the GPU cases with the window's reason on these runners; this one runs
   them, and its first failure is a runner that gave no llvmpipe. **What it reaches**: the EGL back end's whole path -
   the display and device probes, config, context, surface, Skia's context, the frame, the readback, the loss handling
-  and the fallback - on a software device. **What it cannot**: a driver's own behavior (NVIDIA's and Intel's EGL, the
-  robust-context reset on real hardware, `EGL_EXT_buffer_age`'s rotation on a real swap chain), a speed, and the
+  and the fallback - on a software device, and the partial present at llvmpipe's one age, 1, through the window, with
+  older back buffers on swap chains of the suite's own
+  ([window/gpu-drawing.md](window/gpu-drawing.md#presenting-only-what-changed)).
+  **What it cannot**: a driver's own behavior (NVIDIA's and Intel's EGL, the robust-context reset on real hardware,
+  `EGL_EXT_buffer_age`'s rotation on a real swap chain, a swap that puts only its damage), a speed, and the
   Windows and macOS back ends (the hosted Windows image's GL is Windows' own 1.1, which `kGlTooOld` refuses; macOS's
   runs on the images' Metal in the macOS job). None of `window/` is in the coverage job's filter, so none of this is
   counted in a percentage, and no floor holds them. Measured once with `gcovr` over a local build of the one suite

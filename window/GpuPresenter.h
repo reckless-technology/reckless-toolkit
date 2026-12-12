@@ -5,19 +5,31 @@
 // that includes it - and a binary that links the window and not the back end, as every plug-in and every app that does
 // not ask does - carries none of it. The platform-neutral half of a presenter, the surface the views draw into and the
 // loss bookkeeping, is SkiaGpuPresenter (GpuSurfacePresenter.h); each platform's back end derives from it and adds
-// only its own context and present (window/win/GpuDrawingWin.cpp today).
+// only its own context and present (window/win/GpuDrawingWin.cpp, window/mac/GpuDrawingMac.mm,
+// window/linux/GpuDrawingLinux.cpp).
 
 #include <memory>
+#include <span>
 #include <string>
 
 #include "include/core/SkRefCnt.h"
 
+#include "Geometry.h"
 #include "GpuDrawing.h"
 
 class SkSurface;
 
 namespace reckless::window
 {
+/** How the last present went (GpuPresenter::LastPresent): for the window's counts and a suite. */
+struct PresentOutcome
+{
+    /** Only what changed was copied over the back buffer (window/PartialPresent.h); false for the whole surface. */
+    bool is_partial{false};
+    /** The back buffer's age the partial present was drawn on, in presents ago, 1 and up; 0 for a whole present. */
+    int back_buffer_age{0};
+};
+
 /** A window's GPU: its context on the window, Skia's GPU context on that, the surface the views draw into and the
     present. One per window, on the window's own thread, made current before each thing it does - so several windows on
     one thread, each with its own, do not draw into one another's. */
@@ -44,6 +56,33 @@ class GpuPresenter
         @return  true when the frame was presented and the GPU is still there */
     virtual bool Present() = 0;
 
+    /** Present, told which part of the surface changed since the last present: a back end that knows what its back
+        buffer holds copies only the change it lacks and tells the platform which part changed, and every other
+        present, wherever anything is in doubt, is the whole one (docs/window/gpu-drawing.md, "Presenting only what
+        changed"). The window's own rectangles, the ones it painted this frame, are what it hands over.
+        @param change  the parts of the surface drawn since the last present, in its pixels, top-down
+        @return        true when the frame was presented and the GPU is still there */
+    bool Present(std::span<const gfx::RectI> change)
+    {
+        return PresentChange(change);
+    }
+
+    /** Whether this presenter copies only what changed where it can: its platform says how old a back buffer is and
+        the run has not turned it off (RECKLESS_GPU_PARTIAL_PRESENT=off). False, the default, for a back end that
+        presents the whole surface every frame.
+        @return  true when a present told its change may copy only that */
+    virtual bool IsPresentPartial() const
+    {
+        return false;
+    }
+
+    /** How the last present went. The default, for a back end that presents the whole surface every frame, says so.
+        @return  the last present's outcome */
+    virtual PresentOutcome LastPresent() const
+    {
+        return {};
+    }
+
     /** The back buffer taken now, before the product's frame runs, where a back end can: acquiring one blocks while
         the display has none free, and taken at the present that wait falls between the product sampling its input
         and the picture reaching the glass. **Taken here it falls before the input is sampled instead**, which is
@@ -62,6 +101,17 @@ class GpuPresenter
     virtual void SetFullScreen(bool is_full_screen)
     {
         static_cast<void>(is_full_screen);
+    }
+
+  protected:
+    /** Present(change)'s work. The default presents the whole surface, as Present does, for a back end that copies
+        the whole surface every frame.
+        @param change  the parts of the surface drawn since the last present, in its pixels, top-down
+        @return        true when the frame was presented and the GPU is still there */
+    virtual bool PresentChange(std::span<const gfx::RectI> change)
+    {
+        static_cast<void>(change);
+        return Present();
     }
 };
 
