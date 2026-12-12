@@ -41,8 +41,8 @@ void SetMonospaceFaces(std::span<const std::uint8_t> regular_font, std::span<con
 /** Skia started for this processor: `SkGraphics::Init()`, which chooses the rasteriser's code for what the processor
     has - its AVX2 and AVX-512 routines on an x86-64 that carries them, all of them in the prebuilt Skia (skia/) - where
     until it is called Skia draws with its plain SSE2 code, at as little as a third of the speed: a filtered, scaled
-    image drawn at 4K took 20.2 ms before and 6.1 ms after (sentinel's bench, Legion5i, 2026-11-01). Nothing changes
-    on Apple silicon or any ARM, whose code is chosen when Skia is built.
+    image drawn at 4K took 20.2 ms before and 6.1 ms after (sentinel's bench, a Lenovo laptop, 2026-11-01). Nothing
+   changes on Apple silicon or any ARM, whose code is chosen when Skia is built.
 
     Called once a process, before anything is drawn: an app's platform calls it first thing as it is made
     (app::AppPlatform::Create), so an app on the toolkit never calls it itself. It swaps the routines Skia's drawing

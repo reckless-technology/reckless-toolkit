@@ -450,9 +450,9 @@ jobs:
   # device suite (whose test devices are the linux job's), and gcovr reading the counters, red under the floor. CMake's
   # instrumented compiler-identification stubs (CMakeFiles/<version>/CompilerId*), which have no source and stop gcov,
   # and the fetched dependencies' objects are left out of gcovr's search. The floor, 90 % (Jonny, 2026-11-22), is
-  # a little under what the suites reach - 92.3 % of lines under gcc here and 92.7 % under clang-20 on jonny-legion
-  # (both 2026-11-22), 91.9 % under llvm-cov on Windows when last measured, each platform compiling its own transport -
-  # so a suite that stops reaching code fails the pull request. tools/coverage-windows.ps1 is the
+  # a little under what the suites reach - 92.3 % of lines under gcc here and 92.7 % under clang-20 on a Linux
+  # development laptop (both 2026-11-22), 91.9 % under llvm-cov on Windows when last measured, each platform compiling
+  # its own transport - so a suite that stops reaching code fails the pull request. tools/coverage-windows.ps1 is the
   # same on Windows, reading the floor from here.
   coverage:
     name: Coverage (gcov)

@@ -6,7 +6,7 @@
 /// queue that wait is most of a refresh. Taken at the present, as it was, the wait falls **between the product
 /// sampling its input and the picture reaching the glass**, and is paid as input lag; taken before the frame runs,
 /// the same wait falls before the input is sampled and the picture the player sees is that much fresher. Measured
-/// on `jonny-macbook` with a 60 Hz panel, full screen with one frame drawn a refresh: tick to glass **49.26 ms
+/// on a MacBook Pro with a 60 Hz panel, full screen with one frame drawn a refresh: tick to glass **49.26 ms
 /// before and 33.27 after**, which is the unsaturated figure, with the interval's spread and the late frames
 /// unmoved (docs/window/frame-pacing.md).
 ///

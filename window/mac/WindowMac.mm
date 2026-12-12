@@ -1889,7 +1889,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
     /** Whether the window is one a frame presented now could be shown in: ordered in, not in the Dock and not hidden -
         what Showing() answers. A frame is not presented to a window that is not, which has nobody to see it, and the
         one drawn meanwhile is presented as the window shows again (WatchTheOcclusion). A window that is merely covered,
-        or behind a locked screen, is presented to as usual: its drawables still come back at once (mac-0, an M6 on
+        or behind a locked screen, is presented to as usual: its drawables still come back at once (a CI Mac, an M6 on
         macOS 27.2 with its screen locked, 2026-11-08: 120 frames, the longest wait for a drawable 5.1 ms, ordered in
         or out), so nothing is gained by holding them back there.
         @return  true when a frame is presented */

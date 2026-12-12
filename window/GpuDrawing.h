@@ -8,9 +8,9 @@
 // asked and could not is never left drawing nothing.
 //
 // The GPU's code is a library of its own, reckless_window_gpu, which a product links when it asks for it: Ganesh adds
-// about 1.8 MB to a binary and makes the platform's GL a library it loads as it starts (Legion5i, Windows, 2026-11-07),
-// and the plug-ins, which never ask, are loaded into a host's process. So a request names the back end it wants drawn
-// with (GpuDrawingBackend, in GpuDrawingBackend.h), and a binary that never links one carries none of it.
+// about 1.8 MB to a binary and makes the platform's GL a library it loads as it starts (a Lenovo laptop, Windows,
+// 2026-11-07), and the plug-ins, which never ask, are loaded into a host's process. So a request names the back end it
+// wants drawn with (GpuDrawingBackend, in GpuDrawingBackend.h), and a binary that never links one carries none of it.
 //
 // Everything a window decides about which it draws with is here, and none of it needs a window, a GPU or a display:
 // whether the GPU was asked for, whether the person's environment has turned it off, what a back end that is missing

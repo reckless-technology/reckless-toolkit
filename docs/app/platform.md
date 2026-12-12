@@ -22,7 +22,7 @@ cost of firing every tick up to a millisecond late; `ppoll` costs nothing and fi
 Skia draws with its portable SSE2 routines; it is the call that chooses the processor's own - AVX2 and AVX-512 on an
 x86-64 that has them, all carried by the prebuilt Skia - and Skia never makes it of its own accord. Until 2026-11-02
 nothing made it, and every Reckless app drew on SSE2 alone. A filtered, scaled image drawn at 4K took 20.2 ms without
-the call and 6.1 ms with it (Sentinel's bench, `Legion5i`, Windows x64, 2026-11-01); a whole 4K frame of one
+the call and 6.1 ms with it (Sentinel's bench, a Lenovo laptop, Windows x64, 2026-11-01); a whole 4K frame of one
 image upscaled bilinearly gains less, 18.7 to 15.5 ms (the same machine, 2026-11-02). Apple silicon is unaffected, its
 routines being chosen when Skia is built.
 
@@ -225,8 +225,8 @@ which may move its top left to where Windows suggests, so `SetPosition` puts the
 **A move is asked, not made.** A window manager has the last word on where a window goes, and may keep it on its work
 area or move it on; `SetPosition`'s true says the move was asked, and `Position` says where the window went once the
 window manager has placed it. Static gravity is what makes the point the client area's under a window manager that
-draws a title bar over the window; Muffin honors it (Cinnamon 6.6 on jonny-precision: a window at 800, 440 put back
-read 800, 440, and one put at 480, 260 read 480, 260), as a window manager following ICCCM does.
+draws a title bar over the window; Muffin honors it (Cinnamon 6.6 on a Dell Precision 5530: a window at 800, 440 put
+back read 800, 440, and one put at 480, 260 read 480, 260), as a window manager following ICCCM does.
 
 **What the suites prove.** The rules that pick a display's area are held without a display (`tests/test_window_place.cpp`).
 On Linux the platform suite (`tests/test_app_platform.cpp`) puts a window back where it stands and moves it, and under

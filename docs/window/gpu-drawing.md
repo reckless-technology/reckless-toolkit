@@ -15,7 +15,7 @@ Ignore the raspberry pi for now."* and *"Yes"* to starting. Sentinel's HD look i
 costs 5.1 to 5.4 ms on the CPU raster against a refresh of 16.68 - but the window is the toolkit's, so the path is here
 and every product may ask for it.
 
-What the study measured, on `Legion5i` (i9-13900HX, RTX 4070 Laptop, GL 4.6 on NVIDIA 610.62), 2026-11-07, one
+What the study measured, on a Lenovo laptop (i9-13900HX, RTX 4070 Laptop, GL 4.6 on NVIDIA 610.62), 2026-11-07, one
 Sentinel-like frame drawn the same way through each, 600 frames after 60 to warm up, the medians of three rounds:
 
 | Frame | Ganesh GL, the CPU's side | CPU raster, one core |
@@ -46,14 +46,14 @@ if (state.drawing != reckless::window::Drawing::kGpu)
   CPU raster. Either way the whole window is drawn again on whichever it ends up with.
 - **The GPU's code is a library of its own, `reckless_window_gpu`**, and a request names its back end
   (`GpuDrawingBackend()`, which `GpuDrawingRequest()` fills in). That is the one part of the design that is not
-  `SetFramePacing`'s, and it is there because of what Ganesh weighs. Measured on `Legion5i`, 2026-11-07, a program that
-  rasters one surface was **3,572,224 bytes**, and the same program reaching Ganesh GL **5,402,624** - 1.8 MB more - and
-  it gained `OPENGL32.dll` as a library loaded as it starts. Every plug-in compiles the window into its own module and is
-  loaded into a host's process, and never asks; with the GPU in `WindowWin.cpp` each would carry the 1.8 MB and load the
-  GL into the host. So the window names nothing of Ganesh (`window/GpuPresenter.h` is the seam, and `window/win/GpuPresenterWin.h` Windows' half of it), a binary that
-  never links `reckless_window_gpu` carries none of it, and the window's own suite holds that: it links the window alone,
-  and asserts `opengl32.dll` is not in its process. The window's suite grew by 15,360 bytes with this change, its tests
-  included.
+  `SetFramePacing`'s, and it is there because of what Ganesh weighs. Measured on the same Lenovo laptop, 2026-11-07, a
+  program that rasters one surface was **3,572,224 bytes**, and the same program reaching Ganesh GL **5,402,624** - 1.8
+  MB more - and it gained `OPENGL32.dll` as a library loaded as it starts. Every plug-in compiles the window into its
+  own module and is loaded into a host's process, and never asks; with the GPU in `WindowWin.cpp` each would carry the
+  1.8 MB and load the GL into the host. So the window names nothing of Ganesh (`window/GpuPresenter.h` is the seam, and
+  `window/win/GpuPresenterWin.h` Windows' half of it), a binary that never links `reckless_window_gpu` carries none of
+  it, and the window's own suite holds that: it links the window alone, and asserts `opengl32.dll` is not in its
+  process. The window's suite grew by 15,360 bytes with this change, its tests included.
 - A request for the GPU with no back end, `{Drawing::kGpu, nullptr}`, is answered `kNotLinked`.
 - **Linking.** Ganesh's GL is compiled into the pinned skia-pack's `skia.lib` beside its Direct3D, whose objects it
   shares a link with, so `reckless_window_gpu` puts `d3d12` and `d3dcompiler` on the link line too (`dxgi` is not
@@ -124,9 +124,9 @@ This **replaces** the earlier text, from 2026-11-08, which kept the interval at 
 was a second clock, and which recorded an interval of 1 as worse. That test ran during an unexplained stall period on
 the machine and does not stand. The A/B below was taken the next day with PresentMon.
 
-`Legion5i` (RTX 4070 Laptop), one 3840 x 2160 display at 59.94 Hz, Sentinel full screen with scripted play, about 30 s a
-run, 2026-11-09, PresentMon for the present mode, `AllowsTearing` and the display's changes, and Sentinel's frame log
-for the ticks (analyzer: `tear-ab.py`, in the session's scratchpad, not in a repository):
+a Lenovo laptop (RTX 4070 Laptop), one 3840 x 2160 display at 59.94 Hz, Sentinel full screen with scripted play, about
+30 s a run, 2026-11-09, PresentMon for the present mode, `AllowsTearing` and the display's changes, and Sentinel's frame
+log for the ticks (analyzer: `tear-ab.py`, in the session's scratchpad, not in a repository):
 
 | WGL swap interval | Tearing allowed | Display changes on exactly 1 refresh | Stalls > 25 ms | Ticks not 1 | Present-to-display latency p50 |
 |---|---|---|---|---|---|
@@ -142,7 +142,7 @@ costs the second clock, so windowed stays at 0.
 
 This toolkit change overlaid on Sentinel `2ec215f2` (a probe build, `-DSENTINEL_LATENCY_PROBE=ON`; full screen from the
 tenth frame by `SENTINEL_PROBE_FULL_SCREEN`, scripted play by `SENTINEL_PROBE_PLAY`, a copy of the settings file), same
-machine, display and PresentMon, 30 s a run, 2026-11-09 17:19 (`fs-0` and `win-0` are the same binary with
+machine, display and PresentMon, 30 s a run, 2026-11-09 17:19 (two CI Windows runners ran the same binary with
 `RECKLESS_GPU_SWAP_INTERVAL=0`, the control):
 
 | Run | Present mode | Tearing allowed | Sync interval | Display changes not on exactly 1 refresh | Stalls > 25 ms | Ticks not 1 | Present-to-display p50 |
@@ -164,26 +164,26 @@ machine, display and PresentMon, 30 s a run, 2026-11-09 17:19 (`fs-0` and `win-0
 ### Linux
 
 The EGL window ([below](#egl-on-x11-on-linux)) **keeps an interval of 0, windowed and full screen alike**, on a Linux
-session's evaluation of Windows' change (jonny-precision, 2026-11-09, both GPUs, windowed and full screen, Sentinel's
-frame log): an interval of 1 did not make `eglSwapBuffers` wait - it returned in about 0.5 ms at 0 and at 1, Mesa and
-NVIDIA both queueing the frame - so it gave the loop no clock and took nothing from the judder, which was the timer's
-pacing; and Cinnamon's Muffin composites full-screen windows too (`unredirect-fullscreen-windows` false), so nothing
-reaches the panel part-way through a refresh whatever the interval. What did take the judder away was pacing the frame
-callback on the display's own clock, which Linux now has from the X server's Present extension
+session's evaluation of Windows' change (a Dell Precision 5530, 2026-11-09, both GPUs, windowed and full screen,
+Sentinel's frame log): an interval of 1 did not make `eglSwapBuffers` wait - it returned in about 0.5 ms at 0 and at 1,
+Mesa and NVIDIA both queueing the frame - so it gave the loop no clock and took nothing from the judder, which was the
+timer's pacing; and Cinnamon's Muffin composites full-screen windows too (`unredirect-fullscreen-windows` false), so
+nothing reaches the panel part-way through a refresh whatever the interval. What did take the judder away was pacing the
+frame callback on the display's own clock, which Linux now has from the X server's Present extension
 ([frame-pacing.md](frame-pacing.md#what-this-measured-on-linux)): every frame one tick, its wakes 0.05 ms apart. A desktop
 that does unredirect a full-screen window could tear at 0, and is the case to measure before changing it. macOS's
 Metal drawable is paced by the display link and is not changed either.
 
-Measured again across a toggle (jonny-precision, 2026-11-10, both GPUs, Sentinel at one frame a refresh, each frame
-followed from its tick through `eglSwapBuffers`, the X server's copy and Muffin's composite to the blank Muffin's flip
-went out at): the swap returned in 0.4 to 0.6 ms windowed and full screen, flat in 50-frame blocks either side of the
-change, so no queue of swaps builds at 0. What set the latency was the compositor's own phase: Muffin composites about
-5 to 7 ms after each blank, and a frame whose copy lands before that is on the glass at the next blank, one after
+Measured again across a toggle (a Dell Precision 5530, 2026-11-10, both GPUs, Sentinel at one frame a refresh, each
+frame followed from its tick through `eglSwapBuffers`, the X server's copy and Muffin's composite to the blank Muffin's
+flip went out at): the swap returned in 0.4 to 0.6 ms windowed and full screen, flat in 50-frame blocks either side of
+the change, so no queue of swaps builds at 0. What set the latency was the compositor's own phase: Muffin composites
+about 5 to 7 ms after each blank, and a frame whose copy lands before that is on the glass at the next blank, one after
 it a refresh later - tick to glass is the product's lead plus one refresh, whatever the interval.
 
 ### What it did live (2026-11-07, swap interval 0)
 
-Measured on `Legion5i` (RTX 4070 Laptop, GL 4.6.0 NVIDIA 610.62), 2026-11-07 from 23:24 to 23:29 Pacific time, one
+Measured on a Lenovo laptop (RTX 4070 Laptop, GL 4.6.0 NVIDIA 610.62), 2026-11-07 from 23:24 to 23:29 Pacific time, one
 3840 x 2160 display at 59.941 Hz, with Sentinel's live route (its `docs/app/motion.md`: a probed build, scripted play
 through `--smoke`, 2,400 frames a run, the frame log's compositor reports and a Desktop Duplication capture of the tick
 written into the frame). Three builds of Sentinel `8a5d68d`, each windowed at its 150 % and full screen: as it is, on
@@ -289,7 +289,7 @@ view's layer has no contents while the window is on the GPU. All of it is put ba
 
 A frame is presented only to a window that is ordered in, not in the Dock and not hidden - what `Showing()` answers -
 and the one painted meanwhile is presented as the window's occlusion next changes. A window that is merely covered, or
-behind a locked screen, is presented to as usual: its drawables come back at once. Measured on mac-0 (Apple M6, macOS
+behind a locked screen, is presented to as usual: its drawables come back at once. Measured on a CI Mac (Apple M6, macOS
 27.2, its screen locked, 2026-11-08), 120 frames presented one after another took at most 5.1 ms each to be given a
 drawable, ordered in or out, so holding frames back from a covered window would gain nothing.
 
@@ -312,12 +312,12 @@ each presenter taking its layer off the view as it goes, and then the CPU raster
 
 ### What it did
 
-- **mac-0** (Apple M6, macOS 27.2, one 1920 x 1080 display at 60 Hz, backing scale 1, its screen locked), 2026-11-08:
+- **A CI Mac** (Apple M6, macOS 27.2, one 1920 x 1080 display at 60 Hz, backing scale 1, its screen locked), 2026-11-08:
   the GPU suite's eight cases pass and none skips - the known frame read back off the canvas and off the very drawable
   presented, at 1, 2 and 1.5 and three sizes, lost and made again, given up, back to the CPU raster and on again, and
   the fallbacks. Paced on the display clock at a divisor of 1 for five seconds, 300 frames were handed to the display
   at 16.67 ms (p1 15.55, p99 17.62). A locked screen composes nothing, so no drawable reported a time it was shown.
-- **jonny-macbook** (M1 Pro, macOS 27.0.1, its 3024 x 1964 Retina XDR display at 120 Hz, backing scale 2),
+- **A MacBook Pro** (M1 Pro, macOS 27.0.1, its 3024 x 1964 Retina XDR display at 120 Hz, backing scale 2),
   2026-11-08: the same eight cases pass, a 240 x 160 view presented as 480 x 320 drawables. Paced on the display clock
   at a divisor of 1 for five seconds, 599 frames were handed over (p50 8.40 ms, p1 4.68, p99 12.57) and 597 were
   shown, by each drawable's `presentedTime`, at 8.33 ms from p1 to p99, one at 16.67 (a refresh missed) and two never.
@@ -326,10 +326,10 @@ each presenter taking its layer off the view as it goes, and then the CPU raster
   space is "Color LCD", AppKit's own drawing of the CPU-raster window (`cacheDisplayInRect:`) gave D3 33 2D, 61 CF 49,
   20 28 D3 and EE E6 4F for the four quarters; ColorSync's conversion of the drawable's bytes from device RGB to the
   window's space gave the same four to the byte. ColorSync takes device RGB as sRGB here: an sRGB tag gave them too.
-  On mac-0's sRGB display all three are the bytes drawn. What is not measured is the window server's own conversion of
-  the layer's tag, since nothing over ssh may record the screen; the two paths hand it the same bytes in the same
+  On the CI Mac's sRGB display all three are the bytes drawn. What is not measured is the window server's own conversion
+  of the layer's tag, since nothing over ssh may record the screen; the two paths hand it the same bytes in the same
   color space.
-- **The toolkit's whole suite on a Mac**, which mac-0's run was cut off before it finished: on `jonny-macbook`,
+- **The toolkit's whole suite on a Mac**, which the CI Mac's run was cut off before it finished: on the MacBook Pro,
   2026-11-08, all 21 of the toolkit's tests pass with the GPU back end built, the window suites among them
   (`gpu_window` in 3.45 s, `child_window` in 6.42 s with its one Linux drop case skipped). The window-only suite's
   binary names no Metal and the GPU suite's names it, read off each with `otool -L`.
@@ -391,7 +391,7 @@ refuses - unless the run names a software GL (`RECKLESS_GPU_DRAWING=software`, b
 
 ### What it did
 
-- **jonny-precision** (Dell Precision 5530, Linux Mint 22.3, Cinnamon on Xorg, Intel UHD 630 on Mesa 25.2.8 driving
+- **A Dell Precision 5530** (Linux Mint 22.3, Cinnamon on Xorg, Intel UHD 630 on Mesa 25.2.8 driving
   the display and a Quadro P2000 on NVIDIA 580.178.04 by PRIME render offload), 2026-11-08, `RECKLESS_REQUIRE_WINDOW=1
   RECKLESS_REQUIRE_GPU=1`: on the Intel GPU all nine of the GPU suite's cases pass - the known frame read back off the
   canvas and off the window (`00E6141E 0014D228 001E28DC 00F0E614`) at 1 and at 1.5 and other sizes, lost and made
@@ -476,7 +476,7 @@ Every back end is the same two halves, so a new platform writes only the second.
 ## Reading a GPU window back off the screen
 
 GDI's read of the screen (`BitBlt` from the screen's device context) cannot be relied on to see what a GL window
-presented. On `Legion5i`, 2026-11-07, with the display asleep and the compositor composing nothing, it went on
+presented. On the Lenovo laptop, 2026-11-07, with the display asleep and the compositor composing nothing, it went on
 returning the CPU raster's windows - which it answers from their own GDI surfaces - while the GL window read as the host
 window's background behind it, so a read that agrees with a CPU window says nothing about a GL one. The suite therefore reads the screen through **DXGI Desktop Duplication**, which hands over what
 the compositor composed, and checks its reader first on a window on the CPU raster: where that control reads nothing -

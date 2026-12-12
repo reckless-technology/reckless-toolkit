@@ -9,7 +9,7 @@
 // report of every blank, read on the window's own connection to the display, which the host's loop already watches. A
 // frame is then woken on a timerfd at the blank it is due at less the product's lead, which the same loop watches - so
 // there is no thread, a plug-in's window inside a host's loop is paced as an app's is, and the frame callback runs on
-// the window's thread as the timer's always has. Measured on jonny-precision (Intel UHD 630 driving the panel,
+// the window's thread as the timer's always has. Measured on a Dell Precision 5530 (Intel UHD 630 driving the panel,
 // Cinnamon's Muffin compositing every window, 2026-11-09): the stamps 16.6664 ms apart with a standard deviation of
 // 0.006 ms while the screen is drawn, and each report arriving within 0.2 ms of the last one's period.
 //
