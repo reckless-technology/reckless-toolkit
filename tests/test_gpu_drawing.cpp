@@ -46,6 +46,41 @@ class WindowOfNoPlatform final : public reckless::window::ChildWindow
 };
 } // namespace
 
+TEST(GpuDrawing, ADefaultRequestAsksForNoCacheLimitAndNoIdlePurge)
+{
+    const DrawingRequest unasked;
+    EXPECT_EQ(unasked.gpu_cache_bytes, 0u);
+    EXPECT_EQ(unasked.gpu_cache_idle_seconds, 0.0);
+    EXPECT_EQ(reckless::window::GpuCacheOf(unasked), reckless::window::GpuCacheRequest{});
+    // A request made by position, as GpuDrawingRequest() does, carries the same zeros.
+    const DrawingRequest asked{Drawing::kGpu, SomeBackEnd()};
+    EXPECT_EQ(asked.gpu_cache_bytes, 0u);
+    EXPECT_EQ(asked.gpu_cache_idle_seconds, 0.0);
+    EXPECT_EQ(reckless::window::GpuCacheCleanupInterval(0.0).count(), 0) << "no idle time, no purge to pace";
+}
+
+TEST(GpuDrawing, TheCacheNumbersAreCarriedFromTheRequestAndPaceThePurge)
+{
+    DrawingRequest request{Drawing::kGpu, SomeBackEnd()};
+    request.gpu_cache_bytes                       = 128u * 1024u * 1024u;
+    request.gpu_cache_idle_seconds                = 30.0;
+    const reckless::window::GpuCacheRequest cache = reckless::window::GpuCacheOf(request);
+    EXPECT_EQ(cache.bytes, 128u * 1024u * 1024u);
+    EXPECT_EQ(cache.idle_seconds, 30.0);
+    EXPECT_NE(cache, reckless::window::GpuCacheRequest{});
+    // The purge looks once a second, and oftener where the idle time is short; never on every frame.
+    EXPECT_EQ(reckless::window::GpuCacheCleanupInterval(30.0).count(), 1000);
+    EXPECT_EQ(reckless::window::GpuCacheCleanupInterval(2.0).count(), 1000);
+    EXPECT_EQ(reckless::window::GpuCacheCleanupInterval(1.0).count(), 500);
+    EXPECT_EQ(reckless::window::GpuCacheCleanupInterval(0.3).count(), 150);
+    EXPECT_EQ(reckless::window::GpuCacheCleanupInterval(0.0001).count(), 1);
+    EXPECT_EQ(reckless::window::GpuCacheCleanupInterval(-5.0).count(), 0);
+    // The idle time handed to Skia in whole milliseconds, rounded up so nothing is let go early.
+    EXPECT_EQ(reckless::window::GpuCacheIdleTime(30.0).count(), 30000);
+    EXPECT_EQ(reckless::window::GpuCacheIdleTime(0.3).count(), 300);
+    EXPECT_EQ(reckless::window::GpuCacheIdleTime(0.0004).count(), 1);
+}
+
 TEST(GpuDrawing, ADefaultRequestAsksForTheCpuRasterAndIsAnsweredNotAsked)
 {
     const DrawingRequest unasked;

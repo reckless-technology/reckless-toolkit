@@ -766,9 +766,12 @@ TEST(GpuWindow, TheGpuAskedForWithNoBackEndIsAnsweredNotLinked)
 #include "TestHostWindow.h"
 
 #if defined(RECKLESS_GPU_EGL)
+#include "include/core/SkBitmap.h"
 #include "include/core/SkColor.h"
+#include "include/core/SkImage.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkRect.h"
+#include "include/core/SkSamplingOptions.h"
 #include "include/gpu/ganesh/SkSurfaceGanesh.h"
 #include "include/gpu/ganesh/gl/GrGLAssembleInterface.h"
 #include "include/gpu/ganesh/gl/GrGLDirectContext.h"
@@ -1834,6 +1837,277 @@ TEST(GpuWindow, TheEnvironmentPutsEveryPresentBackOnTheWholeSurface)
     const reckless::window::RedrawCounts counts = made.child->RedrawCountsNow();
     EXPECT_EQ(counts.partial_presents, 0u);
     EXPECT_GE(counts.whole_presents, 5u);
+}
+
+namespace
+{
+/** A frame that draws CPU-made pictures, so that Ganesh uploads each as a texture into its resource cache (the way a
+    consumer's clip pictures are), and reads the cache's figures from the context its canvas is on. Which of the
+    pictures it draws is the test's to move: a picture not drawn is a texture unused. */
+class UploadedPicturesFrame final : public reckless::view::View
+{
+  public:
+    static constexpr int kSide      = 128;               ///< a picture's side, in pixels.
+    static constexpr int kBytesEach = kSide * kSide * 4; ///< what a picture's texture holds, 64 KiB.
+
+    /** @param count  how many pictures to make; each a different one, so each is a texture of its own */
+    explicit UploadedPicturesFrame(int count)
+    {
+        for (int index = 0; index < count; ++index)
+        {
+            SkBitmap bitmap;
+            bitmap.allocN32Pixels(kSide, kSide);
+            bitmap.eraseColor(SkColorSetARGB(255, static_cast<std::uint8_t>(index * 7), 90, 160));
+            bitmap.setImmutable();
+            pictures_.push_back(SkImages::RasterFromBitmap(bitmap));
+        }
+    }
+
+    void Paint(reckless::gfx::Canvas &canvas) override
+    {
+        canvas.FillAll(reckless::gfx::Color::FromRgb(24, 26, 32));
+        auto *skia_canvas = dynamic_cast<reckless::gfx::SkiaCanvas *>(&canvas);
+        if (skia_canvas == nullptr)
+        {
+            return;
+        }
+        SkCanvas &sk = skia_canvas->skia();
+        if (GrRecordingContext *recording = sk.recordingContext())
+        {
+            context = recording->asDirectContext();
+        }
+        for (int index = first; index < first + drawn && index < static_cast<int>(pictures_.size()); ++index)
+        {
+            sk.drawImage(pictures_[static_cast<std::size_t>(index)], 0.0f, 0.0f, SkSamplingOptions());
+        }
+        ++paints;
+    }
+
+    /** The pictures to draw from now on, and a paint asked for.
+        @param from   the first picture
+        @param count  how many, from there */
+    void Draw(int from, int count)
+    {
+        first = from;
+        drawn = count;
+        Repaint();
+    }
+
+    GrDirectContext *context{nullptr}; ///< the GPU context the last paint was on; null on the CPU raster.
+    int              paints{0};        ///< how many times it has been painted.
+    int              first{0};         ///< the first picture drawn.
+    int              drawn{0};         ///< how many are drawn.
+
+  private:
+    std::vector<sk_sp<SkImage>> pictures_; ///< the pictures, CPU rasters.
+};
+
+/** A child window on its own turned loop, in a shown host, with the uploaded pictures in it, asked for the GPU with a
+    request. */
+struct UploadedPicturesChild
+{
+    /** The window made and asked for the GPU as `request` says.
+        @param count    how many pictures the frame holds
+        @param request  the request to give SetDrawing */
+    UploadedPicturesChild(int count, const reckless::window::DrawingRequest &request) : host(240, 160), frame(count)
+    {
+        frame.SetBounds({240, 160});
+        if (host.Valid())
+        {
+            auto made = std::make_unique<TurnedLoop>();
+            loop      = made.get();
+            child     = reckless::window::CreateChildWindow(host.Parent(), frame, 240, 160, 1.0f, std::move(made));
+            state     = child->SetDrawing(request);
+        }
+    }
+
+    ~UploadedPicturesChild()
+    {
+        child.reset(); // before the window it sits in
+    }
+
+    UploadedPicturesChild(const UploadedPicturesChild &)            = delete;
+    UploadedPicturesChild &operator=(const UploadedPicturesChild &) = delete;
+
+    /** Whether the window is there and draws on the GPU, and the first paint has been made: the context to read.
+        Skips the case, or fails it where a window or a GPU was required.
+        @return  true when the case may go on */
+    bool IsOnGpu()
+    {
+        if (!host.Valid() || child == nullptr)
+        {
+            EXPECT_FALSE(reckless::test::WindowRequired()) << "a window is required and none was made";
+            return false;
+        }
+        if (state.drawing != Drawing::kGpu)
+        {
+            EXPECT_FALSE(GpuRequired()) << "the run requires a GPU (RECKLESS_REQUIRE_GPU), and the window fell back: "
+                                        << Described(state);
+            return false;
+        }
+        frame.Draw(0, 0);
+        Turn(*loop, 1500, [&] { return frame.paints > 0; });
+        return frame.context != nullptr;
+    }
+
+    /** `from` and `count` pictures drawn, in one frame, and the loop turned until it is painted and presented.
+        @param from   the first picture
+        @param count  how many */
+    void DrawAndPresent(int from, int count)
+    {
+        const int paints = frame.paints;
+        frame.Draw(from, count);
+        Turn(*loop, 1500, [&] { return frame.paints > paints; });
+        Turn(*loop, 30); // and its present
+    }
+
+    /** @return  the bytes the context's resource cache holds */
+    std::size_t CacheBytes() const
+    {
+        std::size_t bytes = 0;
+        frame.context->getResourceCacheUsage(nullptr, &bytes);
+        return bytes;
+    }
+
+    ShownHost                                      host;          ///< the shown window.
+    UploadedPicturesFrame                          frame;         ///< the pictures drawn.
+    TurnedLoop                                    *loop{nullptr}; ///< the child's loop, owned by the child.
+    std::unique_ptr<reckless::window::ChildWindow> child;         ///< the child window; null where none was made.
+    DrawingState                                   state;         ///< what SetDrawing answered.
+};
+
+/** The request for the GPU with a cache asked for.
+    @param bytes         the limit, 0 for none asked
+    @param idle_seconds  the idle time, 0 for none asked
+    @return              the request */
+reckless::window::DrawingRequest GpuRequestWithCache(std::size_t bytes, double idle_seconds)
+{
+    reckless::window::DrawingRequest request = reckless::window::GpuDrawingRequest();
+    request.gpu_cache_bytes                  = bytes;
+    request.gpu_cache_idle_seconds           = idle_seconds;
+    return request;
+}
+} // namespace
+
+TEST(GpuCache, TheDefaultGpuRequestAsksForNoLimitAndNoPurge)
+{
+    // No GPU needed: what the request every consumer makes today carries.
+    const reckless::window::DrawingRequest request = reckless::window::GpuDrawingRequest();
+    EXPECT_EQ(request.gpu_cache_bytes, 0u);
+    EXPECT_EQ(request.gpu_cache_idle_seconds, 0.0);
+    EXPECT_EQ(reckless::window::GpuCacheOf(request), reckless::window::GpuCacheRequest{});
+}
+
+TEST(GpuCache, TheLimitAskedForIsTheContextsLimit)
+{
+    GpuDrawingVariable    asked(DrawingValueForTheRun());
+    constexpr std::size_t kLimit = 3u * 1024u * 1024u + 4096u; // not a number Skia would choose
+    UploadedPicturesChild made(4, GpuRequestWithCache(kLimit, 0.0));
+    if (!made.IsOnGpu())
+    {
+        GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(made.state.why);
+    }
+    EXPECT_EQ(made.frame.context->getResourceCacheLimit(), kLimit);
+    made.DrawAndPresent(0, 4);
+    EXPECT_EQ(made.frame.context->getResourceCacheLimit(), kLimit) << "and drawing leaves it";
+}
+
+TEST(GpuCache, UploadsPastTheLimitLeaveTheCacheAtOrUnderIt)
+{
+    // 64 pictures of 64 KiB, 4 MiB, drawn 8 a frame; the control, a request with no limit, keeps them all.
+    GpuDrawingVariable    asked(DrawingValueForTheRun());
+    constexpr int         kPictures       = 64;
+    constexpr std::size_t kLimit          = 1024u * 1024u;
+    std::size_t           heldWithNoLimit = 0;
+    {
+        UploadedPicturesChild control(kPictures, reckless::window::GpuDrawingRequest());
+        if (!control.IsOnGpu())
+        {
+            GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(control.state.why);
+        }
+        for (int from = 0; from < kPictures; from += 8)
+        {
+            control.DrawAndPresent(from, 8);
+        }
+        heldWithNoLimit = control.CacheBytes();
+        std::printf("[ gpu cache ] with no limit asked: %zu bytes held after %d pictures\n", heldWithNoLimit,
+                    kPictures);
+        EXPECT_GE(heldWithNoLimit, static_cast<std::size_t>(kPictures) * UploadedPicturesFrame::kBytesEach)
+            << "the control holds every picture, so the limit below is what holds the cache down";
+    }
+    UploadedPicturesChild limited(kPictures, GpuRequestWithCache(kLimit, 0.0));
+    ASSERT_TRUE(limited.IsOnGpu());
+    for (int from = 0; from < kPictures; from += 8)
+    {
+        limited.DrawAndPresent(from, 8);
+        EXPECT_LE(limited.CacheBytes(), kLimit) << "after the frame that drew pictures " << from << " to " << from + 7;
+    }
+    std::printf("[ gpu cache ] with a limit of %zu bytes: %zu bytes held\n", kLimit, limited.CacheBytes());
+    EXPECT_GT(limited.CacheBytes(), 0u) << "what was drawn last is still there";
+}
+
+TEST(GpuCache, ResourcesUnusedPastTheIdleTimeAreLetGoAndUsedOnesKept)
+{
+    // Pictures 0 to 15 and 16 to 31, a MiB each, drawn once; then only the second set drawn, frame after frame, for
+    // more than the idle time. The control, asked for no idle purge, keeps both.
+    GpuDrawingVariable asked(DrawingValueForTheRun());
+    constexpr int      kSet            = 16;
+    constexpr double   kIdleSeconds    = 0.3;
+    const std::size_t  setBytes        = static_cast<std::size_t>(kSet) * UploadedPicturesFrame::kBytesEach;
+    std::size_t        heldWithNoPurge = 0;
+    for (const double idle : {0.0, kIdleSeconds})
+    {
+        UploadedPicturesChild made(2 * kSet, GpuRequestWithCache(0, idle));
+        if (!made.IsOnGpu())
+        {
+            GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(made.state.why);
+        }
+        made.DrawAndPresent(0, kSet);
+        made.DrawAndPresent(kSet, kSet);
+        const std::size_t both = made.CacheBytes();
+        EXPECT_GE(both, 2 * setBytes) << "both sets are in the cache";
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+        while (std::chrono::steady_clock::now() < until)
+        {
+            made.DrawAndPresent(kSet, kSet); // the second set only, each frame
+        }
+        const std::size_t after = made.CacheBytes();
+        std::printf("[ gpu cache ] idle time %.1f s: %zu bytes held after both sets, %zu after one second of the "
+                    "second set alone\n",
+                    idle, both, after);
+        if (idle == 0.0)
+        {
+            heldWithNoPurge = after;
+            EXPECT_GE(after, 2 * setBytes) << "no idle time asked, nothing is let go for being old";
+        }
+        else
+        {
+            EXPECT_GE(after, setBytes) << "the set drawn every frame is kept";
+            EXPECT_LE(after + setBytes * 9 / 10, heldWithNoPurge) << "the set unused past the idle time is let go";
+        }
+    }
+}
+
+TEST(GpuCache, AskedAgainWithNoLimitTheContextIsBackAtSkiasOwnAndADefaultRequestNeverChangedIt)
+{
+    GpuDrawingVariable asked(DrawingValueForTheRun());
+    std::size_t        skiasOwn = 0;
+    {
+        UploadedPicturesChild untouched(1, reckless::window::GpuDrawingRequest());
+        if (!untouched.IsOnGpu())
+        {
+            GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(untouched.state.why);
+        }
+        skiasOwn = untouched.frame.context->getResourceCacheLimit();
+        std::printf("[ gpu cache ] a default request leaves the context's limit at %zu bytes\n", skiasOwn);
+        EXPECT_GT(skiasOwn, 0u);
+        EXPECT_NE(skiasOwn, 5u * 1024u * 1024u) << "the number below is not what Skia chose";
+    }
+    UploadedPicturesChild changed(1, GpuRequestWithCache(5u * 1024u * 1024u, 0.0));
+    ASSERT_TRUE(changed.IsOnGpu());
+    EXPECT_EQ(changed.frame.context->getResourceCacheLimit(), 5u * 1024u * 1024u);
+    changed.child->SetDrawing(reckless::window::GpuDrawingRequest()); // asked again, with no limit
+    EXPECT_EQ(changed.frame.context->getResourceCacheLimit(), skiasOwn);
 }
 
 #if defined(RECKLESS_GPU_EGL)

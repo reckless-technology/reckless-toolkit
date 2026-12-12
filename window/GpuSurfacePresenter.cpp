@@ -17,8 +17,45 @@
 namespace reckless::window
 {
 SkiaGpuPresenter::SkiaGpuPresenter(sk_sp<GrDirectContext> context, SwapIntervalRequest request) noexcept
-    : context_(std::move(context)), swap_request_(request)
+    : context_(std::move(context)), swap_request_(request),
+      default_cache_bytes_(context_ ? context_->getResourceCacheLimit() : 0)
 {
+}
+
+void SkiaGpuPresenter::SetCache(const GpuCacheRequest &cache)
+{
+    if (!context_ || context_->abandoned() || !MakeCurrent())
+    {
+        return;
+    }
+    cache_ = cache;
+    if (cache.bytes > 0)
+    {
+        context_->setResourceCacheLimit(cache.bytes); // purges the least recently used down to it, if above
+        has_cache_limit_set_ = true;
+    }
+    else if (has_cache_limit_set_)
+    {
+        context_->setResourceCacheLimit(default_cache_bytes_); // asked again for none: Skia's own, as it was made
+        has_cache_limit_set_ = false;
+    }
+    last_cleanup_ = std::chrono::steady_clock::now();
+}
+
+void SkiaGpuPresenter::PurgeWhatHasGoneIdle() noexcept
+{
+    const std::chrono::milliseconds interval = GpuCacheCleanupInterval(cache_.idle_seconds);
+    if (interval.count() == 0)
+    {
+        return; // not asked: nothing is let go for being old
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_cleanup_ < interval)
+    {
+        return;
+    }
+    last_cleanup_ = now;
+    context_->performDeferredCleanup(GpuCacheIdleTime(cache_.idle_seconds));
 }
 
 void SkiaGpuPresenter::SetFullScreen(bool is_full_screen)
@@ -184,6 +221,7 @@ bool SkiaGpuPresenter::PresentFrame(std::optional<std::span<const gfx::RectI>> c
         }
     }
     context_->flushAndSubmit(back_buffer.get(), GrSyncCpu::kNo);
+    PurgeWhatHasGoneIdle();
     ApplySwapInterval();
     if (plan.swap_damage.empty() || !SwapBuffersWithDamage(plan.swap_damage))
     {

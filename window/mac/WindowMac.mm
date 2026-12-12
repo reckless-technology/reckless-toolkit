@@ -1445,10 +1445,13 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         }
         if (gpu_ && request.gpu_backend == gpu_backend_)
         {
-            return DrawingNow(); // asked again for what it has
+            gpu_cache_ = GpuCacheOf(request);
+            gpu_->SetCache(gpu_cache_); // asked again for what it has, with the cache's numbers as now asked
+            return DrawingNow();
         }
         LetGoOfTheGpu(DrawingFallback::kNotAsked);
         gpu_backend_           = request.gpu_backend;
+        gpu_cache_             = GpuCacheOf(request);
         drawing_.contexts_lost = 0;
         drawing_.renderer.clear();
         if (MakeGpu())
@@ -2027,6 +2030,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
         gpu_             = std::move(made.presenter);
         drawing_.drawing = Drawing::kGpu;
         drawing_.why     = DrawingFallback::kNone;
+        gpu_->SetCache(gpu_cache_);
         return true;
     }
 
@@ -2164,6 +2168,7 @@ class MacChildWindow final : public ChildWindow, public MacSurface
     sk_sp<SkSurface>              gpu_surface_; ///< The views' surface on the GPU, as the presenter last made it.
     /** The back end the GPU was asked for with, to make it again with when it is lost; null until a product asks. */
     const GpuBackend *gpu_backend_{nullptr};
+    GpuCacheRequest   gpu_cache_; ///< the cache the product asked for, put on each presenter made.
     DrawingState      drawing_{}; ///< What the window draws with, and why where it fell back.
     bool is_present_owed_{false}; ///< A frame painted on the GPU and not yet presented: the window was not shown.
     bool is_gpu_paint_scheduled_{false};   ///< A paint on the GPU is queued on the main queue (ScheduleGpuPaint).

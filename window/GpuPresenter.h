@@ -103,6 +103,17 @@ class GpuPresenter
         static_cast<void>(is_full_screen);
     }
 
+    /** The GPU's resource cache held as a product asked (DrawingRequest::gpu_cache_bytes and gpu_cache_idle_seconds):
+        its limit set now, and the idle purge run from the presents after. Called by the window as soon as the
+        presenter is made, and again where a product asks again with other numbers. The default, for a back end with no
+        cache of its own, does nothing, and so does a request of two zeros on any back end that has one: Skia's own
+        limit stands and nothing is let go for being old, as before this existed.
+        @param cache  the limit and the idle time asked for */
+    virtual void SetCache(const GpuCacheRequest &cache)
+    {
+        static_cast<void>(cache);
+    }
+
   protected:
     /** Present(change)'s work. The default presents the whole surface, as Present does, for a back end that copies
         the whole surface every frame.
