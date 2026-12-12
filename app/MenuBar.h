@@ -124,18 +124,19 @@ inline std::string ShortcutText(const Shortcut &shortcut, bool mac)
     top of a menu bar, a menu, its title the menu's and its submenu the menu's items. */
 struct MenuEntry
 {
-    std::string           title;            ///< the entry's text
-    int                   id{0};            ///< what choosing it reports to the bar's `chosen`; 0 to report nothing
-    std::function<void()> action;           ///< run when it is chosen, before `chosen` hears the id; may be empty
-    bool                  enabled{true};    ///< false: shown dim, and neither its click nor its shortcut chooses it
-    bool                  checked{false};   ///< a tick beside it
-    bool                  separator{false}; ///< a rule between groups, with no text
-    bool     is_note{false}; ///< text only: drawn in the ordinary ink, never lit or chosen, no command number (Note)
-    Shortcut shortcut;       ///< the key that chooses it from anywhere in the app; empty for none
-    std::vector<MenuEntry> submenu; ///< not empty: it opens these (a menu of the bar, or a submenu)
+    std::string            title;            ///< the entry's text
+    int                    id{0};            ///< what choosing it reports to the bar's `chosen`; 0 to report nothing
+    std::function<void()>  action;           ///< run when it is chosen, before `chosen` hears the id; may be empty
+    bool                   enabled{true};    ///< false: shown dim, and neither its click nor its shortcut chooses it
+    bool                   checked{false};   ///< a tick beside it
+    bool                   separator{false}; ///< a rule between groups, with no text
+    Shortcut               shortcut;         ///< the key that chooses it from anywhere in the app; empty for none
+    std::vector<MenuEntry> submenu;          ///< not empty: it opens these (a menu of the bar, or a submenu)
     /** Further keys that choose it as `shortcut` does, shown nowhere: a second way to press the same thing - the plus
         key Shift turns `=` into, and the keypad's, beside Ctrl+= - where the menu shows the one. */
     std::vector<Shortcut> other_shortcuts;
+    /** Declared last: a consumer may list an entry's members in order, so a new one goes after the rest. */
+    bool is_note{false}; ///< text only: drawn in the ordinary ink, never lit or chosen, no command number (Note)
 
     /** An item to choose.
         @param title     its text
