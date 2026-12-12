@@ -58,8 +58,8 @@ names a machine's own socket are told from others.
 **Not held**: a display that is really remote or under another user (the refused attach is held by a segment the server
 is given no way to find, a stand-in); a server that offers no MIT-SHM (run by hand once against
 `Xvfb -extension MIT-SHM`: the `redraw_window` suite, which reads the window back against a whole paint, passes there on
-`XPutImage`, saying nothing; no suite holds it in CI); and a real X server on real hardware or under a compositor, where the server
-may read a put later than Xvfb does.
+`XPutImage`, saying nothing; no suite holds it in CI); and a real X server on real hardware or under a compositor, where the
+server may read a put later than Xvfb does.
 
 ## Measured
 
