@@ -181,7 +181,8 @@ bool ChooseConfig(EGLDisplay display, Visual *visual, EGLConfig &config) noexcep
 /** A desktop GL context on `config`: robust - a driver reset reported, not hidden - where the driver makes one, and
     the context EGL makes by itself where not. EGL 1.5's own attributes are asked first and EGL_KHR_create_context's
     flags after: EGL_EXT_create_context_robustness's attributes are for OpenGL ES alone, and every driver measured
-    refused them for desktop GL (Mesa 25.2.8 on Intel and llvmpipe, NVIDIA 580.178.04; jonny-precision, 2026-11-08).
+    refused them for desktop GL (Mesa 25.2.8 on Intel and llvmpipe, NVIDIA 580.178.04; a Dell Precision 5530,
+   2026-11-08).
     @param display     the initialized EGL display, the GL API bound
     @param config      the config
     @param is_egl_1_5  whether the display is EGL 1.5 or later
@@ -436,7 +437,7 @@ GpuPresenterMade MakeEglPresenter(Display *x_display, ::Window window, Visual *v
         // framebuffer starts with its draw and read buffers at GL_NONE (OpenGL 4.6 core, 17.4.1 and 18.2.1), and
         // binding the window's surface after does not change them. NVIDIA keeps to that, and every frame went
         // nowhere - the window read back black - until they were set; Mesa starts them at GL_BACK regardless
-        // (NVIDIA 580.178.04 and Mesa 25.2.8, jonny-precision, 2026-11-08).
+        // (NVIDIA 580.178.04 and Mesa 25.2.8, a Dell Precision 5530, 2026-11-08).
         const auto draw_buffer = EglFunction<DrawBufferFunction>("glDrawBuffer");
         const auto read_buffer = EglFunction<DrawBufferFunction>("glReadBuffer");
         if (draw_buffer == nullptr || read_buffer == nullptr)

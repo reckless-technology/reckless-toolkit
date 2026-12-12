@@ -17,9 +17,9 @@
 #     with no sound, or a GitHub-hosted runner's kernel built without snd-aloop, can have none: the device suites are
 #     then left out (RECKLESS_AUDIO_DEVICES=none) rather than failed, and anywhere else such a kernel fails;
 #   - read and write on the card's nodes in /dev/snd for this user. They are root:audio 0660, and a runner's user may
-#     not be in the audio group (reckless-ci-lin-0's `runner` is not): an ACL entry for the user on the loopback card's
-#     own nodes - its control and its PCMs, nothing of another card - given with setfacl (the acl package), each run,
-#     since the nodes are made afresh when the module loads;
+#     not be in the audio group (on a CI runner whose `runner` user is not in the audio group): an ACL entry for the
+#     user on the loopback card's own nodes - its control and its PCMs, nothing of another card - given with setfacl
+#     (the acl package), each run, since the nodes are made afresh when the module loads;
 #   - ALSA's sequencer for the MIDI suite: its module (snd-seq) loaded where it is not, and its node, /dev/snd/seq,
 #     opened to the user the same way.
 # Where a step needs a sudo that wants a password, the script stops with the command for a person to run.

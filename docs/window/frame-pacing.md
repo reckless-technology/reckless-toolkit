@@ -187,7 +187,7 @@ child.SetFramePacing({reckless::window::FramePacing::kDisplayClock, divisor, 1})
   give 1; 75 to 120 give 2, 143 to 165 give 3, 239 and 240 give 4. `ModeHertz` in `tests/test_frame_pacing.cpp` holds
   these.
 - **On Windows the rate divided is the mode's exact rational where the display configuration gives one.** The compositor
-  (`DwmGetCompositionTimingInfo`) was measured on 2026-11-09 (Legion5i, 3840 x 2160 at 59.94 Hz) reading exactly
+  (`DwmGetCompositionTimingInfo`) was measured on 2026-11-09 (a Lenovo laptop, 3840 x 2160 at 59.94 Hz) reading exactly
   59.000 Hz (10000000 / 169491) for a whole run after a full-screen switch, and for stretches of others; that is within
   a whole hertz of the DEVMODE's 59, so every cross-check passed it and Sentinel's frame log read `refresh_millihertz
   59000` with 17 % to none of its frames tick-locked. `QueryDisplayConfig` keeps the same mode as 59940 / 1000
@@ -328,7 +328,7 @@ carries a remainder that lands anywhere ([What this measured on Linux](#what-thi
 A frame paced on the display's clock is woken **at** a vertical blank. It polls its input, ticks and paints in a few
 milliseconds, and then the finished frame waits for the compositor, which takes it at the *next* blank: the input it
 sampled is most of a refresh older than it need be by the time it is composed. Sentinel measured that wait at 14.10 ms
-of a 16.67 ms refresh windowed, and 9.28 ms full screen at 2160 lines (Legion5i, 2026-11-04, at 60 Hz). A lead
+of a 16.67 ms refresh windowed, and 9.28 ms full screen at 2160 lines (a Lenovo laptop, 2026-11-04, at 60 Hz). A lead
 (`FrameRequest::lead_microseconds`) wakes each frame that long **before** the blank it is due at instead, so a product
 that knows what a frame costs it can ask to be woken just early enough to finish - and samples its input that much
 later.
@@ -365,8 +365,8 @@ the compositor - Muffin on Cinnamon, which composites every window, full screen 
 13 ms lead at 1080 lines left its frames handed over 5 to 8 ms after waking, a refresh ahead of none of them
 ([What this measured on Linux](#what-this-measured-on-linux)).
 
-What the lead does, measured on Legion5i on 2026-11-04 (3840 x 2160 at 59.94 Hz, the compositor's period 16.683 ms;
-a Release build, one frame a refresh, a frame that fills the window with one color) by a probe that stamps the frame
+What the lead does, measured on a Lenovo laptop on 2026-11-04 (3840 x 2160 at 59.94 Hz, the compositor's period 16.683
+ms; a Release build, one frame a refresh, a frame that fills the window with one color) by a probe that stamps the frame
 callback against the compositor's own last vertical blank (`DwmGetCompositionTimingInfo(nullptr).qpcVBlank`), 590
 frames each:
 
@@ -394,7 +394,7 @@ the picture reaching the glass**, and the player pays it as input lag. So the wi
 **before it runs the frame callback** (`GpuPresenter::AcquireBackBuffer`, `window/EarlyBackBuffer.h`), and the same
 wait falls before the input is sampled instead.
 
-Measured on `jonny-macbook` (Apple M1 Pro, macOS 27), full screen with a frame on every refresh, 1,000 frames a run
+Measured on a MacBook Pro (Apple M1 Pro, macOS 27), full screen with a frame on every refresh, 1,000 frames a run
 joined frame by frame against the product's own log, 2026-11-10:
 
 | | tick to glass, p50 | p99 | interval sd | late frames |
@@ -428,7 +428,7 @@ robustness measurement, and nothing here says what this does on a busy machine.
 A plug-in's editors all live on the host's one UI thread, so a thread with a dozen panels on it is an ordinary thing to
 have, and on Windows each is a window with a clock of its own posting frames to it. What decides how they share the
 thread is the order its queue hands messages over, which `tools/frame-pacing-harness.cpp`'s `paint-rank` run shows on
-any machine (Legion5i, 2026-11-05):
+any machine (a Lenovo laptop, 2026-11-05):
 
 ```
 a timer set, then the window invalidated, then a message posted:
@@ -451,10 +451,10 @@ still owed. While the panels fit a refresh nobody sees it. Past that point a thr
 z-order and nothing to the bottom, and a host's own window on the thread, with a paint and a timer of its own, gets
 neither.
 
-Measured on Legion5i (i9-13900HX) on 2026-11-05 on its panel at 2560 x 1600, 240 Hz and 150 %, a frame every fourth
-refresh, 60 a second, with real Tape panels at 125 %, 1115 x 810, on one thread, pinned to one logical processor of each
-P-core, and each window's picture read after every compositor frame. Pictures a second, window by window, the top of the
-z-order first, and in brackets the thread's total:
+Measured on a Lenovo laptop (i9-13900HX) on 2026-11-05 on its panel at 2560 x 1600, 240 Hz and 150 %, a frame every
+fourth refresh, 60 a second, with real Tape panels at 125 %, 1115 x 810, on one thread, pinned to one logical processor
+of each P-core, and each window's picture read after every compositor frame. Pictures a second, window by window, the
+top of the z-order first, and in brackets the thread's total:
 
 | | 1 window | 4 windows | 6 windows | 8 windows |
 |---|---|---|---|---|
@@ -565,17 +565,17 @@ varies by waiting: a single jump washes out of the readings being judged within 
 never settles, so the window gives up only when the readings have refused to settle for as many frames as are judged
 together.
 
-**A compositor's reading of its rate is not a measure of the panel.** On Legion5i's panel at 240 Hz (2026-11-05), with one
-window drawing 30 pictures a second and nothing else moving, the compositor read anywhere from 181 to 257 Hz, 35.6 % of its
-readings further than a twentieth from the panel's rate, the longest run of them 8 frames, and a window taking one of those at
-its word left the clock: 36.83 frames a second, on the timer as often as the clock. The panel had not moved. Beside those
-readings, each on a thread of its own, the kernel's vertical blank (`D3DKMTWaitForVerticalBlankEvent`) kept 239.67 a second,
-`IDXGIOutput::WaitForVBlank` 238.62, the scan line wrapped 238.99 times a second and spent 9.18 % of its time in the vertical
-blank, what the mode's 1760 lines to 1600 come to (9.09 %). With no window moving the reading held 240.0, and at 60 pictures
-a second it read 212 to 242. Why it behaves so is the compositor's own affair and is not documented: only that it moves
-with what is being composed and the panel does not. The system's display paths say 240.003 Hz with no dynamic rate, and
-its mode list offers 240, 120, 60, 48 and 30. A caller of `DwmFlush` keeps the reading close to the panel, so a measurement
-that flushes will not see any of this.
+**A compositor's reading of its rate is not a measure of the panel.** On that laptop's panel at 240 Hz (2026-11-05),
+with one window drawing 30 pictures a second and nothing else moving, the compositor read anywhere from 181 to 257 Hz,
+35.6 % of its readings further than a twentieth from the panel's rate, the longest run of them 8 frames, and a window
+taking one of those at its word left the clock: 36.83 frames a second, on the timer as often as the clock. The panel had
+not moved. Beside those readings, each on a thread of its own, the kernel's vertical blank
+(`D3DKMTWaitForVerticalBlankEvent`) kept 239.67 a second, `IDXGIOutput::WaitForVBlank` 238.62, the scan line wrapped
+238.99 times a second and spent 9.18 % of its time in the vertical blank, what the mode's 1760 lines to 1600 come to
+(9.09 %). With no window moving the reading held 240.0, and at 60 pictures a second it read 212 to 242. Why it behaves
+so is the compositor's own affair and is not documented: only that it moves with what is being composed and the panel
+does not. The system's display paths say 240.003 Hz with no dynamic rate, and its mode list offers 240, 120, 60, 48 and
+30. A caller of `DwmFlush` keeps the reading close to the panel, so a measurement that flushes will not see any of this.
 
 So on Windows, where the display's mode has a believable rate, a single reading is not believed against it
 (`window::CompositorReadings`). One that disagrees by over a twentieth is set aside for the mode, and until the readings
@@ -635,8 +635,9 @@ are one refresh period either side of the mean, which is exactly one frame slipp
 `most_frames_behind` doing what the product asked for, and a product that would rather re-phase than ever make a
 frame up asks for 0.
 
-**Retaken on 2026-11-06** with the same harness on the same machine and display (Legion5i, 3840 x 2160 at 59.94 Hz, whose
-mode Windows names 59; nothing building, the desktop and its programs at about 6 % of the processor, 13 % at most):
+**Retaken on 2026-11-06** with the same harness on the same machine and display (a Lenovo laptop, 3840 x 2160 at 59.94
+Hz, whose mode Windows names 59; nothing building, the desktop and its programs at about 6 % of the processor, 13 % at
+most):
 
 | Mechanism | mean | rate | sd | a whole refresh period, +/- 1/10 | +/- 1/30 |
 |---|---|---|---|---|---|
@@ -653,7 +654,7 @@ figures are kept with this beside them.
 
 ## What this measured on Linux
 
-On jonny-precision (Dell Precision 5530, Linux Mint 22.3, Cinnamon on Xorg with Muffin compositing, the 1920 x 1080 panel
+On a Dell Precision 5530 (Linux Mint 22.3, Cinnamon on Xorg with Muffin compositing, the 1920 x 1080 panel
 on the Intel UHD 630 at 59.9993 Hz as its mode names it; the NVIDIA Quadro P2000 beside it by PRIME render offload),
 2026-11-09, with Sentinel's latency probe: its own frame log, 30 s of scripted play a run, the GPU drawing on EGL with a
 swap interval of 0, and Sentinel's 13 ms lead. *Ticks not 1* is the frames whose game advanced by 0 or 2 ticks rather

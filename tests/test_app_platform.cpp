@@ -664,8 +664,8 @@ TEST(AppPlatform, WithNoDisplayThePlatformSaysItCannotTellTheLargestContentRathe
 {
     // An app asks how large its window may be before it opens one (AppRun), and a run with no display - an app's
     // --smoke under ssh, DISPLAY unset - reached the screen's work area through a null connection and ended on
-    // SIGSEGV (Sentinel's app_smoke, jonny-precision, 2026-11-09). With no display there is no screen to fit: {0, 0},
-    // which AppPlatform's contract says is no limit known.
+    // SIGSEGV (Sentinel's app_smoke, a Dell Precision 5530, 2026-11-09). With no display there is no screen to fit: {0,
+    // 0}, which AppPlatform's contract says is no limit known.
     const char *const was  = std::getenv("DISPLAY");
     const std::string kept = was != nullptr ? was : "";
     const bool        had  = was != nullptr;

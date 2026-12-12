@@ -522,7 +522,7 @@ TEST(GpuWindow, ShowsEveryDrawableItIsGivenAndShowsThemOnTheDisplaysOwnBlanks)
     // handed over by the paints the window does as it is made, before its layer is on the screen to show them, so the
     // compositor discards them; once it is showing, every drawable reaches the screen. How many there are depends on
     // how fast they are asked for: one at a frame every second refresh, two at a frame every refresh, measured on
-    // jonny-macbook 2026-11-09 on a 120 Hz panel. So what is held here is not a count but a shape - that the dropped
+    // a MacBook Pro 2026-11-09 on a 120 Hz panel. So what is held here is not a count but a shape - that the dropped
     // ones are an unbroken run from the very first, and few - because a drop *after* the window has settled is a
     // frame a player loses and must fail, while the start-up's are the compositor doing what it must.
     const std::vector<int> never = shown.never_shown();

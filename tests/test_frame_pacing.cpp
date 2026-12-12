@@ -780,7 +780,7 @@ TEST(DisplayLinkSilence, ALinkThatHasStoppedIsToldFromOneThatIsTicking)
 TEST(ModeTiming, ARefreshRateIsThePixelClockOverThePixelsOneRefreshScans)
 {
     using reckless::window::RefreshHertzOfModeTiming;
-    // jonny-precision's panel as RandR names it, 1920 x 1080 in 2080 x 1142 at 142.52 MHz: 59.9993 Hz, not 60.
+    // a Dell Precision 5530's panel as RandR names it, 1920 x 1080 in 2080 x 1142 at 142.52 MHz: 59.9993 Hz, not 60.
     EXPECT_NEAR(RefreshHertzOfModeTiming(142.52e6, 2080, 1142, false, false), 59.99933, 1.0e-5);
     // CEA 1080p60 at 148.5 MHz in 2200 x 1125 is 60 exactly, and its 1080i a field every refresh at the same rate.
     EXPECT_DOUBLE_EQ(RefreshHertzOfModeTiming(148.5e6, 2200, 1125, false, false), 60.0);
@@ -951,7 +951,8 @@ TEST(CompositorReadings, AnExactModeIsTheRationalAndNeverTheWholeHertz)
     using reckless::window::ExactModeHertz;
     EXPECT_NEAR(ExactModeHertz(60000, 1001, 59.0), 59.94005994, 1.0e-6) << "the television rate Windows cuts to 59";
     EXPECT_NEAR(ExactModeHertz(60000, 1001, 60.0), 59.94005994, 1.0e-6) << "or rounds up to 60";
-    EXPECT_NEAR(ExactModeHertz(59940, 1000, 59.0), 59.94, 1.0e-9) << "as the Legion5i's display configuration says it";
+    EXPECT_NEAR(ExactModeHertz(59940, 1000, 59.0), 59.94, 1.0e-9)
+        << "as that Lenovo laptop's display configuration says it";
     EXPECT_NEAR(ExactModeHertz(144000, 1000, 144.0), 144.0, 1.0e-9) << "a whole-hertz mode is its own rational";
     EXPECT_NEAR(ExactModeHertz(60000, 1001, 0.0), 59.94005994, 1.0e-6)
         << "the rational stands where the mode names no rate";

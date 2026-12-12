@@ -214,12 +214,13 @@ set_target_properties(reckless_window PROPERTIES POSITION_INDEPENDENT_CODE ON CX
 # The GPU back end a product links to have its window drawn on the GPU (window/GpuDrawingBackend.h,
 # ChildWindow::SetDrawing, docs/window/gpu-drawing.md): on Windows Skia's Ganesh on WGL, on macOS Ganesh on Metal,
 # elsewhere none yet. A library of its own because Ganesh is about 1.8 MB of a binary and makes opengl32.dll a library
-# the binary loads as it starts (Legion5i, 2026-11-07): a product that never asks - every plug-in, loaded into a host's
-# process - links the window alone and carries none of it. Ganesh's GL is compiled into the pack's skia.lib beside its
-# Direct3D, whose objects it shares a link with, so the link line takes d3d12 and d3dcompiler as well; nothing of either
-# is called, and neither becomes a library the binary loads (dxgi is not needed at all). On macOS the pack's libskia.a
-# carries Ganesh's Metal in both slices, and the back end takes Metal itself - which only a binary linking it then
-# names, as the window's suite holds with otool - and QuartzCore, whose CAMetalLayer the frames are presented in.
+# the binary loads as it starts (a Lenovo laptop, 2026-11-07): a product that never asks - every plug-in, loaded into a
+# host's process - links the window alone and carries none of it. Ganesh's GL is compiled into the pack's skia.lib
+# beside its Direct3D, whose objects it shares a link with, so the link line takes d3d12 and d3dcompiler as well;
+# nothing of either is called, and neither becomes a library the binary loads (dxgi is not needed at all). On macOS the
+# pack's libskia.a carries Ganesh's Metal in both slices, and the back end takes Metal itself - which only a binary
+# linking it then names, as the window's suite holds with otool - and QuartzCore, whose CAMetalLayer the frames are
+# presented in.
 if(WIN32)
     add_library(reckless_window_gpu STATIC "${RECKLESS_TOOLKIT_DIR}/window/win/GpuDrawingWin.cpp"
                                          "${RECKLESS_TOOLKIT_DIR}/window/GpuSurfacePresenter.cpp")
