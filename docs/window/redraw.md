@@ -119,7 +119,9 @@ paints them with `PaintRectangles`, and puts each on the screen with one `XPutIm
 added to the list as a rectangle, as it was added to the one rectangle. Wherever the surface painted the whole window
 (a resize, a new scale, a move to or from GPU drawing, a show after hiding, a lost GPU) the list is set whole. A hidden
 window is unchanged: requests are remembered, and the window is drawn whole as it shows. On the GPU the same list is
-painted into the kept surface and the whole surface is presented, as before. While the window keeps a list its host
+painted into the kept surface and handed to the presenter as the frame's change, which copies only what its back
+buffer lacks where EGL says the buffer's age and the whole surface where it does not
+([gpu-drawing.md](gpu-drawing.md#presenting-only-what-changed)). While the window keeps a list its host
 answers true to `DoesClipInvalidations()`, so requests are cut to what shows.
 
 A window that has not asked paints the same pixels as it did at whole-pixel scales, and the same rectangle. At a

@@ -2,35 +2,53 @@
 
 // The platform-neutral half of a GPU presenter (GpuPresenter.h), in reckless_window_gpu: the offscreen surface the
 // views draw into, which keeps its pixels from frame to frame as the CPU raster does; its copy over the window's back
-// buffer; and the bookkeeping of a GPU lost. What a platform adds is four things - its context made current, its back
-// buffer wrapped for Skia, its swap, and its word that the device was reset - and the Windows back end (WGL) is the
-// first to, Metal on macOS (GpuDrawingMac.mm) the second. EGL on X11 on Linux is to be written against this too.
+// buffer, whole or only the part that changed (PartialPresent.h); and the bookkeeping of a GPU lost. What a platform
+// adds is four things - its context made current, its back buffer wrapped for Skia, its swap, and its word that the
+// device was reset - and, where its API has them, two more: the back buffer's age and a swap told what changed. The
+// Windows back end (WGL) is the first, Metal on macOS (GpuDrawingMac.mm) the second and EGL on X11 on Linux
+// (GpuDrawingLinux.cpp) the third, which alone says an age and so alone presents only what changed.
 
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkSurface.h"
 #include "include/gpu/ganesh/GrDirectContext.h"
 
+#include <optional>
+#include <span>
+
 #include "EarlyBackBuffer.h"
 #include "GpuPresenter.h"
 #include "GpuSwapInterval.h"
+#include "PartialPresent.h"
 
 namespace reckless::window
 {
 /** A presenter over a Skia GPU context, with everything that does not depend on the platform's API. A back end derives
-    from it, hands it the Skia context, and implements MakeCurrent, BackBuffer, SwapBuffers and (where its API reports
-    one) IsDeviceReset. Its destructor must call ShutDownSkia while its own context is still there. */
+    from it, hands it the Skia context, and implements MakeCurrent, BackBuffer, SwapBuffers, (where its API reports
+    one) IsDeviceReset and (where its API has them) BackBufferAge and SwapBuffersWithDamage. Its destructor must call
+    ShutDownSkia while its own context is still there. */
 class SkiaGpuPresenter : public GpuPresenter
 {
   public:
+    // Present(change) too, which Present() below would otherwise hide.
+    using GpuPresenter::Present;
+
     sk_sp<SkSurface> SurfaceOfSize(int width, int height) final;
     bool             BeginFrame() final;
     bool             Present() final;
     void             AcquireBackBuffer() final;
     void             SetFullScreen(bool is_full_screen) final;
+    PresentOutcome   LastPresent() const final;
 
   private:
     /// The back buffer taken before the frame was drawn, held until that frame is presented (EarlyBackBuffer.h).
     EarlyBackBuffer<sk_sp<SkSurface>> early_back_buffer_;
+
+    /** The present, whole or of the change: the plan made from the back buffer's age (PartialPresent), the part it
+        names copied over the back buffer, Skia's work submitted and the buffers swapped, with the damage where the
+        back end can.
+        @param change  the change since the last present; nullopt where it is not known, which presents whole
+        @return        true when the frame was presented and the GPU is still there */
+    bool PresentFrame(std::optional<std::span<const gfx::RectI>> change);
 
   protected:
     /** @param context  Skia's GPU context on the platform's context; not null
@@ -72,6 +90,25 @@ class SkiaGpuPresenter : public GpuPresenter
         @return  true when the driver reported a reset */
     virtual bool IsDeviceReset() const noexcept;
 
+    bool PresentChange(std::span<const gfx::RectI> change) final;
+
+    /** How many presents ago the back buffer about to be drawn on was the one shown (EGL_EXT_buffer_age): 1 for the
+        frame presented last, 0 where it is unknown or undefined - a new buffer, a platform that does not say, or a
+        run that has turned the partial present off. Asked once a present, with the context current and the back
+        buffer taken, before anything is drawn on it, as EGL's specification requires. The default says 0, so every
+        present of a back end that does not override it is whole.
+        @return  the age, 0 for unknown */
+    virtual int BackBufferAge() noexcept;
+
+    /** The buffers swapped, the platform told which part changed since the frame it last showed - so a compositor
+        and an X server redraw only that - where its API can be told (EGL_KHR_swap_buffers_with_damage). Called after
+        Skia's work on the back buffer is submitted, in place of SwapBuffers; the default swaps nothing and says false,
+        and SwapBuffers is called instead.
+        @param damage  the parts that changed, in the back buffer's pixels, top-down from its top left, not empty
+        @return        true when the swap was made here (or the device was lost making it); false where the back end
+                       cannot, or the platform refused and swapped nothing, and SwapBuffers is to swap instead */
+    virtual bool SwapBuffersWithDamage(std::span<const gfx::RectI> damage) noexcept;
+
     /** Whether the GPU has gone: Skia has abandoned its context, or the platform reports a reset.
         @return  true when it is lost */
     bool IsLost() const noexcept;
@@ -99,5 +136,7 @@ class SkiaGpuPresenter : public GpuPresenter
     SwapIntervalRequest    swap_request_;          ///< what decides the interval.
     bool                   is_full_screen_{false}; ///< the window is the app's full screen.
     int                    swap_interval_{0};      ///< the interval last set.
+    PartialPresent         partial_present_;       ///< the change of the frames presented, for a partial present.
+    PresentOutcome         last_present_;          ///< how the last present went.
 };
 } // namespace reckless::window

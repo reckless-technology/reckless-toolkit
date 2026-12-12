@@ -750,11 +750,13 @@ TEST(GpuWindow, TheGpuAskedForWithNoBackEndIsAnsweredNotLinked)
 // is, and on a machine with a GPU with Mesa told to rasterise in software.
 #include <dirent.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -763,9 +765,27 @@ TEST(GpuWindow, TheGpuAskedForWithNoBackEndIsAnsweredNotLinked)
 #include "LoadedLibrariesLinux.h"
 #include "TestHostWindow.h"
 
-// Xlib last: its macros (None, Bool, Status) would reach into the headers above.
+#if defined(RECKLESS_GPU_EGL)
+#include "include/core/SkColor.h"
+#include "include/core/SkPaint.h"
+#include "include/core/SkRect.h"
+#include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#include "include/gpu/ganesh/gl/GrGLAssembleInterface.h"
+#include "include/gpu/ganesh/gl/GrGLDirectContext.h"
+#include "include/gpu/ganesh/gl/GrGLInterface.h"
+#endif
+
+// Xlib last: its macros (None, Bool, Status) would reach into the headers above; EGL after it, which its own platform
+// header includes only where it is told to.
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+
+#if defined(RECKLESS_GPU_EGL)
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+
+#include "GpuPresenterLinux.h"
+#endif
 
 namespace
 {
@@ -954,23 +974,7 @@ class ShownHost
         @return        the four pixels, 0x00RRGGBB */
     std::optional<std::vector<std::uint32_t>> Quarters(int width, int height) const
     {
-        ::Window   root = 0, parent = 0, *children = nullptr;
-        unsigned   count = 0;
-        const auto host  = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(host_.Parent()));
-        if (XQueryTree(display_, host, &root, &parent, &children, &count) == 0 || count == 0)
-        {
-            return std::nullopt;
-        }
-        const ::Window child = children[count - 1];
-        XFree(children);
-        // A window off the screen, or one the server will not read, is an X error, which Xlib's own handler would end
-        // the suite for: it is no read instead.
-        XSync(display_, False);
-        XErrorHandler const was = XSetErrorHandler(IgnoreXErrors);
-        XImage *image = XGetImage(display_, child, 0, 0, static_cast<unsigned>(width), static_cast<unsigned>(height),
-                                  AllPlanes, ZPixmap);
-        XSync(display_, False);
-        XSetErrorHandler(was);
+        XImage *image = ChildImage(width, height);
         if (image == nullptr)
         {
             return std::nullopt;
@@ -986,7 +990,58 @@ class ShownHost
         return quarters;
     }
 
+    /** Every pixel of the child window in this one, `width` x `height`, as the server holds them (Quarters says
+        what that is), row after row: what a present put on the window, whole, so a part of it left stale is read.
+        @param width   the child's width, in pixels
+        @param height  its height, in pixels
+        @return        the pixels, 0x00RRGGBB; empty where there is no child yet or the read fails */
+    std::vector<std::uint32_t> Whole(int width, int height) const
+    {
+        XImage *image = ChildImage(width, height);
+        if (image == nullptr)
+        {
+            return {};
+        }
+        std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0u);
+        for (int y = 0; y < height; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] =
+                    static_cast<std::uint32_t>(XGetPixel(image, x, y) & 0xFFFFFFu);
+            }
+        }
+        XDestroyImage(image);
+        return pixels;
+    }
+
   private:
+    /** The child window's pixels read off the server, `width` x `height` from its top left.
+        @param width   the width, in pixels
+        @param height  the height, in pixels
+        @return        the image, the caller's to destroy; null where there is no child yet or the read fails */
+    XImage *ChildImage(int width, int height) const
+    {
+        ::Window   root = 0, parent = 0, *children = nullptr;
+        unsigned   count = 0;
+        const auto host  = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(host_.Parent()));
+        if (XQueryTree(display_, host, &root, &parent, &children, &count) == 0 || count == 0)
+        {
+            return nullptr;
+        }
+        const ::Window child = children[count - 1];
+        XFree(children);
+        // A window off the screen, or one the server will not read, is an X error, which Xlib's own handler would end
+        // the suite for: it is no read instead.
+        XSync(display_, False);
+        XErrorHandler const was = XSetErrorHandler(IgnoreXErrors);
+        XImage *image = XGetImage(display_, child, 0, 0, static_cast<unsigned>(width), static_cast<unsigned>(height),
+                                  AllPlanes, ZPixmap);
+        XSync(display_, False);
+        XSetErrorHandler(was);
+        return image;
+    }
+
     /** An X error passed over, for a read that may be refused.
         @return  zero, always */
     static int IgnoreXErrors(Display *, XErrorEvent *)
@@ -1216,6 +1271,175 @@ struct RichChild
     TurnedLoop                                    *loop{nullptr}; ///< the child's loop, owned by the child.
     std::unique_ptr<reckless::window::ChildWindow> child;         ///< the child window; null where none was made.
 };
+
+/** A frame of still bands - so a part copied from the wrong place, or the wrong way up, shows - and one square that
+    moves a frame at a time, its color changing as it goes: the playhead's case, a small part of the window changed
+    each frame and the rest left as it was. */
+class MovingSquareFrame final : public reckless::view::View
+{
+  public:
+    static constexpr int kSide = 40; ///< the square's side, more than a block of the tolerance's (PixelTolerance.h).
+
+    void Paint(reckless::gfx::Canvas &canvas) override
+    {
+        Draw(canvas);
+        ++paints;
+    }
+
+    /** The frame's drawing, on any canvas.
+        @param canvas  the canvas to draw on */
+    void Draw(reckless::gfx::Canvas &canvas) const
+    {
+        using reckless::gfx::Color;
+        canvas.FillAll(Color::FromRgb(24, 26, 32));
+        for (int band = 0; band * 24 < height(); ++band)
+        {
+            canvas.SetColor(band % 2 == 0 ? Color::FromRgb(70, 90, 120) : Color::FromRgb(140, 60, 40));
+            canvas.FillRect(reckless::gfx::RectI{0, band * 24, width(), 12});
+        }
+        canvas.SetColor(square_color);
+        canvas.FillRect(square);
+    }
+
+    /** The square moved to `to` and painted `color`: its old place and its new one asked to be painted again, and
+        nothing else.
+        @param to     the square's new place
+        @param color  its new color */
+    void MoveSquare(reckless::gfx::RectI to, reckless::gfx::Color color)
+    {
+        const reckless::gfx::RectI from = square;
+        square                          = to;
+        square_color                    = color;
+        Repaint(from);
+        Repaint(to);
+    }
+
+    /** This frame painted on the CPU raster, the reference.
+        @return  its pixels, 0xAARRGGBB premultiplied, or empty where no raster surface could be made */
+    std::vector<std::uint32_t> OnTheCpuRaster() const
+    {
+        const SkImageInfo info    = SkImageInfo::Make(width(), height(), kBGRA_8888_SkColorType, kPremul_SkAlphaType);
+        sk_sp<SkSurface>  surface = SkSurfaces::Raster(info);
+        if (!surface)
+        {
+            return {};
+        }
+        reckless::gfx::SkiaCanvas canvas(*surface->getCanvas());
+        Draw(canvas);
+        std::vector<std::uint32_t> read(static_cast<std::size_t>(width()) * static_cast<std::size_t>(height()), 0u);
+        if (!surface->getCanvas()->readPixels(info, read.data(), static_cast<std::size_t>(width()) * 4u, 0, 0))
+        {
+            read.clear();
+        }
+        return read;
+    }
+
+    reckless::gfx::RectI square{8, 8, kSide, kSide};                                 ///< where the square is.
+    reckless::gfx::Color square_color{reckless::gfx::Color::FromRgb(250, 250, 250)}; ///< its color.
+    int                  paints{0}; ///< how many times the frame has been painted.
+};
+
+/** A child window on its own turned loop, in a shown host, with the moving square in it. */
+struct MovingSquareChild
+{
+    /** @param width   the frame's width and the host's, in pixels
+        @param height  the frame's height and the host's */
+    MovingSquareChild(int width, int height) : host(width, height)
+    {
+        frame.SetBounds({width, height});
+        if (host.Valid())
+        {
+            auto made = std::make_unique<TurnedLoop>();
+            loop      = made.get();
+            child     = reckless::window::CreateChildWindow(host.Parent(), frame, width, height, 1.0f, std::move(made));
+        }
+    }
+
+    ~MovingSquareChild()
+    {
+        child.reset(); // before the window it sits in
+    }
+
+    MovingSquareChild(const MovingSquareChild &)            = delete;
+    MovingSquareChild &operator=(const MovingSquareChild &) = delete;
+
+    ShownHost                                      host;          ///< the shown window.
+    MovingSquareFrame                              frame;         ///< the frame drawn.
+    TurnedLoop                                    *loop{nullptr}; ///< the child's loop, owned by the child.
+    std::unique_ptr<reckless::window::ChildWindow> child;         ///< the child window; null where none was made.
+};
+
+/** The whole child window read off the server until it is the CPU raster's picture of the frame within the tolerance,
+    or a second has gone: a swap may reach the server a little after the present that asked for it. Nothing is drawn
+    meanwhile, so a part left stale stays stale, and the last read's difference says so.
+    @param made  the child and its host
+    @param what  what is being held, for the log
+    @return      the last read's difference from the CPU raster; a largest difference of 256 where nothing was read */
+reckless::test::PixelDifference WholeWindowAgainstTheCpuRaster(const MovingSquareChild &made, const char *what)
+{
+    const int                        width     = made.frame.width();
+    const int                        height    = made.frame.height();
+    const std::vector<std::uint32_t> reference = made.frame.OnTheCpuRaster();
+    reckless::test::PixelDifference  difference;
+    difference.largest_difference = 256;
+    const auto until              = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    do
+    {
+        const std::vector<std::uint32_t> read = made.host.Whole(width, height);
+        if (read.size() == reference.size() && !read.empty())
+        {
+            difference = reckless::test::MeasuredDifference(read.data(), reference.data(), width, height);
+            if (difference.IsWithinTolerance())
+            {
+                break;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    } while (std::chrono::steady_clock::now() < until);
+    std::printf("[ gpu window ] %s: the window against the CPU raster, %.4f %% of pixels over %d levels, worst block "
+                "mean %.3f levels, largest difference %d levels\n",
+                what, difference.share_over_levels * 100.0, reckless::test::kPixelLevelsAllowed,
+                difference.worst_block_mean, difference.largest_difference);
+    return difference;
+}
+
+/** Where the square goes, frame after frame: along the top edge, down the right, along the bottom and through the
+    middle - the top and bottom rows each reached, where a change named the wrong way up is a part not put on the
+    window - each place far enough from the last that the window keeps the two as rectangles of their own
+    (DirtyRegion::kJoinSlack), so the old place is a change of its own to hand over.
+    @param width   the frame's width, 480 or more
+    @param height  its height, 360 or more
+    @return        the places */
+std::vector<reckless::gfx::RectI> PlacesOfTheSquare(int width, int height)
+{
+    constexpr int                     side = MovingSquareFrame::kSide;
+    std::vector<reckless::gfx::RectI> places;
+    for (const auto &[x, y] : std::vector<std::pair<int, int>>{{width * 5 / 12, 0},
+                                                               {width - side, 0},
+                                                               {width - side, height / 2 - side / 2},
+                                                               {width - side, height - side},
+                                                               {width * 5 / 12, height - side},
+                                                               {0, height - side},
+                                                               {width / 2 - side / 2, height / 2 - side / 2},
+                                                               {0, 0},
+                                                               {width * 5 / 8, height / 4},
+                                                               {width / 12, height * 3 / 4 - side}})
+    {
+        places.push_back(reckless::gfx::RectI{x, y, side, side});
+    }
+    return places;
+}
+
+/** A color for each frame of the square's, each unlike the bands and the last.
+    @param frame  the frame's number
+    @return       the color */
+reckless::gfx::Color ColorOfTheSquare(std::size_t frame)
+{
+    static const reckless::gfx::Color colors[] = {reckless::gfx::Color::FromRgb(250, 250, 250),
+                                                  reckless::gfx::Color::FromRgb(30, 220, 90),
+                                                  reckless::gfx::Color::FromRgb(250, 220, 30)};
+    return colors[frame % 3];
+}
 
 /** Whether a window could be made at all, failing where the run promised one (RECKLESS_REQUIRE_WINDOW).
     @param made  the child and its host
@@ -1512,6 +1736,528 @@ TEST(GpuWindow, ARichFrameDrawnOnTheGpuIsTheCpuRastersWithinTheTolerance)
     EXPECT_LE(difference.share_over_levels, reckless::test::kShareOfPixelsAllowed);
     EXPECT_LE(difference.worst_block_mean, reckless::test::kBlockMeanAllowed);
 }
+
+TEST(GpuWindow, ASquareMovedFrameByFrameIsPresentedAloneAndTheWholeWindowIsTheCpuRastersAfterEachFrame)
+{
+    // The partial present end to end (window/PartialPresent.h): the window hands the presenter the rectangles it
+    // painted, the presenter copies them and swaps with them as the damage, and after every frame the whole window,
+    // read back off the server, is the CPU raster's picture of the same frame - so a part of the change the window
+    // did not hand over, which the back buffer then still holds from before, fails it. What it cannot reach on
+    // llvmpipe under Xvfb (Mesa 25.2.8): a back buffer older than the frame shown last, since llvmpipe's age is
+    // always 1 - EveryBackBufferAgeIsBroughtUpToTheFrameWithNoStalePart holds those - and the damage's way up, since
+    // its swap puts the whole buffer whatever damage it is told - PartialPresent's own suite holds that.
+    GpuDrawingVariable asked(DrawingValueForTheRun());
+    constexpr int      kWidth  = 480;
+    constexpr int      kHeight = 360;
+    MovingSquareChild  made(kWidth, kHeight);
+    if (!made.host.Valid() || made.child == nullptr)
+    {
+        EXPECT_FALSE(reckless::test::WindowRequired()) << "a window is required and none was made";
+        GTEST_SKIP() << "no display";
+    }
+    made.child->SetRedraw(reckless::window::RedrawRequest{reckless::window::Redraw::kRectangles});
+    const DrawingState state = made.child->SetDrawing(reckless::window::GpuDrawingRequest());
+    std::printf("[ gpu window ] asked for the GPU: %s, present %s\n", Described(state).c_str(),
+                state.is_present_partial ? "partial" : "whole");
+    if (state.drawing != Drawing::kGpu)
+    {
+        EXPECT_FALSE(GpuRequired()) << "the run requires a GPU (RECKLESS_REQUIRE_GPU), and the window fell back: "
+                                    << Described(state);
+        GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(state.why);
+    }
+    if (GpuRequired())
+    {
+        // Mesa's EGL and NVIDIA's both offer EGL_EXT_buffer_age on X11; a run that requires a GPU requires this too.
+        EXPECT_TRUE(state.is_present_partial) << "this EGL does not offer EGL_EXT_buffer_age: " << state.renderer;
+    }
+    Turn(*made.loop, 1500, [&] { return made.frame.paints > 0; });
+    ASSERT_GT(made.frame.paints, 0);
+    EXPECT_TRUE(WholeWindowAgainstTheCpuRaster(made, "the first frame").IsWithinTolerance());
+    const std::vector<reckless::gfx::RectI> places = PlacesOfTheSquare(kWidth, kHeight);
+    for (std::size_t frame = 0; frame < places.size(); ++frame)
+    {
+        const int paints = made.frame.paints;
+        made.frame.MoveSquare(places[frame], ColorOfTheSquare(frame + 1));
+        Turn(*made.loop, 1500, [&] { return made.frame.paints > paints; });
+        ASSERT_GT(made.frame.paints, paints) << "frame " << frame;
+        const std::string what = "frame " + std::to_string(frame + 1) + ", the square at " +
+                                 std::to_string(places[frame].x()) + ", " + std::to_string(places[frame].y());
+        EXPECT_TRUE(WholeWindowAgainstTheCpuRaster(made, what.c_str()).IsWithinTolerance()) << what;
+    }
+    const reckless::window::RedrawCounts counts = made.child->RedrawCountsNow();
+    std::printf("[ gpu window ] presents: %llu whole, %llu partial, the oldest back buffer drawn on %d presents old\n",
+                static_cast<unsigned long long>(counts.whole_presents),
+                static_cast<unsigned long long>(counts.partial_presents), counts.largest_back_buffer_age);
+    if (made.child->DrawingNow().is_present_partial)
+    {
+        EXPECT_GE(counts.partial_presents, places.size() - 1) << "every move after the first presented in part";
+        EXPECT_GE(counts.largest_back_buffer_age, 1);
+    }
+    else
+    {
+        EXPECT_EQ(counts.partial_presents, 0u);
+    }
+    EXPECT_GE(counts.whole_presents, 1u) << "the first frame, whole";
+}
+
+TEST(GpuWindow, TheEnvironmentPutsEveryPresentBackOnTheWholeSurface)
+{
+    // RECKLESS_GPU_PARTIAL_PRESENT=off: every present the whole surface, as before there was a partial one, and the
+    // window says so.
+    GpuDrawingVariable  asked(DrawingValueForTheRun());
+    EnvironmentVariable off(reckless::window::kPartialPresentEnvironmentVariable, "off");
+    constexpr int       kWidth  = 480;
+    constexpr int       kHeight = 360;
+    MovingSquareChild   made(kWidth, kHeight);
+    if (!made.host.Valid() || made.child == nullptr)
+    {
+        EXPECT_FALSE(reckless::test::WindowRequired()) << "a window is required and none was made";
+        GTEST_SKIP() << "no display";
+    }
+    made.child->SetRedraw(reckless::window::RedrawRequest{reckless::window::Redraw::kRectangles});
+    const DrawingState state = made.child->SetDrawing(reckless::window::GpuDrawingRequest());
+    if (state.drawing != Drawing::kGpu)
+    {
+        EXPECT_FALSE(GpuRequired()) << Described(state);
+        GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(state.why);
+    }
+    EXPECT_FALSE(state.is_present_partial) << "the run turned it off";
+    Turn(*made.loop, 1500, [&] { return made.frame.paints > 0; });
+    const std::vector<reckless::gfx::RectI> places = PlacesOfTheSquare(kWidth, kHeight);
+    for (std::size_t frame = 0; frame < 4; ++frame)
+    {
+        const int paints = made.frame.paints;
+        made.frame.MoveSquare(places[frame], ColorOfTheSquare(frame + 1));
+        Turn(*made.loop, 1500, [&] { return made.frame.paints > paints; });
+    }
+    EXPECT_TRUE(WholeWindowAgainstTheCpuRaster(made, "whole presents").IsWithinTolerance());
+    const reckless::window::RedrawCounts counts = made.child->RedrawCountsNow();
+    EXPECT_EQ(counts.partial_presents, 0u);
+    EXPECT_GE(counts.whole_presents, 5u);
+}
+
+#if defined(RECKLESS_GPU_EGL)
+namespace
+{
+/** A GL context of the suite's own with no window on it - EGL on the X server's display, current on a 1 x 1 pbuffer -
+    and Skia's interface to it: for presenters whose back buffers are the suite's own surfaces, each with a Skia
+    context of its own, as a presenter shuts its own down. */
+class OwnGlContext
+{
+  public:
+    OwnGlContext()
+    {
+        x_display_ = XOpenDisplay(nullptr);
+        if (x_display_ == nullptr)
+        {
+            return;
+        }
+        display_ = eglGetPlatformDisplay(EGL_PLATFORM_X11_KHR, x_display_, nullptr);
+        if (display_ == EGL_NO_DISPLAY || eglInitialize(display_, nullptr, nullptr) != EGL_TRUE ||
+            eglBindAPI(EGL_OPENGL_API) != EGL_TRUE)
+        {
+            return;
+        }
+        const EGLint wanted[] = {EGL_SURFACE_TYPE,
+                                 EGL_PBUFFER_BIT,
+                                 EGL_RENDERABLE_TYPE,
+                                 EGL_OPENGL_BIT,
+                                 EGL_RED_SIZE,
+                                 8,
+                                 EGL_GREEN_SIZE,
+                                 8,
+                                 EGL_BLUE_SIZE,
+                                 8,
+                                 EGL_NONE};
+        EGLConfig    config   = nullptr;
+        EGLint       count    = 0;
+        if (eglChooseConfig(display_, wanted, &config, 1, &count) != EGL_TRUE || count < 1)
+        {
+            return;
+        }
+        context_               = eglCreateContext(display_, config, EGL_NO_CONTEXT, nullptr);
+        const EGLint pbuffer[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+        surface_               = eglCreatePbufferSurface(display_, config, pbuffer);
+        if (context_ == EGL_NO_CONTEXT || surface_ == EGL_NO_SURFACE || !MakeCurrent())
+        {
+            return;
+        }
+        using GetString        = const unsigned char *(*)(unsigned);
+        const auto  get_string = reinterpret_cast<GetString>(eglGetProcAddress("glGetString"));
+        const auto *renderer   = get_string != nullptr ? get_string(0x1F01) : nullptr; // GL_RENDERER
+        renderer_              = renderer != nullptr ? reinterpret_cast<const char *>(renderer) : "";
+        interface_             = GrGLMakeAssembledInterface(
+            nullptr, [](void *, const char *name) -> GrGLFuncPtr { return eglGetProcAddress(name); });
+    }
+
+    ~OwnGlContext()
+    {
+        if (display_ != EGL_NO_DISPLAY)
+        {
+            eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            if (surface_ != EGL_NO_SURFACE)
+            {
+                eglDestroySurface(display_, surface_);
+            }
+            if (context_ != EGL_NO_CONTEXT)
+            {
+                eglDestroyContext(display_, context_);
+            }
+            eglTerminate(display_);
+        }
+        if (x_display_ != nullptr)
+        {
+            XCloseDisplay(x_display_);
+        }
+    }
+
+    OwnGlContext(const OwnGlContext &)            = delete;
+    OwnGlContext &operator=(const OwnGlContext &) = delete;
+
+    /** @return whether the context is current on this thread now */
+    bool MakeCurrent() const noexcept
+    {
+        return eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
+    }
+
+    /** @return a new Skia context on this one, current; null where none could be made */
+    sk_sp<GrDirectContext> NewSkia() const
+    {
+        return interface_ && MakeCurrent() ? GrDirectContexts::MakeGL(interface_) : nullptr;
+    }
+
+    /** @return the GL's renderer, as it names itself */
+    const std::string &Renderer() const noexcept
+    {
+        return renderer_;
+    }
+
+  private:
+    Display                   *x_display_{nullptr};      ///< the suite's own connection.
+    EGLDisplay                 display_{EGL_NO_DISPLAY}; ///< EGL's display on it.
+    EGLContext                 context_{EGL_NO_CONTEXT}; ///< the GL context.
+    EGLSurface                 surface_{EGL_NO_SURFACE}; ///< the 1 x 1 pbuffer it is current on.
+    sk_sp<const GrGLInterface> interface_;               ///< Skia's interface to the GL.
+    std::string                renderer_;                ///< the GL's renderer.
+};
+
+/** A presenter over a swap chain of the suite's own: `buffers` surfaces on the GPU, drawn on in turn as a driver that
+    turns over that many back buffers does, each saying its true age - how many presents ago it was shown - and the one
+    swapped last being what the window would show. So every age the neutral half can be given, 1 to 4 and past them,
+    is presented on a real GPU's surfaces and what was shown read back whole, where a driver's own chain - llvmpipe's,
+    whose age is always 1 - cannot be made to give them. */
+class RotatingPresenter final : public reckless::window::SkiaGpuPresenter
+{
+  public:
+    /** @param gl       the suite's context, which outlives the presenter
+        @param skia     a Skia context on it, the presenter's own from here; not null
+        @param buffers  how many back buffers the chain turns over, 1 or more */
+    RotatingPresenter(const OwnGlContext &gl, sk_sp<GrDirectContext> skia, int buffers)
+        : SkiaGpuPresenter(std::move(skia)), gl_(gl), buffers_(static_cast<std::size_t>(buffers))
+    {
+    }
+
+    ~RotatingPresenter() override
+    {
+        const bool is_current = MakeCurrent();
+        chain_.clear();
+        ShutDownSkia(is_current);
+    }
+
+    RotatingPresenter(const RotatingPresenter &)            = delete;
+    RotatingPresenter &operator=(const RotatingPresenter &) = delete;
+
+    /** What was shown last - the buffer swapped last - read back whole.
+        @return  its pixels, 0xAARRGGBB premultiplied; empty where nothing was shown or the read failed */
+    std::vector<std::uint32_t> Shown() const
+    {
+        if (shown_ >= chain_.size() || !chain_[shown_])
+        {
+            return {};
+        }
+        return PixelsOf(*chain_[shown_]);
+    }
+
+    /** A surface's pixels, read back whole.
+        @param surface  the surface
+        @return         its pixels, 0xAARRGGBB premultiplied; empty where the read failed */
+    static std::vector<std::uint32_t> PixelsOf(SkSurface &surface)
+    {
+        const SkImageInfo info =
+            SkImageInfo::Make(surface.width(), surface.height(), kBGRA_8888_SkColorType, kPremul_SkAlphaType);
+        std::vector<std::uint32_t> read(
+            static_cast<std::size_t>(surface.width()) * static_cast<std::size_t>(surface.height()), 0u);
+        if (!surface.readPixels(info, read.data(), static_cast<std::size_t>(surface.width()) * 4u, 0, 0))
+        {
+            read.clear();
+        }
+        return read;
+    }
+
+    int damaged_swaps{0}; ///< swaps that were told their damage.
+
+  private:
+    bool MakeCurrent() const noexcept override
+    {
+        return gl_.MakeCurrent();
+    }
+
+    sk_sp<SkSurface> BackBuffer(int width, int height) override
+    {
+        if (chain_.empty() || chain_[0]->width() != width || chain_[0]->height() != height)
+        {
+            // New buffers, as a driver gives after a resize: undefined, here a color nothing draws, and never shown.
+            chain_.assign(buffers_, nullptr);
+            shown_at_.assign(buffers_, -1);
+            for (sk_sp<SkSurface> &buffer : chain_)
+            {
+                buffer = SkSurfaces::RenderTarget(
+                    Context(), skgpu::Budgeted::kNo,
+                    SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType), 0,
+                    kTopLeft_GrSurfaceOrigin, nullptr);
+                if (!buffer)
+                {
+                    chain_.clear();
+                    return nullptr;
+                }
+                buffer->getCanvas()->clear(SK_ColorMAGENTA);
+            }
+            back_ = 0;
+        }
+        return chain_[back_];
+    }
+
+    int BackBufferAge() noexcept override
+    {
+        return back_ < shown_at_.size() && shown_at_[back_] >= 0 ? swaps_ - shown_at_[back_] : 0;
+    }
+
+    void SwapBuffers() noexcept override
+    {
+        if (chain_.empty())
+        {
+            return;
+        }
+        shown_at_[back_] = swaps_;
+        ++swaps_;
+        shown_ = back_;
+        back_  = (back_ + 1) % chain_.size();
+    }
+
+    bool SwapBuffersWithDamage(std::span<const reckless::gfx::RectI>) noexcept override
+    {
+        ++damaged_swaps;
+        SwapBuffers();
+        return true;
+    }
+
+    const OwnGlContext           &gl_;       ///< the suite's context.
+    std::size_t                   buffers_;  ///< how many back buffers the chain turns over.
+    std::vector<sk_sp<SkSurface>> chain_;    ///< the back buffers.
+    std::vector<int>              shown_at_; ///< the swap each buffer was last shown at; -1 for never.
+    std::size_t                   back_{0};  ///< the buffer to be drawn on next.
+    std::size_t                   shown_{0}; ///< the buffer swapped last.
+    int                           swaps_{0}; ///< swaps made.
+};
+
+/** The moving square's scene drawn into `canvas`, clipped to `area`: the bands, and the square at `square` in `color`.
+    @param canvas  the canvas
+    @param area    the part to draw
+    @param width   the scene's width
+    @param square  where the square is
+    @param color   its color */
+void DrawSquareScene(SkCanvas &canvas, reckless::gfx::RectI area, int width, reckless::gfx::RectI square, SkColor color)
+{
+    canvas.save();
+    canvas.clipIRect(SkIRect::MakeXYWH(area.x(), area.y(), area.width(), area.height()));
+    canvas.clear(SkColorSetRGB(24, 26, 32));
+    SkPaint band;
+    for (int top = 0; top < canvas.getBaseLayerSize().height(); top += 24)
+    {
+        band.setColor(top % 48 == 0 ? SkColorSetRGB(70, 90, 120) : SkColorSetRGB(140, 60, 40));
+        canvas.drawIRect(SkIRect::MakeXYWH(0, top, width, 12), band);
+    }
+    SkPaint fill;
+    fill.setColor(color);
+    canvas.drawIRect(SkIRect::MakeXYWH(square.x(), square.y(), square.width(), square.height()), fill);
+    canvas.restore();
+}
+} // namespace
+
+TEST(GpuWindow, EveryBackBufferAgeIsBroughtUpToTheFrameWithNoStalePart)
+{
+    // What a driver's own chain cannot give here: back buffers one, two, three, four and five presents old. For each,
+    // a frame drawn, then a square moved frame after frame - only its old place and its new one drawn again and named
+    // as the change - and after every present what was shown is the kept surface exactly, pixel for pixel: a union
+    // over too few frames leaves an old square showing, one over too many costs only a copy. Ages 1 to 4 are presented
+    // in part, and a chain of five, older than the four frames kept, whole.
+    if (!IsRunOnSoftwareGl() && !GpuRequired())
+    {
+        GTEST_SKIP() << "runs where the run names a software GL (gpu_window_software) or requires a GPU: a GL context "
+                        "of its own here could be a software rasterizer nobody asked for";
+    }
+    if (std::getenv("DISPLAY") == nullptr)
+    {
+        EXPECT_FALSE(reckless::test::WindowRequired()) << "a display is required and there is none";
+        GTEST_SKIP() << "no display";
+    }
+    const OwnGlContext gl;
+    ASSERT_TRUE(gl.NewSkia()) << "no GL context and Skia's on it on this display";
+    std::printf("[ gpu window ] the suite's own swap chains on %s\n", gl.Renderer().c_str());
+    constexpr int kWidth  = 160;
+    constexpr int kHeight = 120;
+    constexpr int kSide   = 24;
+    for (int buffers = 1; buffers <= reckless::window::kMostBackBufferAge + 1; ++buffers)
+    {
+        sk_sp<GrDirectContext> skia = gl.NewSkia();
+        ASSERT_TRUE(skia);
+        RotatingPresenter      presenter(gl, std::move(skia), buffers);
+        const sk_sp<SkSurface> kept = presenter.SurfaceOfSize(kWidth, kHeight);
+        ASSERT_TRUE(kept) << buffers << " buffers";
+        ASSERT_TRUE(presenter.BeginFrame());
+        reckless::gfx::RectI square{0, 0, kSide, kSide};
+        DrawSquareScene(*kept->getCanvas(), reckless::gfx::RectI{kWidth, kHeight}, kWidth, square, SK_ColorWHITE);
+        ASSERT_TRUE(presenter.Present()) << "the first frame, whole";
+        int partial = 0;
+        int stale   = 0;
+        for (int frame = 1; frame <= 3 * buffers + 4; ++frame)
+        {
+            ASSERT_TRUE(presenter.BeginFrame());
+            const reckless::gfx::RectI from = square;
+            square =
+                reckless::gfx::RectI{(frame * 37) % (kWidth - kSide), (frame * 23) % (kHeight - kSide), kSide, kSide};
+            const SkColor color = frame % 2 == 0 ? SK_ColorWHITE : SkColorSetRGB(30, 220, 90);
+            for (const reckless::gfx::RectI &part : {from, square})
+            {
+                DrawSquareScene(*kept->getCanvas(), part, kWidth, square, color);
+            }
+            const std::vector<reckless::gfx::RectI> change{from, square};
+            ASSERT_TRUE(presenter.Present(change)) << buffers << " buffers, frame " << frame;
+            const reckless::window::PresentOutcome outcome = presenter.LastPresent();
+            partial += outcome.is_partial ? 1 : 0;
+            if (frame > buffers)
+            {
+                // Every buffer shown once: from here each is as old as the chain is long.
+                EXPECT_EQ(outcome.is_partial, buffers <= reckless::window::kMostBackBufferAge)
+                    << buffers << " buffers, frame " << frame;
+                EXPECT_EQ(outcome.back_buffer_age, outcome.is_partial ? buffers : 0);
+            }
+            const std::vector<std::uint32_t> shown  = presenter.Shown();
+            const std::vector<std::uint32_t> wanted = RotatingPresenter::PixelsOf(*kept);
+            ASSERT_EQ(shown.size(), wanted.size());
+            std::size_t different = 0;
+            for (std::size_t at = 0; at < shown.size(); ++at)
+            {
+                different += shown[at] != wanted[at] ? 1u : 0u;
+            }
+            stale += different != 0 ? 1 : 0;
+            EXPECT_EQ(different, 0u) << buffers << " buffers, frame " << frame << " (age " << outcome.back_buffer_age
+                                     << "): pixels shown that are not the frame";
+        }
+        std::printf(
+            "[ gpu window ] %d back buffers: %d presents of %d in part, %d swapped with damage, %d with a stale "
+            "part\n",
+            buffers, partial, 3 * buffers + 4, presenter.damaged_swaps, stale);
+        if (buffers <= reckless::window::kMostBackBufferAge)
+        {
+            EXPECT_GE(partial, 2 * buffers + 4) << "every present once the chain was shown, in part";
+        }
+        else
+        {
+            EXPECT_EQ(partial, 0) << "a buffer older than the frames kept is presented whole";
+        }
+    }
+}
+
+TEST(GpuWindow, MeasuresAWholePresentAgainstAPresentOfAPlayheadStrip)
+{
+    // A measurement, not a check, run only when asked (RECKLESS_MEASURE_PRESENT=1): the time of a present - the copy,
+    // Skia's submit, the swap and the X server's work on it, to an XSync - of a 3840 x 2160 window whose only change
+    // is a strip 2 pixels wide moving across it, the playhead's case, presented whole (Present()) against presented
+    // with its change (Present(change)). Blocks of each alternate, so a machine's drift falls on both; each block's
+    // median is printed, then the median and the spread of the blocks' medians. On a software GL it measures the
+    // copy and llvmpipe's swap, not a GPU, a driver's swap chain or a compositor.
+    const char *asked = std::getenv("RECKLESS_MEASURE_PRESENT");
+    if (asked == nullptr || std::string_view(asked) != "1")
+    {
+        GTEST_SKIP() << "a measurement: set RECKLESS_MEASURE_PRESENT=1 to run it";
+    }
+    GpuDrawingVariable software(DrawingValueForTheRun());
+    constexpr int      kWidth  = 3840;
+    constexpr int      kHeight = 2160;
+    constexpr int      kStrip  = 2;
+    Display           *display = XOpenDisplay(nullptr);
+    ASSERT_NE(display, nullptr);
+    const int      screen = DefaultScreen(display);
+    const ::Window window = XCreateSimpleWindow(display, RootWindow(display, screen), 0, 0, kWidth, kHeight, 0, 0, 0);
+    XMapWindow(display, window);
+    XSync(display, False);
+    {
+        reckless::window::GpuPresenterMade made =
+            reckless::window::GpuDrawingBackend()->make(display, window, DefaultVisual(display, screen));
+        ASSERT_NE(made.presenter, nullptr) << reckless::window::TextOf(made.why);
+        reckless::window::GpuPresenter &presenter = *made.presenter;
+        std::printf("[ gpu window ] measuring on %s, %d x %d, present partial: %s\n", made.renderer.c_str(), kWidth,
+                    kHeight, presenter.IsPresentPartial() ? "yes" : "no");
+        const sk_sp<SkSurface> kept = presenter.SurfaceOfSize(kWidth, kHeight);
+        ASSERT_TRUE(kept);
+        ASSERT_TRUE(presenter.BeginFrame());
+        DrawSquareScene(*kept->getCanvas(), reckless::gfx::RectI{kWidth, kHeight}, kWidth,
+                        reckless::gfx::RectI{0, 0, kStrip, kHeight}, SK_ColorWHITE);
+        ASSERT_TRUE(presenter.Present());
+        int        at        = 0;
+        const auto one_frame = [&](bool is_with_change) {
+            EXPECT_TRUE(presenter.BeginFrame());
+            const reckless::gfx::RectI from{at, 0, kStrip, kHeight};
+            at = (at + 3) % (kWidth - kStrip);
+            const reckless::gfx::RectI to{at, 0, kStrip, kHeight};
+            for (const reckless::gfx::RectI &part : {from, to})
+            {
+                DrawSquareScene(*kept->getCanvas(), part, kWidth, to, SK_ColorWHITE);
+            }
+            const std::vector<reckless::gfx::RectI> change{from, to};
+            const auto                              start = std::chrono::steady_clock::now();
+            EXPECT_TRUE(is_with_change ? presenter.Present(change) : presenter.Present());
+            XSync(display, False);
+            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        };
+        constexpr int       kPairs          = 10;
+        constexpr int       kFramesPerBlock = 60;
+        std::vector<double> block_medians[2];
+        for (int pair = 0; pair < kPairs; ++pair)
+        {
+            for (const bool is_with_change : {pair % 2 == 0, pair % 2 != 0}) // which goes first alternates too
+            {
+                std::vector<double> times;
+                for (int frame = 0; frame < kFramesPerBlock; ++frame)
+                {
+                    times.push_back(one_frame(is_with_change));
+                }
+                std::sort(times.begin(), times.end());
+                const double median = times[times.size() / 2];
+                block_medians[is_with_change ? 1 : 0].push_back(median);
+                std::printf("[ gpu window ] pair %d, %s: median %.3f ms, fastest %.3f, slowest %.3f (%d frames)\n",
+                            pair + 1, is_with_change ? "with its change" : "whole", median, times.front(), times.back(),
+                            kFramesPerBlock);
+                if (is_with_change)
+                {
+                    EXPECT_EQ(presenter.LastPresent().is_partial, presenter.IsPresentPartial());
+                }
+            }
+        }
+        for (int kind = 0; kind < 2; ++kind)
+        {
+            std::vector<double> &medians = block_medians[kind];
+            std::sort(medians.begin(), medians.end());
+            std::printf("[ gpu window ] %s: median of %d blocks' medians %.3f ms, blocks from %.3f to %.3f ms\n",
+                        kind == 1 ? "with its change" : "whole", kPairs, medians[medians.size() / 2], medians.front(),
+                        medians.back());
+        }
+    }
+    XDestroyWindow(display, window);
+    XCloseDisplay(display);
+}
+#endif
 
 TEST(GpuWindow, ASoftwareGlIsDrawnOnWhereTheEnvironmentNamesItAndNowhereElse)
 {

@@ -85,7 +85,8 @@ On Windows, through WGL (macOS's is [Metal on macOS](#metal-on-macos), below):
    the views' surface is what keeps the frame and the copy is the GPU's.
 
    A window that keeps a list of rectangles ([redraw.md](redraw.md)) paints the same list into this surface, a rectangle at
-   a time, and the whole surface is presented all the same.
+   a time, and on Windows the whole surface is presented all the same: WGL says nothing of a back buffer's age
+   ([Presenting only what changed](#presenting-only-what-changed)). Linux's EGL presents only the change where it can.
 
 Several windows on one thread each have their own context, made current before each thing a presenter does, so they
 never draw into one another's.
@@ -376,7 +377,9 @@ image needs `libegl-dev` (`.github/actions/cpp/action.yml`, `tools/setup-dev.sh`
    timer otherwise - and a swap that waited for the blank would hold that loop, which every window on it shares.
 7. **The present** is the shared seam's: the views' surface copied over the window's framebuffer 0, wrapped bottom-up
    at the window surface's own size (`eglQuerySurface`, which follows the X window's even when the server has not yet
-   reported a resize), and `eglSwapBuffers`. A 24-bit visual's buffer has no alpha, so it is wrapped as RGB8.
+   reported a resize), and `eglSwapBuffers`. A 24-bit visual's buffer has no alpha, so it is wrapped as RGB8. Where EGL
+   offers the back buffer's age, only what that buffer lacks is copied, and the swap is told the damage where it takes
+   it ([Presenting only what changed](#presenting-only-what-changed)); the window hands over the rectangles it painted.
 
 The popups stay on the CPU raster and `XPutImage`, as do a window that is not asked, a refusal and a loss: the window
 falls back to the raster it always had, and the suite holds that it is shown.
@@ -400,6 +403,74 @@ refuses - unless the run names a software GL (`RECKLESS_GPU_DRAWING=software`, b
   ignores `LIBGL_ALWAYS_SOFTWARE`.
 - **Under Xvfb**, as CI runs it, every GPU case is refused at step 2 with no context made, and the toolkit's whole
   suite, all 21 tests, passes. The window-only suite (`child_window`) holds that it loads no EGL or GL.
+
+## Presenting only what changed
+
+A present on the GPU used to copy the **whole** kept surface over the back buffer and swap, so a frame whose only
+change was a playhead's strip told the X server and the compositor that the whole window had changed, and cost as much
+to present as a full redraw. A window that paints a list of rectangles ([redraw.md](redraw.md)) now hands them to the
+presenter, and where the platform says what its back buffer holds the present copies only what that buffer lacks and
+tells the swap which part changed. It is one mechanism, in the neutral half of every presenter, and where anything is
+in doubt the present is the whole one, which is always correct.
+
+**The age of a back buffer.** A swap leaves the back buffer holding whatever frame it last held. On a driver that turns
+over two, three or four buffers that is the frame two, three or four presents old, so a present that copied only this
+frame's change would show the changes of the frames in between as they were before - a stale strip, on some drivers
+and not on others, and the reason a careless version passes a careless test. `EGL_EXT_buffer_age` says, before the
+buffer is drawn on, how many presents ago it was shown (`eglQuerySurface` of `EGL_BUFFER_AGE_EXT`, asked every frame);
+0 means unknown or undefined.
+
+**The accounting** is `window::PartialPresent` (`window/PartialPresent.h`), which needs no GPU and no window: it keeps
+the change of the last `kMostBackBufferAge` (4) frames presented, and plans each present from this frame's change and
+the age the back end gives. A buffer of age N holds the frame presented N presents ago, so it is brought up to this
+frame by copying **this frame's change and the change of the N - 1 frames presented between**, and that frame must
+itself be one presented since the accounting last started over. The plan copies that union, each rectangle a clipped
+draw of the kept surface, and swaps with **this frame's change alone** as the damage, which is what changed since the
+frame the platform last showed. **The whole surface is presented** where:
+
+- the age is 0, or over 4;
+- it is the first frame, or fewer frames are known than the age asks for;
+- the surface's size changed, or the back buffer is not the surface's size (a resize the window has not yet heard of);
+- the change is not known: `Present()` with no rectangles, which is every present on Windows and macOS;
+- the accounting started over: the surface made again, a present that reached no back buffer, full screen entered or
+  left, a lost GPU (whose presenter is made again, with nothing known), the presenter shut down;
+- the union would cover the whole surface anyway;
+- the run turned it off: **`RECKLESS_GPU_PARTIAL_PRESENT=off`** puts every present back on the whole surface, for a
+  measurement of the two and for a driver that misbehaves. Any other value, and none, leaves it to the platform.
+
+**The seam.** `GpuPresenter::Present(std::span<const gfx::RectI> change)` takes the window's rectangles in the
+surface's pixels, top-down; `Present()` stays and means the whole surface, and a presenter that does not override the
+new one presents whole for it. `SkiaGpuPresenter` asks its back end two more things, both answering no by default:
+`BackBufferAge()` (0) and `SwapBuffersWithDamage(damage)` (false, and the plain `SwapBuffers` is called). How the last
+present went is `GpuPresenter::LastPresent()` (`PresentOutcome`: partial or whole, and the age it was drawn on), and a
+product reads whether its window presents in part as `DrawingState::is_present_partial`. The window's
+`RedrawCounts` keep `whole_presents`, `partial_presents` and `largest_back_buffer_age`.
+
+**Per platform.**
+
+| Platform | What it does |
+|---|---|
+| **Linux, EGL on X11** | The age from `EGL_EXT_buffer_age`, the swap from `EGL_KHR_swap_buffers_with_damage` or the `EXT` one, whose rectangles are counted from the **bottom left**, so each is flipped against the back buffer's height as it is handed over (`window::BottomUpDamage`). Where the age is not offered every present is whole, and where the swap with damage is not, the copy is partial and the swap a plain one. Mesa's EGL and NVIDIA's on X11 offer both; NVIDIA's also offers `EGL_KHR_partial_update`, which is not used: it exists for GPUs that render in tiles, and on a desktop GL the clipped copy does the same work. |
+| **Windows, WGL** | **The whole present, unchanged.** WGL has no buffer age and no swap that carries damage; the window still calls `Present()` and its code path is as it was. A Direct3D back end with a flip-model swap chain and dirty rectangles is the remedy if its cost is ever measured to matter, and a piece of its own. |
+| **macOS, Metal** | **The whole present, unchanged.** A `CAMetalLayer` hands out drawables in turn, says nothing of their age and takes no damage; the window still calls `Present()`. |
+
+**What it did** on llvmpipe, the only GPU path a machine with no GPU has: a Lenovo Legion Pro 5 16IRX8 (Intel Core
+i9-13900HX, Linux Mint 22.3), Mesa 25.2.8 llvmpipe (LLVM 20.1.2), Xvfb 21.1.12 at 3840 x 2160 x 24, 2026-12-11, the
+suite's `MeasuresAWholePresentAgainstAPresentOfAPlayheadStrip` (`RECKLESS_MEASURE_PRESENT=1`): a 3840 x 2160 window
+whose only change is a strip 2 pixels wide moving across it, each present timed with the X server's work to an
+`XSync`, ten pairs of 60-frame blocks alternating which kind goes first.
+
+| Run | Whole present: median of block medians (range) | With its change (range) |
+|---|---|---|
+| 1 | 13.31 ms (13.13 to 13.57) | 11.73 ms (11.55 to 11.89) |
+| 2 | 13.85 ms (13.22 to 14.07) | 12.08 ms (11.88 to 12.27) |
+
+The blocks' ranges do not overlap in either run, so the 1.6 to 1.8 ms is the copy of 8.3 million pixels that the
+partial present does not make. The rest is llvmpipe's own swap, which puts the **whole** back buffer to the X server
+whatever damage it is told (a damage handed over upside down changes nothing it shows), and its age is always 1.
+**A real GPU, a driver's own swap chain and a compositor were not measured**: what the X server and a compositor save
+when told only a strip changed is the product's live check on a real display, and it is the larger part of what this
+is for.
 
 ## Falling back
 
@@ -458,7 +529,9 @@ Every back end is the same two halves, so a new platform writes only the second.
   offscreen `SkSurfaces::RenderTarget` that keeps its pixels from frame to frame, its copy over the back buffer, Skia's
   shut down while the context is current, and the lost-GPU test (Skia's context abandoned, or the platform's word that
   the device was reset). A back end derives from it and supplies four things: `MakeCurrent`, `BackBuffer` (the window's
-  buffer wrapped for Skia), `SwapBuffers`, and `IsDeviceReset` where its API reports a reset.
+  buffer wrapped for Skia), `SwapBuffers`, and `IsDeviceReset` where its API reports a reset; and two more where its
+  API has them, `BackBufferAge` and `SwapBuffersWithDamage`, for the partial present
+  ([Presenting only what changed](#presenting-only-what-changed)), which EGL's alone supplies.
 - **The platform's own file** holds the rest - for Windows `window/win/GpuDrawingWin.cpp`: the pixel format, the WGL
   context, the probe, and `GpuBackend`'s `make` function, whose signature is the platform's (`GpuPresenterWin.h`).
 - **`window/GpuDrawing.h`** holds the words, shared by all: `kSoftwareRenderer` and `kNoMetalDevice` joined the reasons,
@@ -532,3 +605,23 @@ that wait for a first paint, too.
   figures on three runs. The sanitizer job leaves this CTest out, since Mesa's and LLVM's own code would run under the
   sanitizers with nothing suppressed. A real GPU's own figures are measured with a GPU, which no CI runner has, and are
   not claimed here. What this reaches of the back end is in [ci.md](../ci.md).
+- **The partial present** ([Presenting only what changed](#presenting-only-what-changed)). The accounting, with no GPU,
+  in the `view` suite (`tests/test_partial_present.cpp`): for every age from 1 to 4 the part copied is exactly the
+  change of this frame and of the frames the buffer missed, held pixel by pixel, and the swap is told this frame's
+  alone; an age of 0, a negative one and one over 4, a first frame, an age older than the frames known, a resize,
+  `Forget`, a change not known and a change that covers the surface each present whole; the change cut to the surface;
+  `off` and nothing else turning it off; and the damage's four numbers counted from the bottom left. In
+  `gpu_window_software`, on llvmpipe: a square moved frame by frame across a 480 x 360 window, top edge, bottom edge
+  and middle, only its old place and its new one painted and handed over, and after every frame the whole window read
+  back off the server and held against the CPU raster's picture of the same frame by the tolerance above, with the
+  counts saying every move after the first was presented in part; the same with `RECKLESS_GPU_PARTIAL_PRESENT=off`,
+  every present whole; and, because llvmpipe's back buffer is always the one shown last, **swap chains of the suite's
+  own** on a GL context of its own (`RotatingPresenter`): one to five GPU surfaces turned over in order, each saying
+  its true age, a square moved over them, and after every present the surface shown equal to the kept surface pixel
+  for pixel - ages 1 to 4 presented in part, five buffers, older than the four frames kept, whole. Each fails on a
+  fault planted in it: a union over one frame too few (the accounting's suite, and the swap chains with a stale square
+  after every present in part on every chain of two to four buffers), an age of 0 taken as 1 (the accounting's suite
+  and the swap chains), one frame too few required to be known (the accounting's suite), the window handing over only
+  one of its rectangles (the window's case, every frame), the whole present's copy left out (all three GPU cases), the
+  environment's word ignored (its own case), and the damage not flipped (the accounting's suite: llvmpipe's swap puts
+  the whole buffer whatever damage it is told, so no window case can see it).

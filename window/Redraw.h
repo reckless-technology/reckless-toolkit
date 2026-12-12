@@ -34,8 +34,12 @@ struct RedrawCounts
     std::uint64_t unasked_frames{0}; ///< of those, the frames in which a pixel had changed that nobody asked for
     gfx::RectI    last_unasked; ///< the bounding box of such pixels, in the root's pixels, the last time there were any
     std::uint64_t asked{0};     ///< requests to paint again handed to the window's check while it was on
-    std::uint64_t most_asked{0};      ///< the most requests the check has held for one check (RedrawCheck::kMostAsked)
-    std::uint64_t asked_overflows{0}; ///< times the check dropped its requests because it held kMostAsked
+    std::uint64_t most_asked{0};       ///< the most requests the check has held for one check (RedrawCheck::kMostAsked)
+    std::uint64_t asked_overflows{0};  ///< times the check dropped its requests because it held kMostAsked
+    std::uint64_t whole_presents{0};   ///< GPU presents that copied the whole surface, where the window tells its
+                                       ///< presenter what changed (Linux today; window/PartialPresent.h)
+    std::uint64_t partial_presents{0}; ///< GPU presents that copied only what changed since the back buffer was shown
+    int largest_back_buffer_age{0};    ///< the oldest back buffer a partial present was drawn on, in presents ago
 };
 
 /** The environment variable that keeps every window on one bounding rectangle whatever its owner asks, as

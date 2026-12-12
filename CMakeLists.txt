@@ -737,14 +737,15 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     # only, on the views alone) with the license's card on a store of the suite's own, its licenses the shared vectors';
     # and the raw keys a window delivers (window/RawKey.h), how it paces its frame callback (window/FramePacing.h) and
     # what it decides about drawing on the GPU (window/GpuDrawing.h), the list of rectangles it paints again
-    # (window/DirtyRegion.h) and the request a view's host cuts to what shows (tests/test_dirty_region.cpp), whose
-    # policies need no window, display, keyboard, display clock or GPU and so are held on every platform and in the
-    # builds with no GUI.
+    # (window/DirtyRegion.h), the request a view's host cuts to what shows (tests/test_dirty_region.cpp) and which part
+    # of the surface a GPU present copies, by the back buffer's age (window/PartialPresent.h), whose policies need no
+    # window, display, keyboard, display clock or GPU and so are held on every platform and in the builds with no GUI.
     add_executable(reckless_view_test tests/test_view.cpp tests/test_panel.cpp tests/test_cached_picture.cpp
                                       tests/test_shell_view.cpp tests/test_list_view.cpp
                                       tests/test_text_view.cpp tests/test_raw_keys.cpp
                                       tests/test_frame_pacing.cpp tests/test_gpu_drawing.cpp
-                                      tests/test_visibility_gate.cpp tests/test_dirty_region.cpp)
+                                      tests/test_visibility_gate.cpp tests/test_dirty_region.cpp
+                                      tests/test_partial_present.cpp)
     target_compile_definitions(reckless_view_test PRIVATE
         RECKLESS_LICENCE_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/licence/tests/vectors.json")
     target_link_libraries(reckless_view_test PRIVATE reckless_window_headers reckless_core_preset_files

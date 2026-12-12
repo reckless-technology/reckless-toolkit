@@ -139,6 +139,11 @@ struct DrawingState
     /** How many times the window has lost its GPU context - a driver reset, a driver update, a GPU taken away - since
         the GPU was asked for, each made again in its place (kMostGpuContextsLost). 0 where none was lost. */
     int contexts_lost{0};
+    /** Whether the window's presents copy only what changed where they can (window/PartialPresent.h): its platform
+        says how old a back buffer is - EGL on X11 on Linux, where the driver offers EGL_EXT_buffer_age - and the run
+        has not turned it off (RECKLESS_GPU_PARTIAL_PRESENT=off). False on the CPU raster, and on Windows and macOS,
+        which present the whole surface every frame. */
+    bool is_present_partial{false};
 };
 
 /** The environment variable that turns the GPU off for a whole run: set to `off`, every window asked for the GPU draws
