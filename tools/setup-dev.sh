@@ -189,7 +189,7 @@ case "$os" in
     # documents' check.
     Linux)
         linux_base build-essential cmake ninja-build pkg-config gdb curl git python3 libfreetype-dev \
-            libfontconfig1-dev libx11-dev libegl-dev libxpresent-dev libasound2-dev libjack-jackd2-dev xvfb
+            libfontconfig1-dev libx11-dev libxext-dev libegl-dev libxpresent-dev libasound2-dev libjack-jackd2-dev xvfb
         ;;
     Darwin) macos_base; have brew && brew_packages cmake ninja ;;
     *) echo "unsupported system: $os (tools/setup-dev.ps1 is the Windows script)" >&2; exit 2 ;;

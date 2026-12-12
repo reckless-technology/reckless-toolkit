@@ -37,7 +37,7 @@ runs:
           tools="g++ cmake ninja pkg-config curl python3"
           packages=""
           if [ "$GUI" = "true" ]; then
-            apt_line="$apt_line xvfb libfreetype-dev libfontconfig1-dev libx11-dev libegl-dev libxpresent-dev"
+            apt_line="$apt_line xvfb libfreetype-dev libfontconfig1-dev libx11-dev libxext-dev libegl-dev libxpresent-dev"
             apt_line="$apt_line libegl-mesa0 libgl1-mesa-dri"
             tools="$tools xvfb-run"
             packages="freetype2 fontconfig x11 egl xpresent"

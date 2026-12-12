@@ -40,6 +40,8 @@ struct RedrawCounts
                                        ///< presenter what changed (Linux today; window/PartialPresent.h)
     std::uint64_t partial_presents{0}; ///< GPU presents that copied only what changed since the back buffer was shown
     int largest_back_buffer_age{0};    ///< the oldest back buffer a partial present was drawn on, in presents ago
+    std::uint64_t shared_memory_frames{0}; ///< frames put on screen from shared memory (Linux; zero elsewhere)
+    std::uint64_t completion_waits{0};     ///< frames that had to wait for the X server to read the last (Linux)
 };
 
 /** The environment variable that keeps every window on one bounding rectangle whatever its owner asks, as
