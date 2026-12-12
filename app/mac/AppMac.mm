@@ -1233,7 +1233,7 @@ class MacPlatform final : public AppPlatform
                                                 keyEquivalent:@""];
                 entry.target      = target_;
                 entry.tag         = item.id;
-                entry.enabled     = item.enabled;
+                entry.enabled     = item.enabled && !item.is_note; // a note is a disabled item in macOS's own look
             }
             NSMenuItem *options_item = [[NSMenuItem alloc] init];
             options_item.submenu     = options;
@@ -1279,8 +1279,13 @@ class MacPlatform final : public AppPlatform
             }
             NSMenuItem *item = [[NSMenuItem alloc] init];
             item.title       = StringOf(entry.title);
-            item.enabled     = entry.enabled;
-            item.state       = entry.checked ? NSControlStateValueOn : NSControlStateValueOff;
+            item.enabled     = entry.enabled && !entry.is_note;
+            if (entry.is_note)
+            {
+                [built addItem:item]; // a note is a disabled item in macOS's own look, with no action or key
+                continue;
+            }
+            item.state = entry.checked ? NSControlStateValueOn : NSControlStateValueOff;
             if (!entry.submenu.empty())
             {
                 item.submenu = MenuOf(entry);

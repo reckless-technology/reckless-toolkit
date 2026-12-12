@@ -81,6 +81,21 @@ action included. The app menu macOS puts before the bar's menus has an About ite
 `MenuBar::about_id` names one of the bar's entries, which it then chooses as that entry's own click does: the app's own
 About window.
 
+### Notes
+
+`MenuEntry::Note(text)` (and `view::MenuItem::is_note`) is a line of text that tells the person something - what is
+drawing the window now, and why - and is not a command. The menu the toolkit draws (Linux, and any menu a view opens)
+paints it in the ordinary text ink `view::MenuStyle::text`, never lights it under the pointer, never chooses it (a
+click or a release on it does nothing) and has no command number or shortcut. It keeps the height of a text row. The
+menu has no keys of its own to skip it with: where a menu gains them, a note is passed over as a rule is. On macOS and
+Windows a note is a disabled item and the platform draws it: its ink there is the platform's, which the toolkit does
+not control and the tests do not measure.
+
+The reason it is not simply a disabled entry is contrast. A disabled entry is a command that cannot be chosen now, and
+stays dim on purpose (`MenuStyle::disabled_text`, about 3.3:1 against the menu's fill by default, a middle gray on a
+dark one). A note is information a person has to read, so it takes the ordinary light text ink, about 11.8:1 against
+the same fill, over the 4.5:1 that text needs. Judge the two by that luminance ratio, never by hue.
+
 ### The numeric keypad and Insert
 
 A press from the numeric keypad is a key of its own: `Shortcut::keypad` is set on the press, with the character the key

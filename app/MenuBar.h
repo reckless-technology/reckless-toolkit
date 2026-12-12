@@ -120,18 +120,19 @@ inline std::string ShortcutText(const Shortcut &shortcut, bool mac)
            (shortcut.shift ? "Shift+" : "") + key;
 }
 
-/** One entry of a menu: an item to choose, a rule between groups, or an item that opens a submenu - and at the top of
-    a menu bar, a menu, its title the menu's and its submenu the menu's items. */
+/** One entry of a menu: an item to choose, a rule between groups, a note, or an item that opens a submenu - and at the
+    top of a menu bar, a menu, its title the menu's and its submenu the menu's items. */
 struct MenuEntry
 {
-    std::string            title;            ///< the entry's text
-    int                    id{0};            ///< what choosing it reports to the bar's `chosen`; 0 to report nothing
-    std::function<void()>  action;           ///< run when it is chosen, before `chosen` hears the id; may be empty
-    bool                   enabled{true};    ///< false: shown dim, and neither its click nor its shortcut chooses it
-    bool                   checked{false};   ///< a tick beside it
-    bool                   separator{false}; ///< a rule between groups, with no text
-    Shortcut               shortcut;         ///< the key that chooses it from anywhere in the app; empty for none
-    std::vector<MenuEntry> submenu;          ///< not empty: it opens these (a menu of the bar, or a submenu)
+    std::string           title;            ///< the entry's text
+    int                   id{0};            ///< what choosing it reports to the bar's `chosen`; 0 to report nothing
+    std::function<void()> action;           ///< run when it is chosen, before `chosen` hears the id; may be empty
+    bool                  enabled{true};    ///< false: shown dim, and neither its click nor its shortcut chooses it
+    bool                  checked{false};   ///< a tick beside it
+    bool                  separator{false}; ///< a rule between groups, with no text
+    bool     is_note{false}; ///< text only: drawn in the ordinary ink, never lit or chosen, no command number (Note)
+    Shortcut shortcut;       ///< the key that chooses it from anywhere in the app; empty for none
+    std::vector<MenuEntry> submenu; ///< not empty: it opens these (a menu of the bar, or a submenu)
     /** Further keys that choose it as `shortcut` does, shown nowhere: a second way to press the same thing - the plus
         key Shift turns `=` into, and the keypad's, beside Ctrl+= - where the menu shows the one. */
     std::vector<Shortcut> other_shortcuts;
@@ -149,6 +150,19 @@ struct MenuEntry
         entry.id       = id;
         entry.shortcut = shortcut;
         entry.action   = std::move(action);
+        return entry;
+    }
+
+    /** A note: a line of text that tells the person something and is not a command. A drawn menu paints it in the
+        ordinary text ink (view::MenuStyle::text), never lights it, never chooses it and skips it with the keys; the
+        macOS and Windows menus show it as a disabled item in the platform's own look. It has no command number.
+        @param text  what it says
+        @return      the entry */
+    static MenuEntry Note(std::string text)
+    {
+        MenuEntry entry;
+        entry.title   = std::move(text);
+        entry.is_note = true;
         return entry;
     }
 
@@ -255,7 +269,7 @@ class MenuBarController
 
     /** The command number of `entry`, an entry of the bar.
         @param entry  an entry the bar holds
-        @return       its number, from 1; 0 for one it does not hold, a separator or a menu */
+        @return       its number, from 1; 0 for one it does not hold, a separator, a note or a menu */
     int CommandOf(const MenuEntry &entry) const noexcept
     {
         for (std::size_t i = 0; i < commands_.size(); ++i)
@@ -367,7 +381,12 @@ class MenuBarController
         {
             view::MenuItem item;
             item.separator = entry.separator;
-            if (!entry.separator)
+            item.is_note   = entry.is_note;
+            if (entry.is_note)
+            {
+                item.text = entry.title; // no id, no shortcut, no submenu: information only
+            }
+            else if (!entry.separator)
             {
                 item.text     = entry.title;
                 item.id       = entry.submenu.empty() ? CommandOf(entry) : 0;
@@ -382,13 +401,13 @@ class MenuBarController
     }
 
   private:
-    /** Each entry under `entries` numbered, depth first, separators and menus left out.
+    /** Each entry under `entries` numbered, depth first, separators, notes and menus left out.
         @param entries  a menu's entries */
     void Number(const std::vector<MenuEntry> &entries)
     {
         for (const MenuEntry &entry : entries)
         {
-            if (entry.separator)
+            if (entry.separator || entry.is_note)
             {
                 continue;
             }

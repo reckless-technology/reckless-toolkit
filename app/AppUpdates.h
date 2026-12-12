@@ -60,6 +60,11 @@ inline MenuEntry UpdatesMenuEntry(update::Checker &checker, std::function<void(c
             entries.push_back(MenuEntry::Separator());
             continue;
         }
+        if (row.is_note)
+        {
+            entries.push_back(MenuEntry::Note(row.text));
+            continue;
+        }
         MenuEntry entry = MenuEntry::Item(row.text, 0);
         entry.enabled   = row.enabled;
         entry.checked   = row.ticked;

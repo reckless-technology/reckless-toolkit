@@ -136,7 +136,7 @@ std::wstring MenuText(const std::string &utf8)
 }
 
 /** A menu's entries appended to `menu`: each item tagged with its command's id, its shortcut's text after a tab, as
-    Windows right-aligns it; each submenu a popup of its own; each rule a separator.
+    Windows right-aligns it; each submenu a popup of its own; each rule a separator; each note a disabled item.
     @param menu        the menu, a popup
     @param entries     the entries, held by `controller`
     @param controller  the bar, which numbers the entries */
@@ -147,6 +147,12 @@ void AppendEntries(HMENU menu, const std::vector<MenuEntry> &entries, const Menu
         if (entry.separator)
         {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            continue;
+        }
+        if (entry.is_note)
+        {
+            // Information, not a command: a disabled item with no command number, in Windows' own look.
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, MenuText(entry.title).c_str());
             continue;
         }
         const UINT state = (entry.enabled ? MF_ENABLED : MF_GRAYED) | (entry.checked ? MF_CHECKED : MF_UNCHECKED);
