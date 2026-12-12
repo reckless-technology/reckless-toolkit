@@ -36,6 +36,11 @@ Jobs:
   (x86-64 Linux, Mesa 25.2.8 llvmpipe, 2026-12-11): `window/linux/GpuDrawingLinux.cpp` 171 of 209 lines (81 %) and
   `window/GpuSurfacePresenter.cpp` 48 of 66 (73 %); the lines left are the refusals of an EGL with no extension, a
   failed query or a failed allocation, and the robust-context reset, which a real driver gives.
+  The window suites also include `shared_raster` (`skia/tests/test_shared_raster.cpp`): the CPU raster put through
+  MIT-SHM on Xvfb, which offers the extension, read back pixel for pixel, with the same frame through `XPutImage`
+  (`RECKLESS_X_SHM=off`), a resize, the wait for the completion event and a refused attach ([shared-memory.md](window/shared-memory.md)); the `cpp` action installs `libxext-dev` for it. What it cannot reach: a server that is
+  remote or runs as another user, one with no MIT-SHM, a real X server's and a compositor's timing, and so the speed.
+  None of it is in the coverage job's filter either.
 - `sanitizers`: gcc 13 at `-O2` with `-fsanitize=address,undefined -fno-omit-frame-pointer` on every compile and link,
   the toolkit's `-Werror` warnings on its own targets, every target built, every suite run except the device suite
   (`audio_devices`, which needs real devices), the window suites under `xvfb-run` but `gpu_window_software` (Mesa's

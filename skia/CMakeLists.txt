@@ -197,7 +197,9 @@ else()
     # libXpresent and libXrandr, the display's clock (window/linux/DisplayClockLinux.h), are opened by name at run time
     # and never linked; only their headers are needed, and a build without them has no clock. dlopen is libc's from
     # glibc 2.34, libdl's before it.
-    set(reckless_window_system X11::X11 ${CMAKE_DL_LIBS})
+    # libXext carries MIT-SHM, which the CPU raster is put on screen with (window/linux/SharedRaster.h); the window
+    # keeps XPutImage where the server cannot read it, but the library is linked.
+    set(reckless_window_system X11::X11 X11::Xext ${CMAKE_DL_LIBS})
 endif()
 # The platform's libraries ride on the window's interface, linked here, where X11's imported target was found: a
 # module takes the window from its own directory (reckless_module_window), where that target is not known.
@@ -334,6 +336,17 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
         set_tests_properties(redraw_window_offscreen PROPERTIES TIMEOUT 30)
         add_test(NAME redraw_window COMMAND reckless_redraw_window_test --gtest_filter=RedrawWindowMacOnScreen.*)
         set_tests_properties(redraw_window PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
+    endif()
+
+    # The child window's raster put on screen through MIT-SHM (tests/test_shared_raster.cpp), on Linux under xvfb-run:
+    # the pixels read back through the segment and with it forced off, a resize, the wait for the server's completion
+    # and a segment the server cannot attach.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(reckless_shared_raster_test tests/test_shared_raster.cpp)
+        target_link_libraries(reckless_shared_raster_test PRIVATE reckless_window reckless_test_host_window
+                                                                  reckless_warnings GTest::gtest_main)
+        add_test(NAME shared_raster COMMAND reckless_shared_raster_test)
+        set_tests_properties(shared_raster PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 60)
     endif()
 
     # The child window drawn on the GPU (tests/test_gpu_window.cpp), apart from the window's own suite because it links

@@ -59,6 +59,7 @@
 
 #include "DisplayClockLinux.h"
 #include "GpuPresenterLinux.h"
+#include "SharedRaster.h"
 #include "X11Clipboard.h"
 
 namespace reckless::window
@@ -793,6 +794,11 @@ class LinuxSurface : public view::Host
         @param event  the event; a run of moves is read ahead into it */
     void Handle(XEvent &event)
     {
+        if (shared_.IsCompletion(event))
+        {
+            shared_.Completed(); // the server has read the last put: the raster may be drawn into again
+            return;
+        }
         if (atoms_.aware != 0 && (event.type == ClientMessage || event.type == SelectionNotify))
         {
             HandleDrag(event);
@@ -895,7 +901,7 @@ class LinuxSurface : public view::Host
         }
         const gfx::RectI              window_area{pixel_width_, pixel_height_};
         const std::vector<gfx::RectI> dirty = region_.Take(); // cut to the window
-        if (dirty.empty() || !surface_ || (!gpu_ && image_ == nullptr))
+        if (dirty.empty() || !surface_ || (!gpu_ && image_ == nullptr && !shared_.IsActive()))
         {
             return;
         }
@@ -913,6 +919,12 @@ class LinuxSurface : public view::Host
             design.push_back(gfx::RectF{rectangle.x() / scale_, rectangle.y() / scale_, rectangle.width() / scale_,
                                         rectangle.height() / scale_}
                                  .SmallestIntegerContainer());
+        }
+        // The server reads a shared raster when it reaches the put, so nothing is drawn into it until it has said it
+        // has read the last one.
+        if (shared_.WaitForCompletion())
+        {
+            ++counts_.completion_waits;
         }
         PaintRectangles(*surface_, root_, scale_, design, false);
         ++counts_.frames;
@@ -943,11 +955,23 @@ class LinuxSurface : public view::Host
             counts_.largest_back_buffer_age = std::max(counts_.largest_back_buffer_age, outcome.back_buffer_age);
             return;
         }
-        for (const gfx::RectI &rectangle : design)
+        if (shared_.IsActive())
         {
-            const gfx::RectI put = ToPixels(rectangle).Intersection(window_area);
-            XPutImage(display_, window_, gc_, image_, put.x(), put.y(), put.x(), put.y(),
-                      static_cast<unsigned>(put.width()), static_cast<unsigned>(put.height()));
+            for (std::size_t i = 0; i < design.size(); ++i)
+            {
+                const gfx::RectI put = ToPixels(design[i]).Intersection(window_area);
+                shared_.Put(window_, gc_, put.x(), put.y(), put.width(), put.height(), i + 1 == design.size());
+            }
+            ++counts_.shared_memory_frames;
+        }
+        else
+        {
+            for (const gfx::RectI &rectangle : design)
+            {
+                const gfx::RectI put = ToPixels(rectangle).Intersection(window_area);
+                XPutImage(display_, window_, gc_, image_, put.x(), put.y(), put.x(), put.y(),
+                          static_cast<unsigned>(put.width()), static_cast<unsigned>(put.height()));
+            }
         }
         XFlush(display_);
         check_.AfterPaint(root_, scale_, pixel_width_, pixel_height_, counts_);
@@ -1157,9 +1181,19 @@ class LinuxSurface : public view::Host
             drawing_.is_present_partial = false;
             drawing_.why                = DrawingFallback::kNoSurface;
         }
-        pixels_.assign(static_cast<std::size_t>(pixel_width_) * static_cast<std::size_t>(pixel_height_), 0u);
         const std::size_t row_bytes = static_cast<std::size_t>(pixel_width_) * 4u;
-        surface_                    = SkSurfaces::WrapPixels(
+        if (shared_.Create(display_, visual_, depth_, pixel_width_, pixel_height_))
+        {
+            // The raster is in a segment the server reads in place (docs/window/shared-memory.md): the same pixels,
+            // put another way, and zeroed as the vector below is.
+            std::vector<std::uint32_t>().swap(pixels_);
+            surface_ = SkSurfaces::WrapPixels(
+                SkImageInfo::Make(pixel_width_, pixel_height_, kBGRA_8888_SkColorType, kPremul_SkAlphaType),
+                shared_.Pixels(), shared_.RowBytes());
+            return;
+        }
+        pixels_.assign(static_cast<std::size_t>(pixel_width_) * static_cast<std::size_t>(pixel_height_), 0u);
+        surface_ = SkSurfaces::WrapPixels(
             SkImageInfo::Make(pixel_width_, pixel_height_, kBGRA_8888_SkColorType, kPremul_SkAlphaType), pixels_.data(),
             row_bytes);
         image_ = XCreateImage(display_, visual_, static_cast<unsigned>(depth_), ZPixmap, 0,
@@ -1578,6 +1612,7 @@ class LinuxSurface : public view::Host
     /** The XImage destroyed, leaving the raster's pixels to the vector. */
     void DestroyImage()
     {
+        shared_.Destroy();
         if (image_ != nullptr)
         {
             image_->data = nullptr; // the pixels are the vector's, not Xlib's to free
@@ -1656,8 +1691,11 @@ class LinuxSurface : public view::Host
         handed to XPutImage exactly as it always was. Declared before `surface_`, which may be on it and so goes
         first. */
     std::unique_ptr<GpuPresenter> gpu_;
-    sk_sp<SkSurface>              surface_;        ///< Skia's surface the tree is drawn into: on pixels_, or on the GPU
-    XImage                       *image_{nullptr}; ///< the XImage on pixels_, which XPutImage reads; null on the GPU
+    /** The raster in a segment of shared memory where the server can read one (SharedRaster.h); inactive otherwise,
+        and then pixels_ is the raster. Declared before `surface_`, which is on it and so goes first. */
+    SharedRaster     shared_;
+    sk_sp<SkSurface> surface_;        ///< Skia's surface the tree is drawn into: on pixels_, the segment or the GPU
+    XImage          *image_{nullptr}; ///< the XImage on pixels_, which XPutImage reads; null on the GPU
     /** The back end the GPU was asked for with, to make it again with when it is lost; null until a product asks. */
     const GpuBackend *gpu_backend_{nullptr};
     /** The cache the product asked for, put on each presenter made. */
