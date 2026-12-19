@@ -291,7 +291,9 @@ the next count each time it answers, it is a report of every blank, read on the 
 loop already watches - whether the window draws with `XPutImage` or with an EGL swap, since a report needs no present.
 Each frame's due time is pulled onto the grid of the last blank reported and the mode's period, as Windows' is, and the
 frame woken on a `timerfd` at that blank less the lead, which the same loop watches. So there is **no thread**: a
-plug-in's window inside a host's loop is paced as an app's is, and the callback runs where the timer's always has. A blank
+plug-in's window inside a host's loop is paced as an app's is, and the callback runs where the timer's always has. The
+clock's frames are the frames the window paints in too: once it has painted in one, nothing between - the loop's tick, a
+batch of events - paints it again before the next ([redraw.md](redraw.md#one-paint-a-frame)). A blank
 reported late, or not at all for a quarter of a second, leaves the grid where the last put it, carried on by the period,
 and the next is asked for again. A stamp more than a second from the window's own clock - a server on another machine -
 is taken at the report's arrival instead (`window::BlankOnTheClock`).

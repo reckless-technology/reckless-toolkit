@@ -12,6 +12,8 @@
 // Where a product has asked for the display's clock (ChildWindow::SetFramePacing), the frame callback runs on the
 // blanks of the window's monitor as the X server's Present extension reports them, woken on a timerfd the same loop
 // watches (DisplayClockLinux.h); the loop's timer goes on running everything else.
+// A window paints at most once a frame of whichever it is paced on, however many batches of events arrive in the frame:
+// what changes after its paint is held for the next frame's (docs/window/redraw.md, "One paint a frame").
 // Screen points are the root window's, opaque to the views.
 #include <fcntl.h>
 #include <poll.h>
@@ -340,7 +342,8 @@ class LinuxConnection
             pacing_ = ChosenPacing(request, DisplayClockReading{}); // not asked, or no clock the loop will wake on
             return pacing_;
         }
-        is_clock_asked_ = true;
+        is_clock_asked_        = true;
+        display_frame_seconds_ = x11::SteadySeconds(); // the clock's first frame is a period away, not overdue
         return clock_->Start(window, request);
     }
 
@@ -504,16 +507,24 @@ class LinuxConnection
         return clipboard_->Take(text);
     }
 
-    /** Every event the connection holds, each to its window, then the windows' repaints. */
+    /** Every event the connection holds, each to its window, then the repaint of each window that has not painted in
+        this frame: a window paints at most once a frame, however many batches of events arrive in it. */
     void Pump();
 
   private:
-    /** One frame tick: the window's frame callback, unless the display's clock runs it, then the calls deferred to
-        the tick, the dialog's answer and the events. */
+    /** A frame begun for the windows' paints: each may paint once more, at the first Pump that finds it something to
+        paint - the frame's own, at its end, where the window is changing every frame. */
+    void BeginFrame()
+    {
+        ++frame_;
+    }
+
+    /** One frame tick: a frame begun and the window's frame callback, unless the display's clock runs them, then the
+        calls deferred to the tick, the dialog's answer and the events. */
     void Tick();
 
-    /** One frame of the display's clock: its timer read, the frame callback and the events with the repaints it asked
-        for, and the clock's next frame set (X11DisplayClock::Advance). */
+    /** One frame of the display's clock: its timer read, a frame begun, the frame callback and the events with the
+        repaints it asked for, and the clock's next frame set (X11DisplayClock::Advance). */
     void RunDisplayFrame();
 
     /** Reads what the file dialog has written; once it has closed, its path is given to the callback. */
@@ -552,6 +563,8 @@ class LinuxConnection
     bool                                  is_clock_watched_{false}; ///< the loop watches the clock's timer
     bool             is_clock_asked_{false}; ///< the last request asked for the clock, and the loop can wake on it
     FramePacingState pacing_{};              ///< the answer to the last request, where it did not reach the clock
+    std::uint64_t    frame_{1};              ///< the frame the windows paint in, counted from 1 (BeginFrame)
+    double display_frame_seconds_{0.0}; ///< when the display's clock last ran a frame, or was started (SteadySeconds)
 };
 
 /** A view tree drawn in an X window on a shared connection: the raster, the drawing, the mouse and keys to a router,
@@ -890,25 +903,39 @@ class LinuxSurface : public view::Host
         }
     }
 
+    /** The tree painted as Paint paints it, unless this surface has painted in the connection's frame `frame`
+        already: at most one paint a frame, however many batches of events arrive in it. What was invalidated since
+        the frame's paint stays in `region_` for the next frame's (docs/window/redraw.md, "One paint a frame").
+        @param frame  the connection's frame now (LinuxConnection::BeginFrame) */
+    void PaintOnceIn(std::uint64_t frame)
+    {
+        if (painted_frame_ != frame && Paint())
+        {
+            painted_frame_ = frame;
+        }
+    }
+
     /** The tree drawn over what was invalidated, and that part put on screen - or, on the GPU, presented with that
         part named as the change, which the presenter copies alone where it knows what the back buffer holds and the
-        whole surface where it does not (window/PartialPresent.h). */
-    void Paint()
+        whole surface where it does not (window/PartialPresent.h).
+        @return  true where something was put on screen or presented; false where there was nothing to paint, nobody
+                 can see the window, or the GPU was lost */
+    bool Paint()
     {
         if (!gate_.MayDraw())
         {
-            return; // nobody can see it: what was invalidated stays in `region_` and is drawn as the window shows
+            return false; // nobody can see it: what was invalidated stays in `region_` and is drawn as the window shows
         }
         const gfx::RectI              window_area{pixel_width_, pixel_height_};
         const std::vector<gfx::RectI> dirty = region_.Take(); // cut to the window
         if (dirty.empty() || !surface_ || (!gpu_ && image_ == nullptr && !shared_.IsActive()))
         {
-            return;
+            return false;
         }
         if (gpu_ && !gpu_->BeginFrame())
         {
             GpuLost();
-            return;
+            return false;
         }
         // Only the dirty part is drawn again: the rest of the raster still holds the last frame. The design pixels
         // that cover each rectangle are drawn whole, and all of them put on screen.
@@ -948,12 +975,12 @@ class LinuxSurface : public view::Host
             if (!gpu_->Present(changed))
             {
                 GpuLost();
-                return;
+                return false;
             }
             const PresentOutcome outcome = gpu_->LastPresent();
             ++(outcome.is_partial ? counts_.partial_presents : counts_.whole_presents);
             counts_.largest_back_buffer_age = std::max(counts_.largest_back_buffer_age, outcome.back_buffer_age);
-            return;
+            return true;
         }
         if (shared_.IsActive())
         {
@@ -975,6 +1002,7 @@ class LinuxSurface : public view::Host
         }
         XFlush(display_);
         check_.AfterPaint(root_, scale_, pixel_width_, pixel_height_, counts_);
+        return true;
     }
 
     /** The whole window to be painted again, and the check's baseline given up: a paint made for the window's own
@@ -1262,10 +1290,11 @@ class LinuxSurface : public view::Host
     DirtyRegion       region_{1};       ///< the parts of the raster to draw and put on screen again, in pixels: one
                                         ///< bounding rectangle until the window is asked for a list
     Redraw            redraw_{Redraw::kBoundingRectangle}; ///< how it is kept (SetRedraw)
-    RedrawCheck       check_;           ///< the window's own check of the views' requests, off until asked
-    RedrawCounts      counts_;          ///< what has been painted
-    bool              released_{false}; ///< true once Release ran: nothing of the surface reaches the display
-    VisibilityGate    gate_;            ///< whether the window may draw and be given frames, by what X says of it
+    RedrawCheck       check_;            ///< the window's own check of the views' requests, off until asked
+    RedrawCounts      counts_;           ///< what has been painted
+    std::uint64_t     painted_frame_{0}; ///< the connection's frame this surface last painted in; 0 for none yet
+    bool              released_{false};  ///< true once Release ran: nothing of the surface reaches the display
+    VisibilityGate    gate_;             ///< whether the window may draw and be given frames, by what X says of it
     bool              is_fully_obscured_{false}; ///< the last VisibilityNotify said fully obscured
     ::Window          iconic_window_{0}; ///< the window whose iconic state hides this one: the host's; 0 for none
     bool              popup_does_not_watch_{false}; ///< a popup is shown by its opener, and tracks nothing
@@ -1899,13 +1928,18 @@ void LinuxConnection::Pump()
     }
     for (const auto &[window, surface] : surfaces_)
     {
-        surface->Paint();
+        surface->PaintOnceIn(frame_);
     }
 }
 
 void LinuxConnection::Tick()
 {
-    if (tick_ && !(clock_ && clock_->is_running()))
+    const bool is_on_the_clock = clock_ && clock_->is_running();
+    if (DoesLoopTickBeginAFrame(is_on_the_clock, display_frame_seconds_, x11::SteadySeconds()))
+    {
+        BeginFrame();
+    }
+    if (tick_ && !is_on_the_clock)
     {
         tick_();
     }
@@ -1948,6 +1982,8 @@ void LinuxConnection::RunDisplayFrame()
     {
         return;
     }
+    display_frame_seconds_ = x11::SteadySeconds();
+    BeginFrame();
     if (tick_)
     {
         tick_();
