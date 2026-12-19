@@ -189,19 +189,19 @@ class SharedRaster
         return row_bytes_;
     }
 
-    /** A part of the raster put in `window` at the same place, by the server reading the segment. Asks for the
+    /** A part of the raster put in `target` at the same place, by the server reading the segment. Asks for the
         completion event only on the last put of a frame: the server takes requests in order, so the last one's event
         says it has read them all.
-        @param window       the window to put in
-        @param context      its graphics context
+        @param target       the drawable to put in: the window's frame pixmap (FramePixmap.h), or the window itself
+        @param context      a graphics context of the window's screen and depth
         @param area_x       the part's left, in pixels
         @param area_y       the part's top, in pixels
         @param area_width   the part's width, in pixels
         @param area_height  the part's height, in pixels
         @param is_last      true for the last put of the frame, which is sent with the event */
-    void Put(::Window window, GC context, int area_x, int area_y, int area_width, int area_height, bool is_last)
+    void Put(Drawable target, GC context, int area_x, int area_y, int area_width, int area_height, bool is_last)
     {
-        XShmPutImage(display_, window, context, image_, area_x, area_y, area_x, area_y,
+        XShmPutImage(display_, target, context, image_, area_x, area_y, area_x, area_y,
                      static_cast<unsigned>(area_width), static_cast<unsigned>(area_height), is_last ? True : False);
         if (is_last)
         {

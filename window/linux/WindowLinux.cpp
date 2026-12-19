@@ -1,5 +1,6 @@
 // The child window on Linux: an X11 window inside the host's, drawing a view tree through Skia into a raster the size
-// of the window and putting it on screen with XPutImage, on the host's event loop - the display connection's
+// of the window and putting what changed into a pixmap off screen, which reaches the window in one copy a frame
+// (FramePixmap.h), on the host's event loop - the display connection's
 // descriptor watched for events and a timer for the frame callback, the repaint and the calls deferred to it - since a
 // plug-in runs no loop of its own in the host's process. The child window has a connection of its own to the display,
 // which its popups share, so every event on it is one of theirs, sent to the window it names. A popup is the same
@@ -60,6 +61,7 @@
 #include <X11/XKBlib.h>
 
 #include "DisplayClockLinux.h"
+#include "FramePixmap.h"
 #include "GpuPresenterLinux.h"
 #include "SharedRaster.h"
 #include "X11Clipboard.h"
@@ -383,6 +385,22 @@ class LinuxConnection
         surfaces_[window] = surface;
     }
 
+    /** A surface's frame pixmap (FramePixmap.h) listed, so that the completion of a put into it, which names the pixmap
+        and not the window, reaches the surface: unheard, the surface would wait for it for ever.
+        @param pixmap   the pixmap
+        @param surface  the surface, which stays listed for it until RemoveFrame */
+    void AddFrame(Drawable pixmap, LinuxSurface *surface)
+    {
+        frames_[pixmap] = surface;
+    }
+
+    /** A frame pixmap taken off the list; nothing else of its surface's.
+        @param pixmap  the pixmap, as it was given to AddFrame */
+    void RemoveFrame(Drawable pixmap)
+    {
+        frames_.erase(pixmap);
+    }
+
     /** A window taken off the list, and any top-level it was the proxy of.
         @param window  the surface's X window, as it was given to Add */
     void Remove(::Window window)
@@ -536,7 +554,8 @@ class LinuxConnection
     std::map<::Window, LinuxSurface *> surfaces_;     ///< every surface by its window, the child window and its popups
     std::map<::Window, LinuxSurface *> proxied_;      ///< top-level windows whose drops a surface takes (ProxyFor)
     std::map<::Window, LinuxSurface *> parent_watch_; ///< the windows a surface sits in, watched for their mapping
-    std::vector<LinuxPopup *>          popups_;       ///< the open popups, oldest first
+    std::map<Drawable, LinuxSurface *> frames_; ///< the surfaces' frame pixmaps, which their puts' completions name
+    std::vector<LinuxPopup *>          popups_; ///< the open popups, oldest first
     ::Window                           grab_window_{0}; ///< the window holding the pointer grab; 0 for none
     std::deque<std::function<void()>>  calls_;          ///< the calls deferred to the next tick
 
@@ -982,23 +1001,35 @@ class LinuxSurface : public view::Host
             counts_.largest_back_buffer_age = std::max(counts_.largest_back_buffer_age, outcome.back_buffer_age);
             return true;
         }
+        // The rectangles go into the frame's pixmap and reach the window in one copy (FramePixmap.h): a compositor
+        // that reads the window between two of the puts would show part of this frame and part of the last.
+        const Drawable target = frame_.Target(window_);
+        puts_.clear();
+        for (const gfx::RectI &rectangle : design)
+        {
+            puts_.push_back(ToPixels(rectangle).Intersection(window_area));
+        }
         if (shared_.IsActive())
         {
-            for (std::size_t i = 0; i < design.size(); ++i)
+            for (std::size_t i = 0; i < puts_.size(); ++i)
             {
-                const gfx::RectI put = ToPixels(design[i]).Intersection(window_area);
-                shared_.Put(window_, gc_, put.x(), put.y(), put.width(), put.height(), i + 1 == design.size());
+                const gfx::RectI &put = puts_[i];
+                shared_.Put(target, gc_, put.x(), put.y(), put.width(), put.height(), i + 1 == puts_.size());
             }
             ++counts_.shared_memory_frames;
         }
         else
         {
-            for (const gfx::RectI &rectangle : design)
+            for (const gfx::RectI &put : puts_)
             {
-                const gfx::RectI put = ToPixels(rectangle).Intersection(window_area);
-                XPutImage(display_, window_, gc_, image_, put.x(), put.y(), put.x(), put.y(),
+                XPutImage(display_, target, gc_, image_, put.x(), put.y(), put.x(), put.y(),
                           static_cast<unsigned>(put.width()), static_cast<unsigned>(put.height()));
             }
+        }
+        if (frame_.IsActive())
+        {
+            frame_.Show(window_, puts_);
+            ++counts_.one_copy_frames;
         }
         XFlush(display_);
         check_.AfterPaint(root_, scale_, pixel_width_, pixel_height_, counts_);
@@ -1218,6 +1249,7 @@ class LinuxSurface : public view::Host
             surface_ = SkSurfaces::WrapPixels(
                 SkImageInfo::Make(pixel_width_, pixel_height_, kBGRA_8888_SkColorType, kPremul_SkAlphaType),
                 shared_.Pixels(), shared_.RowBytes());
+            CreateFrame();
             return;
         }
         pixels_.assign(static_cast<std::size_t>(pixel_width_) * static_cast<std::size_t>(pixel_height_), 0u);
@@ -1230,6 +1262,7 @@ class LinuxSurface : public view::Host
         if (image_ != nullptr)
         {
             image_->byte_order = LSBFirst; // the raster's bytes as they lie, whatever the server's order
+            CreateFrame();
         }
     }
 
@@ -1641,6 +1674,7 @@ class LinuxSurface : public view::Host
     /** The XImage destroyed, leaving the raster's pixels to the vector. */
     void DestroyImage()
     {
+        DestroyFrame();
         shared_.Destroy();
         if (image_ != nullptr)
         {
@@ -1648,6 +1682,27 @@ class LinuxSurface : public view::Host
             XDestroyImage(image_);
             image_ = nullptr;
         }
+    }
+
+    /** The frame pixmap made at the raster's size (FramePixmap.h) and listed with the connection, which hands this
+        surface the completions of the puts into it; where the server refuses it the puts go on the window itself. */
+    void CreateFrame()
+    {
+        if (frame_.Create(display_, window_, depth_, pixel_width_, pixel_height_))
+        {
+            connection_.AddFrame(frame_.Target(window_), this);
+        }
+    }
+
+    /** The frame pixmap let go of, after the last put into it has been read, and taken off the connection's list. */
+    void DestroyFrame()
+    {
+        if (frame_.IsActive())
+        {
+            shared_.WaitForCompletion(); // its completion names the pixmap, and is heard while the pixmap is listed
+            connection_.RemoveFrame(frame_.Target(window_));
+        }
+        frame_.Destroy();
     }
 
     /** The design pixels `area` covers, in the window's pixels, rounded out.
@@ -1725,6 +1780,11 @@ class LinuxSurface : public view::Host
     SharedRaster     shared_;
     sk_sp<SkSurface> surface_;        ///< Skia's surface the tree is drawn into: on pixels_, the segment or the GPU
     XImage          *image_{nullptr}; ///< the XImage on pixels_, which XPutImage reads; null on the GPU
+    /** The frame off screen that the CPU raster's rectangles are put into and copied to the window from in one
+        request (FramePixmap.h); inactive on the GPU, and where the server refuses it or the environment turns it off,
+        when the rectangles are put on the window itself. */
+    FramePixmap             frame_;
+    std::vector<gfx::RectI> puts_; ///< the rectangles of the frame being put, in window pixels; kept for reuse
     /** The back end the GPU was asked for with, to make it again with when it is lost; null until a product asks. */
     const GpuBackend *gpu_backend_{nullptr};
     /** The cache the product asked for, put on each presenter made. */
@@ -1910,6 +1970,10 @@ void LinuxConnection::Pump()
                  event.type == ClientMessage && proxied != proxied_.end())
         {
             surface = proxied->second; // a drag source's word to a top-level whose drops it takes
+        }
+        else if (const auto frame = frames_.find(event.xany.window); frame != frames_.end())
+        {
+            surface = frame->second; // the completion of a put into the surface's frame pixmap
         }
         else if (const auto parent = parent_watch_.find(event.xany.window); parent != parent_watch_.end())
         {
