@@ -4,17 +4,22 @@
 // XPutImage path); a resize makes the segment again with no stale pixels in it; the server has read the last put by the
 // time its completion event is heard, which a segment drawn into earlier would spoil; the window waits for it before
 // it draws into the segment again; and a segment the server cannot attach falls back with no error reaching anyone.
+// And a frame of several rectangles reaches the window in one request, from the frame's pixmap (window/linux/
+// FramePixmap.h), as the X server's DAMAGE extension reports it, so nothing that reads the window sees part of a frame.
 #include <gtest/gtest.h>
 
+#include <dlfcn.h>
 #include <poll.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -25,6 +30,7 @@
 #include "TestHostWindow.h"
 #include "View.h"
 #include "Window.h"
+#include "linux/FramePixmap.h"
 #include "linux/SharedRaster.h"
 
 // Xlib last: its macros (None, Bool, Status) would reach into the headers above.
@@ -379,7 +385,20 @@ class SegmentFixture
   public:
     SegmentFixture()
     {
-        display = XOpenDisplay(nullptr);
+        // xvfb-run's server resets when the last test's last connection closes, and refuses a connection made while it
+        // does: a few tries a few milliseconds apart outlast the reset, where one try was skipped about once a run.
+        for (int attempt = 0; attempt < 50 && display == nullptr; ++attempt)
+        {
+            display = XOpenDisplay(nullptr);
+            if (display == nullptr && std::getenv("DISPLAY") != nullptr)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            else
+            {
+                break;
+            }
+        }
         if (display == nullptr)
         {
             return;
@@ -486,5 +505,258 @@ TEST(SharedRasterSegment, OnlyTheMachinesOwnDisplayIsTrustedToReadTheSegmentAndT
     EXPECT_TRUE(window::IsSharedMemoryForcedOff(std::optional<std::string>("off")));
     EXPECT_FALSE(window::IsSharedMemoryForcedOff(std::optional<std::string>("on")));
     EXPECT_FALSE(window::IsSharedMemoryForcedOff(std::nullopt));
+}
+
+// ---- one copy a frame ----------------------------------------------------------------------------------------------
+
+constexpr std::uint32_t kFirstTint      = 0x00a05030u; ///< the tint the window is drawn whole in first
+constexpr std::uint32_t kThreePartsTint = 0x00305070u; ///< the tint three parts of it are painted again in
+
+/** The DAMAGE extension, opened by name as the window opens libXpresent, so that the suite needs no header or library
+    of it to build. The event is Xlib's XDamageNotifyEvent, as libXdamage converts it (X11/extensions/Xdamage.h). */
+class DamageWatch
+{
+  public:
+    /** A watch on `window`, every rectangle of every request that changes it reported as the server makes it.
+        @param display  the suite's own connection
+        @param window   the window to watch */
+    DamageWatch(Display *display, ::Window window) : display_(display)
+    {
+        library_ = dlopen("libXdamage.so.1", RTLD_NOW | RTLD_LOCAL);
+        if (library_ == nullptr)
+        {
+            return;
+        }
+        const auto query =
+            reinterpret_cast<Bool (*)(Display *, int *, int *)>(dlsym(library_, "XDamageQueryExtension"));
+        const auto make =
+            reinterpret_cast<unsigned long (*)(Display *, Drawable, int)>(dlsym(library_, "XDamageCreate"));
+        destroy_       = reinterpret_cast<void (*)(Display *, unsigned long)>(dlsym(library_, "XDamageDestroy"));
+        int error_base = 0;
+        if (query == nullptr || make == nullptr || destroy_ == nullptr || !query(display_, &event_base_, &error_base))
+        {
+            return;
+        }
+        damage_ = make(display_, window, kReportRawRectangles);
+        XSync(display_, False);
+        Drain();
+    }
+
+    ~DamageWatch()
+    {
+        if (damage_ != 0)
+        {
+            destroy_(display_, damage_);
+            XSync(display_, False);
+        }
+        // Not closed: libXdamage has hooked the connection's close, which runs after the watch has gone.
+    }
+
+    DamageWatch(const DamageWatch &)            = delete;
+    DamageWatch &operator=(const DamageWatch &) = delete;
+
+    /** Whether the server offers DAMAGE and the watch is on.
+        @return  true if it is */
+    bool IsOn() const noexcept
+    {
+        return damage_ != 0;
+    }
+
+    /** The reports the server has made since the last call, each one request that changed the window: a report is its
+        rectangles' events, the last of which says no more follow.
+        @return  the number of reports, and the number of rectangles in them */
+    std::pair<int, int> Drain()
+    {
+        XSync(display_, False);
+        int reports = 0, rectangles = 0;
+        while (XPending(display_) > 0)
+        {
+            XEvent event;
+            XNextEvent(display_, &event);
+            if (event.type == event_base_ + kDamageNotify)
+            {
+                ++rectangles;
+                reports += reinterpret_cast<const DamageNotifyEvent &>(event).more ? 0 : 1;
+            }
+        }
+        return {reports, rectangles};
+    }
+
+  private:
+    static constexpr int kReportRawRectangles = 0; ///< XDamageReportRawRectangles
+    static constexpr int kDamageNotify        = 0; ///< XDamageNotify, from the extension's first event
+
+    /** Xlib's XDamageNotifyEvent, field for field. */
+    struct DamageNotifyEvent
+    {
+        int           type;       ///< the extension's first event plus XDamageNotify
+        unsigned long serial;     ///< the last request the server had processed
+        Bool          send_event; ///< sent by a client with SendEvent
+        Display      *display;    ///< the connection it came on
+        Drawable      drawable;   ///< the drawable watched
+        unsigned long damage;     ///< the watch it is for
+        int           level;      ///< the report level the watch was made with
+        Bool          more;       ///< more events of the same report follow
+        Time          timestamp;  ///< the server's time
+        XRectangle    area;       ///< the rectangle changed
+        XRectangle    geometry;   ///< the drawable's geometry
+    };
+
+    Display *display_{nullptr};                          ///< the suite's connection
+    void    *library_{nullptr};                          ///< libXdamage, opened by name and kept; null where absent
+    void (*destroy_)(Display *, unsigned long){nullptr}; ///< XDamageDestroy
+    unsigned long damage_{0};                            ///< the watch; 0 where there is none
+    int           event_base_{0};                        ///< the extension's first event
+};
+
+/** The three parts of the window PaintThreeParts paints again, apart from one another. */
+constexpr RectI kThreeParts[] = {{4, 4, 30, 20}, {120, 60, 40, 30}, {200, 130, 30, 20}};
+
+/** The tree drawn in a new tint and three parts of the window, apart from one another, asked to be painted again in
+    one frame on a list of rectangles.
+    @param f  the started fixture, drawn whole in the tint before
+    @return   the window's counts after that frame */
+window::RedrawCounts PaintThreeParts(Fixture &f)
+{
+    f.root.SetTint(kThreePartsTint);
+    for (const RectI &part : kThreeParts)
+    {
+        f.root.Repaint(part);
+    }
+    f.Settle();
+    return f.child->RedrawCountsNow();
+}
+
+/** Whether the window shows the tree in the fixture's first tint with the three parts alone in the new one: what the
+    window painted is on it, and nothing outside the three parts was touched.
+    @param f    the fixture, after PaintThreeParts
+    @param why  the first difference, where there is one
+    @return     true if every pixel is as it should be */
+bool ScreenIsThreePartsRepainted(Fixture &f, std::string &why)
+{
+    SkBitmap expected;
+    expected.allocPixels(SkImageInfo::MakeN32Premul(kWidth, kHeight));
+    expected.eraseColor(SK_ColorTRANSPARENT);
+    sk_sp<SkSurface> surface = SkSurfaces::WrapPixels(expected.info(), expected.getPixels(), expected.rowBytes());
+    const RectI      all[]   = {{kWidth, kHeight}};
+    f.root.SetTint(kFirstTint);
+    window::PaintRectangles(*surface, f.root, 1.0f, all, false);
+    f.root.SetTint(kThreePartsTint);
+    window::PaintRectangles(*surface, f.root, 1.0f, kThreeParts, false);
+    XSync(f.display, False);
+    XImage *screen = XGetImage(f.display, f.ChildWindow(), 0, 0, kWidth, kHeight, AllPlanes, ZPixmap);
+    if (screen == nullptr)
+    {
+        why = "the window could not be read";
+        return false;
+    }
+    bool is_same = true;
+    for (int y = 0; y < kHeight && is_same; ++y)
+    {
+        for (int x = 0; x < kWidth && is_same; ++x)
+        {
+            const unsigned long got  = XGetPixel(screen, x, y) & 0xffffffUL;
+            const unsigned long want = static_cast<unsigned long>(expected.getColor(x, y)) & 0xffffffUL;
+            if (got != want)
+            {
+                is_same = false;
+                why = "pixel " + std::to_string(x) + "," + std::to_string(y) + " is " + std::to_string(got) + ", not " +
+                      std::to_string(want);
+            }
+        }
+    }
+    XDestroyImage(screen);
+    return is_same;
+}
+
+TEST(FramePixmapWindow, AFrameOfSeveralRectanglesReachesTheWindowInOneRequest)
+{
+    Fixture f;
+    START_OR_RETURN(f);
+    ASSERT_EQ(f.child->SetRedraw({window::Redraw::kRectangles, 0}), window::Redraw::kRectangles);
+    f.ShowTint(kFirstTint);
+    DamageWatch watch(f.display, f.ChildWindow());
+    if (!watch.IsOn())
+    {
+        GTEST_SKIP() << "no libXdamage.so.1, or the server offers no DAMAGE";
+    }
+    const window::RedrawCounts before = f.child->RedrawCountsNow();
+    const window::RedrawCounts after  = PaintThreeParts(f);
+    ASSERT_EQ(after.frames, before.frames + 1) << "the three parts were painted in one frame";
+    EXPECT_EQ(after.rectangles, before.rectangles + 3) << "as three rectangles";
+    EXPECT_EQ(after.one_copy_frames, before.one_copy_frames + 1);
+    // The server reports a copy's damage as the box around its clip, so one report, of one rectangle or more.
+    EXPECT_EQ(watch.Drain().first, 1) << "one request changed the window, not one a rectangle";
+    std::string why;
+    EXPECT_TRUE(ScreenIsThreePartsRepainted(f, why)) << why;
+}
+
+TEST(FramePixmapWindow, TheEnvironmentPutsEachRectangleOnTheWindowAsBefore)
+{
+    ScopedEnvironment off(window::kFrameCopyEnvironmentVariable, "off");
+    Fixture           f;
+    START_OR_RETURN(f);
+    ASSERT_EQ(f.child->SetRedraw({window::Redraw::kRectangles, 0}), window::Redraw::kRectangles);
+    f.ShowTint(kFirstTint);
+    DamageWatch watch(f.display, f.ChildWindow());
+    if (!watch.IsOn())
+    {
+        GTEST_SKIP() << "no libXdamage.so.1, or the server offers no DAMAGE";
+    }
+    const window::RedrawCounts before = f.child->RedrawCountsNow();
+    const window::RedrawCounts after  = PaintThreeParts(f);
+    ASSERT_EQ(after.frames, before.frames + 1);
+    EXPECT_EQ(after.one_copy_frames, 0u) << "no frame was copied";
+    EXPECT_EQ(watch.Drain().first, 3) << "each rectangle a request of its own, as the window put them before";
+    std::string why;
+    EXPECT_TRUE(ScreenIsThreePartsRepainted(f, why)) << why;
+}
+
+TEST(FramePixmapWindow, EveryFrameIsCopiedAndAResizeKeepsThePixelsWhole)
+{
+    for (const char *shared : {"on", "off"})
+    {
+        ScopedEnvironment segment(window::kSharedMemoryEnvironmentVariable, shared);
+        Fixture           f;
+        START_OR_RETURN(f);
+        f.ShowTint(kFirstTint);
+        std::string why;
+        for (const float scale : {2.0f, 0.5f, 1.0f})
+        {
+            f.child->SetScale(scale);
+            f.Settle();
+            EXPECT_TRUE(f.ScreenIsAWholePaint(scale, why))
+                << "shared memory " << shared << ", scale " << scale << ": " << why;
+        }
+        const window::RedrawCounts counts = f.child->RedrawCountsNow();
+        EXPECT_EQ(counts.one_copy_frames, counts.frames) << "shared memory " << shared;
+    }
+}
+
+TEST(FramePixmapPixmap, APixmapTheServerRefusesIsAnsweredFalseWithNoErrorReachingTheHandler)
+{
+    SegmentFixture f;
+    if (f.display == nullptr)
+    {
+        GTEST_SKIP() << "no display";
+    }
+    counted_errors            = 0;
+    const XErrorHandler saved = XSetErrorHandler(CountXError);
+    window::FramePixmap frame;
+    // Wider than any pixmap the server makes: it answers BadAlloc, as a server out of room would.
+    EXPECT_FALSE(frame.Create(f.display, f.window, f.depth, 40000, kHeight));
+    EXPECT_FALSE(frame.IsActive());
+    EXPECT_EQ(frame.Target(f.window), f.window) << "the rectangles go on the window itself";
+    XSync(f.display, False);
+    EXPECT_EQ(counted_errors, 0) << "the refusal was caught";
+    EXPECT_TRUE(frame.Create(f.display, f.window, f.depth, kWidth, kHeight)) << "the next try is not spoiled";
+    EXPECT_NE(frame.Target(f.window), f.window);
+    frame.Destroy();
+    XSync(f.display, False);
+    EXPECT_EQ(counted_errors, 0);
+    XSetErrorHandler(saved);
+    EXPECT_TRUE(window::IsFrameCopyForcedOff(std::optional<std::string>("off")));
+    EXPECT_FALSE(window::IsFrameCopyForcedOff(std::optional<std::string>("on")));
+    EXPECT_FALSE(window::IsFrameCopyForcedOff(std::nullopt));
 }
 } // namespace

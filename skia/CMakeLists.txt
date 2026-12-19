@@ -347,11 +347,12 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
 
     # The child window's raster put on screen through MIT-SHM (tests/test_shared_raster.cpp), on Linux under xvfb-run:
     # the pixels read back through the segment and with it forced off, a resize, the wait for the server's completion
-    # and a segment the server cannot attach.
+    # and a segment the server cannot attach; and the frame reaching the window in one copy
+    # (window/linux/FramePixmap.h), as the server's DAMAGE extension reports it through libXdamage, opened by name.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(reckless_shared_raster_test tests/test_shared_raster.cpp)
         target_link_libraries(reckless_shared_raster_test PRIVATE reckless_window reckless_test_host_window
-                                                                  reckless_warnings GTest::gtest_main)
+                                                                  reckless_warnings GTest::gtest_main ${CMAKE_DL_LIBS})
         add_test(NAME shared_raster COMMAND reckless_shared_raster_test)
         set_tests_properties(shared_raster PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 60)
     endif()

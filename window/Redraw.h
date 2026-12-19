@@ -42,6 +42,7 @@ struct RedrawCounts
     int largest_back_buffer_age{0};    ///< the oldest back buffer a partial present was drawn on, in presents ago
     std::uint64_t shared_memory_frames{0}; ///< frames put on screen from shared memory (Linux; zero elsewhere)
     std::uint64_t completion_waits{0};     ///< frames that had to wait for the X server to read the last (Linux)
+    std::uint64_t one_copy_frames{0};      ///< frames put on the window in one copy from the frame's pixmap (Linux)
 };
 
 /** The environment variable that keeps every window on one bounding rectangle whatever its owner asks, as

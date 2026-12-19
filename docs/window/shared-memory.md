@@ -29,6 +29,46 @@ window changes: Skia draws into the segment exactly as it drew into the vector i
   an `XSync`) and only then by the window, and the whole window is painted again into the new one.
 - **Close** waits for the last put, detaches, and frees the segment before the window goes.
 
+## One copy a frame
+
+The rectangles of a frame are put into a **pixmap the size of the raster** (`window/linux/FramePixmap.h`), not into the
+window, and the frame reaches the window in **one `XCopyArea`**, clipped to those rectangles. The puts are the same
+requests as before, shared or not; only their target changed, and the pixmap keeps the whole last frame, as the raster
+does.
+
+**Why.** The X server runs a request whole, but it runs other clients' requests between two of one client's, and it
+does so in the middle of a frame of puts: a compositor that is woken by the damage of the first puts and composites
+before the last ones shows part of this frame and part of the last - a tear inside the composited picture, along the
+edge between two of the frame's rectangles, which stays on screen for a whole refresh. It shows wherever a picture that
+moves as one (a scrolled timeline: its ruler, its lanes, its markers) is drawn as several rectangles, and nowhere
+else. One copy is one request, so the window holds the last frame or this one and never a mixture. Measured on the real
+server, with a probe that puts what a scrolling 4K timeline puts a frame (12 rectangles of 3352 x 108 pixels, 17.4 MB,
+`XShmPutImage` into a pixmap, each asking for its completion) while a second connection makes round trips the whole
+time (a Lenovo Legion Pro 5 16IRX8, Xorg 21.1.12 on NVIDIA 595.112.07 with Cinnamon 6.6's Muffin compositing, 3840 x
+2160 at 60 Hz, 2026-12-19, 600 frames a run):
+
+| A frame of | Server time, put to last completion (p50 / p90) | Frames whose completions came in more than one burst | Frames with the other connection served in the middle |
+|---|---|---|---|
+| 12 puts | 5.04 / 6.21 ms | 600 of 600 | 324 of 600 |
+| 1 put of the same 17.4 MB | 5.25 / 5.72 ms | 0 of 600 | 0 of 600 |
+| 12 puts, Xvfb 21.1.12 on the same machine | 2.34 / 4.72 ms | 582 of 600 | 64 of 600 |
+
+So the server serves others part-way through a frame of puts on a real server and on Xvfb alike, and a frame takes it
+about 5 ms at that size - a third of a refresh in which a compositor can catch it.
+
+- **Damage.** The server reports a copy's damage as the box around its clip, not the rectangles themselves, so a
+  compositor composes that box again: where a frame's rectangles are far apart (a playhead line and a meter), more than
+  before. The copy itself moves only the clipped pixels.
+- **Completions.** A put into the pixmap names the pixmap, not the window, in its completion event; the connection lists
+  each surface's pixmap beside its window (`LinuxConnection::AddFrame`), so the completion reaches the surface. Unheard,
+  the next frame would wait for it for ever.
+- **Falls back** to putting each rectangle on the window, as before, where the server refuses the pixmap (`BadAlloc`,
+  caught by a handler installed for the one call, as the segment's attach is) or **`RECKLESS_X_FRAME_COPY=off`** is set
+  (for comparing the two with nothing rebuilt). The GPU path is untouched: one swap is one present already.
+- **What it does not do**: it does not time the copy to the display's blank. Under a compositor that does not matter,
+  since the compositor composes whole frames at its own blank; on a desktop that composites nothing, or a compositor
+  that unredirects the window, a copy part-way through the panel's scan-out can still tear, as any `XCopyArea` can.
+
 ## When it falls back to `XPutImage`, silently
 
 `SharedRaster::Create` answers false, and the window uses its vector and `XPutImage` as it always did, saying nothing,
@@ -53,7 +93,13 @@ MIT-SHM): the window's pixels read back with `XGetImage` equal a whole paint of 
 `RECKLESS_X_SHM=off`; a series of resizes leaves no stale pixels and no wrong stride; the server has read the last put
 by the time its completion is heard (memory drawn in after the wait is not on screen); a frame drawn with no event read
 since the last put waits; a refused attach reaches no error handler and the next try is not spoiled; and the display
-names a machine's own socket are told from others.
+names a machine's own socket are told from others. One copy a frame, in the same suite: a frame of three rectangles apart from one another
+changes the window in one request, as the server's DAMAGE extension reports it (one report, where
+`RECKLESS_X_FRAME_COPY=off` makes three), and only those three parts change; every frame is copied, through the segment
+and without it, across resizes; and a pixmap the server refuses (wider than 32767 pixels, which it answers `BadAlloc`)
+is answered false with no error reaching the program's handler, and the next one is made. DAMAGE is reached through
+`libXdamage.so.1`, opened by name, so the suite needs no header or library of it to build, and skips those two tests
+where it is absent.
 
 **Not held**: a display that is really remote or under another user (the refused attach is held by a segment the server
 is given no way to find, a stand-in); a server that offers no MIT-SHM (run by hand once against `Xvfb -extension
