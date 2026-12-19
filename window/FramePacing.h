@@ -500,6 +500,21 @@ constexpr bool IsDisplayLinkSilent(double last_tick_seconds, double now_seconds)
     return now_seconds - last_tick_seconds >= kDisplayLinkSilentSeconds;
 }
 
+/** Whether a tick of the loop's own timer begins a frame for a window's paints, where the window paints at most once
+    a frame however many batches of events arrive in it (docs/window/redraw.md, "One paint a frame"). Off the display's
+    clock the tick is the frame. On it the clock's frames are, and the tick runs only what is deferred to it - unless
+    the clock has fallen silent, when each tick begins a frame again, so that a change held for a frame never waits
+    for one that does not come.
+    @param is_on_the_display_clock     whether the display's clock is running the window's frames
+    @param last_display_frame_seconds  when the clock last ran a frame, or when it started where it has not yet
+    @param now_seconds                 the clock now, on the same clock
+    @return                            true where the tick begins a frame */
+constexpr bool DoesLoopTickBeginAFrame(bool is_on_the_display_clock, double last_display_frame_seconds,
+                                       double now_seconds) noexcept
+{
+    return !is_on_the_display_clock || IsDisplayLinkSilent(last_display_frame_seconds, now_seconds);
+}
+
 /** The refresh rate a display mode's timing gives, in hertz: the pixel clock over the pixels one refresh scans, the
     blanking included - which is how X's RandR describes a mode (XRRModeInfo), and how `xrandr` works its rate out. An
     interlaced mode scans half its lines a refresh, and a double-scanned one each line twice.

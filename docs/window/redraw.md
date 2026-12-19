@@ -128,6 +128,44 @@ A window that has not asked paints the same pixels as it did at whole-pixel scal
 fractional scale, where the old clip rounded a design rectangle to the nearest device pixel, the rectangle is now
 rounded out, so an edge pixel the window put on the screen is now one it painted.
 
+### One paint a frame
+
+A Linux window paints **at most once a frame**, however many batches of X events arrive in it. The frame is the
+window's own pacing: the display clock's frame where the window is on it, and the loop's 16 ms tick where it is not.
+The connection counts the frames (`LinuxConnection::BeginFrame`) and each surface remembers the frame it last painted
+in (`LinuxSurface::PaintOnceIn`); a request made after a surface's paint in a frame stays in its list and is painted at
+the next frame, together with the frame's own change.
+
+**Why.** The connection paints after every batch of events it reads, and at the frame. Before this, each of those was a
+paint: a change made between frames - a product's own timer stepping its views - was painted by the next batch (a
+blank's report from the display's clock, the server's word that it has read a shared-memory put, a GPU swap's notice)
+or, on the display's clock, by the loop's tick, and the frame's own change was painted again at the frame. A consumer
+measured 116 to 122 paints a second on a 60 Hz display, on the CPU raster and the GPU alike (issue 206). The batches
+alone never doubled a paint: one that changes nothing finds nothing to paint.
+
+**What it keeps.**
+
+- **A window with nothing to paint in a frame paints at once.** The first paint a frame takes is whichever batch
+  first finds something to paint, so an expose, a map, a resize or a press on a window that is not changing every
+  frame is painted at the batch that brings it, as before, and never waits for a frame that may not come.
+- **A change held for a frame is never lost.** It stays in the list and the next frame paints it. Off the display's
+  clock the loop's tick always comes; on it, a clock that has fallen silent for `window::kDisplayLinkSilentSeconds`
+  hands the frames back to the tick (`window::DoesLoopTickBeginAFrame`).
+- **Both presenters, and every surface.** The limit is on the paint, before the CPU raster's put or the GPU's present,
+  and each surface - the child window and each popup - keeps its own.
+
+**What it costs.** A press, a key or an expose that arrives after a window has painted in the frame waits for the next
+frame: on the order of a frame's wait while the window is changing every frame, and nothing while it is not. At 60
+frames a second the wait for the paint is up to 16.7 ms, half that on average. Whether the person sees it later
+depends on the lead (`FrameRequest::lead_microseconds`): a frame led far enough to be finished before its blank is
+shown at that blank, as an immediate paint would have been; a frame woken at the blank, as with no lead, is shown one
+refresh after it, so a press held for it shows a refresh later than an immediate paint would. The suite measures the
+wait in frames (`RedrawWindow.AnExposeOrAPressAfterAFramesPaintIsPaintedAtTheNextFrameAndNotLost`, against
+`RedrawWindow.AnIdleWindowPaintsAnExposeAndAPressAtTheBatchThatBringsThem`), and the paints a frame
+(`RedrawWindow.AWindowChangingEveryFramePaintsOnceAFrameWhateverBatchesOfEventsArriveBetween`: two a frame before this,
+one after). Under Xvfb the display's clock names no rate, so those run on the loop's tick; the rule for the clock is the
+same counter, and `OnePaintAFrame` in `tests/test_frame_pacing.cpp` holds which tick begins a frame.
+
 ## Windows
 
 The Windows surface keeps a `DirtyRegion` of window pixels beside the update region Windows keeps. A request is

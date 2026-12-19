@@ -777,6 +777,23 @@ TEST(DisplayLinkSilence, ALinkThatHasStoppedIsToldFromOneThatIsTicking)
         << "more than a few ticks of the slowest refresh a display can have";
 }
 
+TEST(OnePaintAFrame, TheLoopsTickBeginsAFrameOffTheDisplaysClockAndOnItOnlyOnceTheClockHasFallenSilent)
+{
+    // A window paints at most once a frame. Off the display's clock the loop's tick is the frame; on it the clock's
+    // frames are, and a tick between two of them must not open another paint - which, with the clock's frame, was two
+    // paints a refresh (issue 206). A clock that stops ticking hands the frames back to the loop's tick, so a change
+    // held for a frame is painted.
+    using reckless::window::DoesLoopTickBeginAFrame;
+    using reckless::window::kDisplayLinkSilentSeconds;
+    EXPECT_TRUE(DoesLoopTickBeginAFrame(false, 10.0, 10.0)) << "off the clock, every tick";
+    EXPECT_TRUE(DoesLoopTickBeginAFrame(false, 10.0, 10.0 + 1.0 / 1000.0));
+    EXPECT_FALSE(DoesLoopTickBeginAFrame(true, 10.0, 10.0)) << "on the clock, the tick just after its frame";
+    EXPECT_FALSE(DoesLoopTickBeginAFrame(true, 10.0, 10.0 + 1.0 / 20.0)) << "a whole frame of the slowest refresh on";
+    EXPECT_FALSE(DoesLoopTickBeginAFrame(true, 10.0, 10.0 + kDisplayLinkSilentSeconds * 0.99));
+    EXPECT_TRUE(DoesLoopTickBeginAFrame(true, 10.0, 10.0 + kDisplayLinkSilentSeconds)) << "a clock fallen silent";
+    EXPECT_TRUE(DoesLoopTickBeginAFrame(true, 10.0, 1000.0));
+}
+
 TEST(ModeTiming, ARefreshRateIsThePixelClockOverThePixelsOneRefreshScans)
 {
     using reckless::window::RefreshHertzOfModeTiming;

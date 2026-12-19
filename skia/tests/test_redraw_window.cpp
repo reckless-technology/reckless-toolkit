@@ -9,8 +9,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -60,16 +62,32 @@ class TurnedLoop final : public window::RunLoop
     /** Up to `milliseconds` waited for a watched descriptor, then every watch read and the timer ticked. */
     void Turn(int milliseconds = 3)
     {
+        WaitOnWatches(milliseconds);
+        TurnTimer();
+    }
+
+    /** Up to `milliseconds` waited for a watched descriptor to have something to read, then every watch read: what a
+        host's loop does as a batch of events arrives between its timer's ticks.
+        @param milliseconds  the longest wait
+        @return              true where a descriptor had something to read before the wait ended */
+    bool WaitOnWatches(int milliseconds)
+    {
         std::vector<pollfd> descriptors;
         for (const Watch &watch : watches_)
         {
             descriptors.push_back({watch.fd, POLLIN, 0});
         }
-        poll(descriptors.data(), descriptors.size(), milliseconds);
+        const bool is_readable = poll(descriptors.data(), descriptors.size(), milliseconds) > 0;
         for (std::size_t i = 0; i < watches_.size(); ++i)
         {
             watches_[i].ready();
         }
+        return is_readable;
+    }
+
+    /** The timer ticked, and no descriptor read: a frame, where the window is paced on the loop's timer. */
+    void TurnTimer()
+    {
         if (tick_)
         {
             tick_();
@@ -105,6 +123,16 @@ class Plate final : public view::View
         c.SetColor(Color(color_));
         c.FillRect(LocalBounds());
     }
+
+    void MouseDown(const view::MouseEvent &) override
+    {
+        if (on_press)
+        {
+            on_press();
+        }
+    }
+
+    std::function<void()> on_press; ///< run on a press on the view; nothing where empty
 
   private:
     std::uint32_t color_;
@@ -207,6 +235,74 @@ class Fixture
         delta.checked_frames -= before.checked_frames;
         delta.unasked_frames -= before.unasked_frames;
         return delta;
+    }
+
+    /** One event sent to the child's window from the suite's own connection, which the window reads and does nothing
+        with: a client message of a type it does not know, so a batch of events arrives and changes nothing.
+        @param type  the message's type, an atom interned on the suite's connection */
+    void Nudge(Atom type)
+    {
+        XEvent event{};
+        event.xclient.type         = ClientMessage;
+        event.xclient.display      = display;
+        event.xclient.window       = ChildWindow();
+        event.xclient.message_type = type;
+        event.xclient.format       = 32;
+        XSendEvent(display, event.xclient.window, False, NoEventMask, &event);
+        XSync(display, False);
+    }
+
+    /** An expose of `area` sent to the child's window, as the server sends one where a window was uncovered.
+        @param area  the part to paint again, in the window's pixels */
+    void SendExpose(RectI area)
+    {
+        XEvent event{};
+        event.xexpose.type    = Expose;
+        event.xexpose.display = display;
+        event.xexpose.window  = ChildWindow();
+        event.xexpose.x       = area.x();
+        event.xexpose.y       = area.y();
+        event.xexpose.width   = area.width();
+        event.xexpose.height  = area.height();
+        XSendEvent(display, event.xexpose.window, False, ExposureMask, &event);
+        XSync(display, False);
+    }
+
+    /** A press and a release of the first button at `at`, sent to the child's window as the server sends them.
+        @param at  where, in the window's pixels */
+    void Click(gfx::PointI at)
+    {
+        for (const int type : {ButtonPress, ButtonRelease})
+        {
+            XEvent event{};
+            event.xbutton.type        = type;
+            event.xbutton.display     = display;
+            event.xbutton.window      = ChildWindow();
+            event.xbutton.root        = DefaultRootWindow(display);
+            event.xbutton.x           = at.x;
+            event.xbutton.y           = at.y;
+            event.xbutton.button      = Button1;
+            event.xbutton.same_screen = True;
+            XSendEvent(display, event.xbutton.window, False, type == ButtonPress ? ButtonPressMask : ButtonReleaseMask,
+                       &event);
+        }
+        XSync(display, False);
+    }
+
+    /** Every event the window has coming read - the server's word that it has read the last put among them - so the
+        next batch the suite waits on is the one it sends. */
+    void Drain()
+    {
+        while (turns->WaitOnWatches(20))
+        {
+        }
+    }
+
+    /** The paints made so far.
+        @return  the window's count of frames painted */
+    std::uint64_t Paints() const
+    {
+        return child->RedrawCountsNow().frames;
     }
 
     /** The X window the child is. */
@@ -450,5 +546,162 @@ TEST(RedrawWindow, TheEnvironmentsCheckGivesARequestForRectanglesItsCheckEvery)
     const auto counts = f.Step([&] { ChangeBoth(f, 0xffc08040u, 0xff40c080u); });
     EXPECT_GE(counts.checked_frames, 1u);
     EXPECT_EQ(counts.unasked_frames, 0u);
+}
+
+// ---- one paint a frame ---------------------------------------------------------------------------------------------
+// A window that changed every frame painted about twice a frame on a real display (a consumer measured 116 to 122
+// paints a second at 60 Hz, issue 206): a change made between frames - the product's own timer stepping its views -
+// was painted by whichever batch of events came next, and the frame's own change again at the frame. Xvfb's clock
+// names no rate, so here the loop's timer is the frame, as it is wherever the display's clock is not had; the rule is
+// the same on the clock (window::DoesLoopTickBeginAFrame).
+
+TEST(RedrawWindow, AWindowChangingEveryFramePaintsOnceAFrameWhateverBatchesOfEventsArriveBetween)
+{
+    Fixture f;
+    START_OR_RETURN(f);
+    const Atom    nudge = XInternAtom(f.display, "RECKLESS_TEST_NUDGE", False);
+    std::uint32_t shade = 0;
+    f.child->SetFrameCallback([&] {
+        f.a.SetColorValue(0xff000000u | (++shade & 0xffu)); // the frame's own change, every frame
+        f.a.Repaint();
+    });
+    constexpr int              kFrames        = 30;
+    constexpr int              kBatchesAFrame = 3;
+    int                        batches_read   = 0;
+    std::vector<std::uint64_t> paints;
+    for (int frame = 0; frame < kFrames; ++frame)
+    {
+        const std::uint64_t at_frame = f.Paints();
+        f.turns->TurnTimer(); // a frame: its callback changes `a`, and the window paints
+        f.b.SetColorValue(0xff000000u | ((shade & 0xffu) << 8)); // between frames, as a product's own timer does
+        f.b.Repaint();
+        for (int batch = 0; batch < kBatchesAFrame; ++batch)
+        {
+            f.Nudge(nudge);
+            batches_read += f.turns->WaitOnWatches(1000) ? 1 : 0;
+        }
+        paints.push_back(f.Paints() - at_frame);
+    }
+    EXPECT_EQ(batches_read, kFrames * kBatchesAFrame) << "every batch of events arrived";
+    std::map<std::uint64_t, int> frames_by_paints;
+    for (const std::uint64_t count : paints)
+    {
+        ++frames_by_paints[count];
+    }
+    std::string histogram;
+    for (const auto &[count, frames] : frames_by_paints)
+    {
+        histogram += " " + std::to_string(frames) + " frames of " + std::to_string(count) + " paints;";
+    }
+    std::printf("[ paints a frame ] %d frames, %d batches of events between each two:%s\n", kFrames, kBatchesAFrame,
+                histogram.c_str());
+    for (int frame = 1; frame < kFrames; ++frame) // the first frame paints what the last Settle left, if anything
+    {
+        EXPECT_EQ(paints[static_cast<std::size_t>(frame)], 1u) << "frame " << frame;
+    }
+    f.turns->TurnTimer(); // the last change between frames, held for this frame, is painted at it
+    std::string why;
+    EXPECT_TRUE(f.ScreenIsAWholePaint(why)) << why;
+    f.child->SetFrameCallback(nullptr);
+}
+
+TEST(RedrawWindow, ABatchOfEventsPaintsNothingWhereNothingChangedOutsideTheFrame)
+{
+    // The batches alone never caused the second paint: a frame's change is painted at the frame, and a batch that
+    // changes nothing finds nothing left to paint.
+    Fixture f;
+    START_OR_RETURN(f);
+    const Atom    nudge = XInternAtom(f.display, "RECKLESS_TEST_NUDGE", False);
+    std::uint32_t shade = 0;
+    f.child->SetFrameCallback([&] {
+        f.a.SetColorValue(0xff000000u | (++shade & 0xffu));
+        f.a.Repaint();
+    });
+    f.turns->TurnTimer();
+    for (int frame = 0; frame < 10; ++frame)
+    {
+        const std::uint64_t at_frame = f.Paints();
+        f.turns->TurnTimer();
+        for (int batch = 0; batch < 3; ++batch)
+        {
+            f.Nudge(nudge);
+            EXPECT_TRUE(f.turns->WaitOnWatches(1000)) << "the batch arrived";
+        }
+        EXPECT_EQ(f.Paints() - at_frame, 1u) << "frame " << frame;
+    }
+    f.child->SetFrameCallback(nullptr);
+}
+
+TEST(RedrawWindow, AnIdleWindowPaintsAnExposeAndAPressAtTheBatchThatBringsThem)
+{
+    // Nothing is waiting for a frame: a window that has not painted since its last frame paints at once, as it always
+    // did, so an expose or a press is shown with no frame's wait - and would be where no frame ever came.
+    Fixture f;
+    START_OR_RETURN(f);
+    f.child->SetRedraw({window::Redraw::kRectangles, 0});
+    f.Settle();
+    f.turns->TurnTimer();
+    f.turns->TurnTimer(); // frames with nothing to paint
+    f.Drain();
+
+    std::uint64_t before = f.Paints();
+    f.SendExpose({0, 60, kWidth, 10});
+    ASSERT_TRUE(f.turns->WaitOnWatches(1000));
+    EXPECT_EQ(f.Paints() - before, 1u) << "the expose, painted at the batch that brought it";
+
+    f.a.on_press = [&] {
+        f.a.SetColorValue(0xffc08040u);
+        f.a.Repaint();
+    };
+    f.turns->TurnTimer(); // a new frame: the window has painted nothing in it
+    f.Drain();
+    before = f.Paints();
+    f.Click({20, 20});
+    ASSERT_TRUE(f.turns->WaitOnWatches(1000));
+    EXPECT_EQ(f.Paints() - before, 1u) << "the press, painted at the batch that brought it";
+    std::string why;
+    EXPECT_TRUE(f.ScreenIsAWholePaint(why)) << why;
+}
+
+TEST(RedrawWindow, AnExposeOrAPressAfterAFramesPaintIsPaintedAtTheNextFrameAndNotLost)
+{
+    // A window that has painted in this frame already holds what comes after, for the next frame: one frame's wait,
+    // which is what a frame's limit costs a press while the window is changing every frame.
+    Fixture f;
+    START_OR_RETURN(f);
+    f.child->SetRedraw({window::Redraw::kRectangles, 0});
+    f.Settle();
+    std::uint32_t shade = 0;
+    f.child->SetFrameCallback([&] {
+        f.b.SetColorValue(0xff000000u | (++shade & 0xffu));
+        f.b.Repaint();
+    });
+    f.turns->TurnTimer(); // a frame, painted
+    f.Drain();
+
+    std::uint64_t before = f.Paints();
+    f.SendExpose({0, 60, kWidth, 10});
+    ASSERT_TRUE(f.turns->WaitOnWatches(1000));
+    EXPECT_EQ(f.Paints() - before, 0u) << "held for the next frame";
+    window::RedrawCounts at = f.child->RedrawCountsNow();
+    f.turns->TurnTimer();
+    window::RedrawCounts after = f.child->RedrawCountsNow();
+    EXPECT_EQ(after.frames - at.frames, 1u) << "painted at the next frame, with the frame's own change";
+    EXPECT_EQ(after.rectangles - at.rectangles, 2u) << "the strip and the view the frame changed";
+
+    f.a.on_press = [&] {
+        f.a.SetColorValue(0xffc08040u);
+        f.a.Repaint();
+    };
+    f.Drain();
+    before = f.Paints();
+    f.Click({20, 20});
+    ASSERT_TRUE(f.turns->WaitOnWatches(1000));
+    EXPECT_EQ(f.Paints() - before, 0u) << "held for the next frame";
+    f.turns->TurnTimer();
+    EXPECT_EQ(f.Paints() - before, 1u) << "painted at the next frame";
+    f.child->SetFrameCallback(nullptr);
+    std::string why;
+    EXPECT_TRUE(f.ScreenIsAWholePaint(why)) << why;
 }
 } // namespace
