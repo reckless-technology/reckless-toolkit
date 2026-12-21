@@ -280,6 +280,8 @@ struct LegibleLampStyle
     double     unlit_value; ///< the HSV value, 0 to 1, of the unlit fill: the accent's hue and saturation, nearly black
     gfx::Color rim_light;   ///< the outer, light stroke, so a dark panel reads it
     gfx::Color rim_dark;    ///< the inner, dark stroke abutting it, so a light panel reads it
+    float      rim_width;   ///< each stroke's width in the canvas's current units: 1 for a whole pixel, more for a
+                            ///< lamp drawn under a scale-down transform
     std::optional<gfx::Color> lit_center; ///< a bright center that fades in with the glow, or none
 };
 

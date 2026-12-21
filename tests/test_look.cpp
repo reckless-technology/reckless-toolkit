@@ -810,7 +810,8 @@ TEST(LookLamp, TheLegibleLampIsOpaqueDarkUnlitFullValueLitAndRimmedTwice)
     const gfx::RectI             header{0, 0, 400, look::kHeaderHeight};
     const gfx::RectF             jewel{324.0f, 16.0f, 30.0f, 26.0f};
     const gfx::Color             accent{0xff5e2903};
-    const look::LegibleLampStyle style{0.10, gfx::Color{0xffd0d0d0}, gfx::Color{0xff101010}, gfx::Color{0xffffffe0}};
+    const look::LegibleLampStyle style{0.10, gfx::Color{0xffd0d0d0}, gfx::Color{0xff101010}, 1.0f,
+                                       gfx::Color{0xffffffe0}};
     const gfx::Color             full = look::WithHsvValue(accent, 1.0);
     const gfx::Color             dim  = look::WithHsvValue(accent, 0.10);
     EXPECT_EQ(dim.alpha(), 0xff);
@@ -830,6 +831,17 @@ TEST(LookLamp, TheLegibleLampIsOpaqueDarkUnlitFullValueLitAndRimmedTwice)
         EXPECT_TRUE(Near(rims[0].rect, jewel.Expanded(0.5f))) << "outside the edge, a whole pixel";
         EXPECT_EQ(rims[1].color, style.rim_dark) << "the dark one just inside the edge";
         EXPECT_TRUE(Near(rims[1].rect, jewel.Expanded(-0.5f)));
+        EXPECT_FLOAT_EQ(rims[0].value, 1.0f);
+    }
+    {
+        RecordingCanvas              c;
+        const look::LegibleLampStyle wide{0.10, style.rim_light, style.rim_dark, 2.0f, std::nullopt};
+        look::DrawLegibleLamp(c, header, 0.0, accent, wide);
+        const auto rims = c.Of("DrawEllipse");
+        ASSERT_EQ(rims.size(), 2u);
+        EXPECT_TRUE(Near(rims[0].rect, jewel.Expanded(1.0f))) << "a wider stroke still abuts the edge";
+        EXPECT_TRUE(Near(rims[1].rect, jewel.Expanded(-1.0f)));
+        EXPECT_FLOAT_EQ(rims[1].value, 2.0f);
     }
     {
         RecordingCanvas c;
@@ -848,7 +860,7 @@ TEST(LookLamp, TheLegibleLampIsOpaqueDarkUnlitFullValueLitAndRimmedTwice)
     }
     {
         RecordingCanvas              c;
-        const look::LegibleLampStyle plain{0.10, style.rim_light, style.rim_dark, std::nullopt};
+        const look::LegibleLampStyle plain{0.10, style.rim_light, style.rim_dark, 1.0f, std::nullopt};
         look::DrawLegibleLamp(c, header, 1.0, accent, plain);
         EXPECT_EQ(c.Of("FillEllipse").size(), 2u) << "no center when the product gives none";
     }
@@ -858,7 +870,7 @@ TEST(LookLamp, TheLegibleLensIsTheLedCellInTheLegibleStyle)
 {
     const gfx::RectI             cell{0, 0, look::kLedCell, 58};
     const gfx::Color             hue{0xff40c060};
-    const look::LegibleLampStyle style{0.10, gfx::Color{0xffd0d0d0}, gfx::Color{0xff101010}, std::nullopt};
+    const look::LegibleLampStyle style{0.10, gfx::Color{0xffd0d0d0}, gfx::Color{0xff101010}, 1.0f, std::nullopt};
     RecordingCanvas              dark;
     look::DrawLegibleLedCell(dark, cell, "GATE", hue, 0.0, style);
     ASSERT_EQ(dark.Of("FillEllipse").size(), 1u) << "unlit, no halo";

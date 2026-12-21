@@ -1732,7 +1732,7 @@ TEST(LampView, PaintsTheOldJewelUnlessAskedForTheLegibleStyleAndThenRepaintsItse
 
     panel::LampView legible(accent, Color{0xff4a3a2a}, 0.002);
     legible.SetBounds(look::LampStrip(RectI{400, look::kHeaderHeight}));
-    legible.SetLegibleStyle({0.10, Color{0xffd0d0d0}, Color{0xff101010}, std::nullopt});
+    legible.SetLegibleStyle({0.10, Color{0xffd0d0d0}, Color{0xff101010}, 1.0f, std::nullopt});
     RecordingCanvas after;
     legible.Paint(after);
     ASSERT_EQ(after.ellipse_colors.size(), 2u);
