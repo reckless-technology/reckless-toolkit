@@ -624,11 +624,23 @@ class WinWindow final : public AppWindow
         {
             constrain_ = nullptr;
         }
-        // The sizing frame put on or taken off, the client area kept to the pixel: the frame grows or shrinks round it.
+        // The sizing frame put on or taken off, and nothing else: the window's live style, which Windows has given
+        // WS_VISIBLE (and WS_MAXIMIZE or WS_MINIMIZE) since it was created, keeps the rest. Writing back the style
+        // the window was created with would hide a shown window without a word - it keeps its pixels but takes no
+        // clicks - and forget that it is maximized.
         const gfx::PointI content = ContentSizeInUnits();
-        style_ =
-            is_resizable ? (style_ | static_cast<DWORD>(WS_THICKFRAME)) : (style_ & ~static_cast<DWORD>(WS_THICKFRAME));
-        SetWindowLongPtrW(hwnd_, GWL_STYLE, static_cast<LONG_PTR>(style_));
+        const auto        frame   = static_cast<DWORD>(WS_THICKFRAME);
+        const auto        live    = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
+        style_                    = is_resizable ? (style_ | frame) : (style_ & ~frame);
+        SetWindowLongPtrW(hwnd_, GWL_STYLE, static_cast<LONG_PTR>(is_resizable ? (live | frame) : (live & ~frame)));
+        if (IsZoomed(hwnd_) != FALSE || IsIconic(hwnd_) != FALSE)
+        {
+            // A maximized or minimized window's size is not its own to set: the frame alone changes.
+            SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            return true;
+        }
+        // The client area kept to the pixel: the frame grows or shrinks round it.
         is_setting_units_ = true;
         SetOwnSize(0, 0, OuterSize(style_, ex_style_, content.x, content.y, dpi_, has_menu_),
                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
