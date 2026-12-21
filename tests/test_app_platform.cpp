@@ -417,7 +417,39 @@ TEST(AppPlatform, AWindowWithNoChildWindowTakesAnExactSizeInUnitsAndTellsNoOneOf
 #endif
 
 #if defined(_WIN32)
-TEST(AppPlatform, AShownWindowMadeResizableOrNotStaysShownAndAMaximizedOneStaysMaximized)
+TEST(AppPlatform, AResizableWindowHasAMaximizeButtonAndAFixedOrDialogWindowHasNone)
+{
+    // The Maximize button is the sizing frame's partner (#213): a window opened with a constraint has both, a window
+    // of one size has neither, and a dialog has the frame at most and never the button.
+    const std::unique_ptr<reckless::app::AppPlatform> platform = PlatformOrNull();
+    REQUIRE_PLATFORM(platform);
+    for (const bool is_resizable : {true, false})
+    {
+        for (const bool is_dialog : {false, true})
+        {
+            reckless::app::WindowOptions options;
+            options.title  = "Reckless Platform Test";
+            options.width  = 320;
+            options.height = 200;
+            options.dialog = is_dialog;
+            if (is_resizable)
+            {
+                options.constrain = [](reckless::gfx::PointF proposed) { return proposed; };
+            }
+            const std::unique_ptr<reckless::app::AppWindow> window = platform->OpenWindow(options);
+            ASSERT_NE(window, nullptr);
+            const auto hwnd = static_cast<HWND>(window->Handle());
+            RunFor(*platform, 0.05);
+            const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            EXPECT_EQ((style & WS_THICKFRAME) != 0, is_resizable)
+                << "resizable " << is_resizable << ", dialog " << is_dialog;
+            EXPECT_EQ((style & WS_MAXIMIZEBOX) != 0, is_resizable && !is_dialog)
+                << "resizable " << is_resizable << ", dialog " << is_dialog;
+        }
+    }
+}
+
+TEST(AppPlatform, AShownWindowMadeResizableOrNotStaysShownAndAMaximizedOneIsRestoredWhenMadeFixed)
 {
     // A window made resizable or not after it is shown - a plug-in's editor, once the plug-in has said whether it
     // resizes - changes its sizing frame and nothing else. Were the style it was created with written back, the
@@ -433,6 +465,7 @@ TEST(AppPlatform, AShownWindowMadeResizableOrNotStaysShownAndAMaximizedOneStaysM
     const auto hwnd = static_cast<HWND>(window->Handle());
     RunFor(*platform, 0.1);
     ASSERT_NE(IsWindowVisible(hwnd), FALSE) << "shown as it opens";
+    EXPECT_EQ(GetWindowLongPtrW(hwnd, GWL_STYLE) & (WS_MAXIMIZEBOX | WS_THICKFRAME), 0) << "opened fixed";
     const reckless::gfx::PointI opened = window->ContentSizeInUnits();
 
     for (const bool is_resizable : {true, false, true})
@@ -441,26 +474,32 @@ TEST(AppPlatform, AShownWindowMadeResizableOrNotStaysShownAndAMaximizedOneStaysM
         RunFor(*platform, 0.05);
         EXPECT_NE(IsWindowVisible(hwnd), FALSE) << "still shown, so still hit-tested, resizable " << is_resizable;
         EXPECT_EQ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME) != 0, is_resizable) << "the sizing frame";
+        EXPECT_EQ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MAXIMIZEBOX) != 0, is_resizable) << "the Maximize button";
         EXPECT_EQ(window->ContentSizeInUnits(), opened) << "the content kept to the pixel";
     }
 
+    // Resizable and maximized: made resizable again it stays maximized at its size.
     ShowWindow(hwnd, SW_MAXIMIZE);
     RunFor(*platform, 0.1);
     ASSERT_NE(IsZoomed(hwnd), FALSE);
     RECT maximized{};
     GetWindowRect(hwnd, &maximized);
-    for (const bool is_resizable : {false, true})
-    {
-        ASSERT_TRUE(window->SetUserResizable(is_resizable, {200, 150}, {900, 700}));
-        RunFor(*platform, 0.05);
-        EXPECT_NE(IsZoomed(hwnd), FALSE) << "still maximized, resizable " << is_resizable;
-        EXPECT_NE(IsWindowVisible(hwnd), FALSE);
-        RECT now{};
-        GetWindowRect(hwnd, &now);
-        EXPECT_TRUE(EqualRect(&now, &maximized) != FALSE) << "a maximized window's size is not set";
-    }
-    ShowWindow(hwnd, SW_RESTORE);
+    ASSERT_TRUE(window->SetUserResizable(true, {200, 150}, {900, 700}));
     RunFor(*platform, 0.05);
+    EXPECT_NE(IsZoomed(hwnd), FALSE) << "still maximized, resizable";
+    EXPECT_NE(IsWindowVisible(hwnd), FALSE);
+    RECT now{};
+    GetWindowRect(hwnd, &now);
+    EXPECT_TRUE(EqualRect(&now, &maximized) != FALSE) << "a maximized window's size is not set";
+    EXPECT_NE(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MAXIMIZEBOX, 0) << "and keeps its Maximize button";
+
+    // Made fixed while maximized: restored, not left maximized with no button to restore it by.
+    ASSERT_TRUE(window->SetUserResizable(false, {200, 150}, {900, 700}));
+    RunFor(*platform, 0.05);
+    EXPECT_EQ(IsZoomed(hwnd), FALSE) << "restored when it can no longer be maximized";
+    EXPECT_NE(IsWindowVisible(hwnd), FALSE);
+    EXPECT_EQ(GetWindowLongPtrW(hwnd, GWL_STYLE) & (WS_MAXIMIZEBOX | WS_THICKFRAME), 0);
+    EXPECT_EQ(window->ContentSizeInUnits(), opened) << "back at the size it had before it was maximized";
 }
 #endif
 

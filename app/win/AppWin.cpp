@@ -330,14 +330,16 @@ SIZE OuterSize(DWORD style, DWORD ex_style, int width, int height, UINT dpi, boo
 }
 
 /** The style a top-level window of `options` has: captioned, a system menu, minimizable unless a dialog, a sizing
-    frame where it is given a constraint.
+    frame where it is given a constraint, and a Maximize button where it has the frame and is not a dialog (a window
+    of one size has nothing to maximize to, and a dialog has no such button).
     @param options  the window's options
     @return         the window style */
 DWORD StyleOf(const WindowOptions &options)
 {
     return WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN |
            (options.dialog ? 0u : static_cast<DWORD>(WS_MINIMIZEBOX)) |
-           (options.constrain ? static_cast<DWORD>(WS_THICKFRAME) : 0u);
+           (options.constrain ? static_cast<DWORD>(WS_THICKFRAME) : 0u) |
+           (options.constrain && !options.dialog ? static_cast<DWORD>(WS_MAXIMIZEBOX) : 0u);
 }
 
 /** The extended style a top-level window of `options` has: a dialog's modal frame.
@@ -624,14 +626,20 @@ class WinWindow final : public AppWindow
         {
             constrain_ = nullptr;
         }
-        // The sizing frame put on or taken off, and nothing else: the window's live style, which Windows has given
-        // WS_VISIBLE (and WS_MAXIMIZE or WS_MINIMIZE) since it was created, keeps the rest. Writing back the style
-        // the window was created with would hide a shown window without a word - it keeps its pixels but takes no
-        // clicks - and forget that it is maximized.
+        // A window of one size is not maximized: it is restored first, as Windows restores a window whose Maximize
+        // button goes, so that it is not left maximized with no button to restore it by.
+        if (!is_resizable && IsZoomed(hwnd_) != FALSE)
+        {
+            ShowWindow(hwnd_, SW_RESTORE);
+        }
+        // The sizing frame, and with it the Maximize button of a window that is not a dialog, put on or taken off, and
+        // nothing else: the window's live style, which Windows has given WS_VISIBLE (and WS_MAXIMIZE or WS_MINIMIZE)
+        // since it was created, keeps the rest. Writing back the style the window was created with would hide a shown
+        // window without a word - it keeps its pixels but takes no clicks - and forget that it is maximized.
         const gfx::PointI content = ContentSizeInUnits();
-        const auto        frame   = static_cast<DWORD>(WS_THICKFRAME);
-        const auto        live    = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
-        style_                    = is_resizable ? (style_ | frame) : (style_ & ~frame);
+        const auto frame = static_cast<DWORD>(WS_THICKFRAME) | (dialog_ ? 0u : static_cast<DWORD>(WS_MAXIMIZEBOX));
+        const auto live  = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
+        style_           = is_resizable ? (style_ | frame) : (style_ & ~frame);
         SetWindowLongPtrW(hwnd_, GWL_STYLE, static_cast<LONG_PTR>(is_resizable ? (live | frame) : (live & ~frame)));
         if (IsZoomed(hwnd_) != FALSE || IsIconic(hwnd_) != FALSE)
         {
