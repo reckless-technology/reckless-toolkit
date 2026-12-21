@@ -27,6 +27,7 @@
 #include "TestHostWindow.h"
 #include "View.h"
 #include "Window.h"
+#include "ZoomView.h"
 
 // Xlib last: its macros (None, Bool, Status) would reach into the headers above.
 #include <X11/Xlib.h>
@@ -703,5 +704,332 @@ TEST(RedrawWindow, AnExposeOrAPressAfterAFramesPaintIsPaintedAtTheNextFrameAndNo
     f.child->SetFrameCallback(nullptr);
     std::string why;
     EXPECT_TRUE(f.ScreenIsAWholePaint(why)) << why;
+}
+
+// ---- moving the kept pixels (View::MovePixels) ---------------------------------------------------------------------
+// A timeline's lanes scrolled a few pixels a frame in a real window: the raster's pixels moved after the server has
+// read the last frame and before the list is painted, the moved area put on screen with the frame; each frame read
+// back off the server is a whole paint's bytes, at whole and fractional scales and interface zooms, left and right,
+// with requests pending at the move, and across a resize. The scene is plain rectangles, on whole pixels and, at a
+// fractional scale or zoom, inside them: the lanes' sides fall inside a pixel, so the half pixel at a scaled edge is
+// painted and not moved. Their top and bottom lie on whole pixels at every scale here: where a view's edge inside a
+// pixel is crossed by an edge drawn inside the view (the playhead), Skia draws the pixel where they cross a level off
+// a whole paint's under a clip one pixel from that edge - a plain request does it too, with no move (redraw.md, "What
+// is not promised").
+
+/** A timeline's lanes: clips scrolled by whole pixels of the lanes, and a playhead standing at one column. */
+class Lanes final : public view::View
+{
+  public:
+    int scroll{0};    ///< how far the clips have scrolled left, in the lanes' pixels
+    int playhead{57}; ///< the playhead's column, in the lanes' pixels
+    int lit{-1};      ///< the clip drawn lit; none where negative
+
+    void Paint(gfx::Canvas &c) override
+    {
+        c.SetColor(Color(0xff303438u));
+        c.FillRect(LocalBounds());
+        static constexpr std::uint32_t kClips[] = {0xffc08040u, 0xff40c080u, 0xff4080c0u, 0xffc0c040u, 0xff8040c0u};
+        for (int clip = 0; clip < 60; ++clip)
+        {
+            c.SetColor(Color(clip == lit ? 0xffffffffu : kClips[clip % 5]));
+            c.FillRect(ClipPlace(clip));
+        }
+        c.SetColor(Color(0xffff4040u));
+        c.FillRect(RectI{playhead, 0, 2, height()});
+    }
+
+    RectI ClipPlace(int clip) const
+    {
+        return RectI{clip * 13 - scroll, 4 + (clip % 3) * 21, 9, 17};
+    }
+
+    /** The clips scrolled `step` pixels left (right where negative): moved where the window takes it, with the
+        playhead asked for where it stands and where its pixels went; all painted again where it declines.
+        @return  true where the window took the move */
+    bool Scroll(int step)
+    {
+        const bool is_moved = MovePixels(LocalBounds(), gfx::PointF{static_cast<float>(-step), 0.0f});
+        scroll += step;
+        if (!is_moved)
+        {
+            Repaint();
+            return false;
+        }
+        Repaint({playhead, 0, 2, height()});
+        Repaint({playhead - step, 0, 2, height()});
+        return true;
+    }
+};
+
+/** An app's window at `scale` showing, through an interface zoom of `zoom`, the lanes with a toast over them. */
+class MoveFixture
+{
+  public:
+    MoveFixture(float scale_now, float zoom)
+        : scale(scale_now), root(kGround), content(0xff181818u), toast(0xffe0e0e0u), zoom_view(content, zoom),
+          top(600, 400)
+    {
+        content.SetBounds({180, 110});
+        lanes.SetBounds({7, 8, 151, 80}); // its sides inside a pixel at a fractional scale; top and bottom on one
+        toast.SetBounds({100, 60, 30, 12});
+        content.AddChild(lanes);
+        content.AddChild(toast);
+        zoom_view.SetBounds(gfx::RectF{3.0f, 4.0f, 180.0f * zoom, 110.0f * zoom}.SmallestIntegerContainer());
+        root.AddChild(zoom_view);
+    }
+
+    ~MoveFixture()
+    {
+        child.reset();
+        if (display != nullptr)
+        {
+            XCloseDisplay(display);
+        }
+    }
+
+    bool Start()
+    {
+        auto loop = std::make_unique<TurnedLoop>();
+        turns     = loop.get();
+        child     = window::CreateChildWindow(top.Parent(), root, kWidth, kHeight, scale, std::move(loop));
+        EXPECT_NE(child, nullptr);
+        if (child == nullptr)
+        {
+            return false;
+        }
+        top.Show(true);
+        display = XOpenDisplay(nullptr);
+        EXPECT_NE(display, nullptr);
+        EXPECT_TRUE(TurnUntil([&] { return child->IsVisibleOnScreen() && child->RedrawCountsNow().frames > 0; }));
+        Settle();
+        return display != nullptr;
+    }
+
+    bool TurnUntil(const std::function<bool()> &done)
+    {
+        for (int i = 0; i < 300 && !done(); ++i)
+        {
+            turns->Turn();
+        }
+        return done();
+    }
+
+    void Settle()
+    {
+        for (int quiet = 0; quiet < 15;)
+        {
+            const auto before = child->RedrawCountsNow().frames;
+            turns->Turn();
+            quiet = child->RedrawCountsNow().frames == before ? quiet + 1 : 0;
+        }
+    }
+
+    ::Window ChildWindow() const
+    {
+        ::Window   tree_root = 0, tree_parent = 0, *children = nullptr;
+        unsigned   count    = 0;
+        const auto toplevel = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(top.Parent()));
+        XQueryTree(display, toplevel, &tree_root, &tree_parent, &children, &count);
+        const ::Window found = count > 0 ? children[0] : 0;
+        if (children != nullptr)
+        {
+            XFree(children);
+        }
+        return found;
+    }
+
+    /** Whether the window on the server shows what a whole paint of the tree draws now at the window's scale, byte for
+        byte in each color channel. */
+    ::testing::AssertionResult ScreenIsAWholePaint() const
+    {
+        const RectI pixels = window::DevicePixels(root.LocalBounds(), scale);
+        SkBitmap    whole;
+        whole.allocPixels(SkImageInfo::MakeN32Premul(pixels.width(), pixels.height()));
+        whole.eraseColor(SK_ColorTRANSPARENT);
+        sk_sp<SkSurface> surface = SkSurfaces::WrapPixels(whole.info(), whole.getPixels(), whole.rowBytes());
+        const RectI      all[]   = {root.LocalBounds()};
+        window::PaintRectangles(*surface, const_cast<Plate &>(root), scale, all, false);
+        XSync(display, False);
+        XImage *screen = XGetImage(display, ChildWindow(), 0, 0, static_cast<unsigned>(pixels.width()),
+                                   static_cast<unsigned>(pixels.height()), AllPlanes, ZPixmap);
+        if (screen == nullptr)
+        {
+            return ::testing::AssertionFailure() << "the window could not be read";
+        }
+        for (int y = 0; y < pixels.height(); ++y)
+        {
+            for (int x = 0; x < pixels.width(); ++x)
+            {
+                const unsigned long got  = XGetPixel(screen, x, y) & 0xffffffUL;
+                const unsigned long want = static_cast<unsigned long>(whole.getColor(x, y)) & 0xffffffUL;
+                if (got != want)
+                {
+                    XDestroyImage(screen);
+                    return ::testing::AssertionFailure()
+                           << "pixel " << x << "," << y << " is " << std::hex << got << ", a whole paint's " << want;
+                }
+            }
+        }
+        XDestroyImage(screen);
+        return ::testing::AssertionSuccess();
+    }
+
+    float                                scale;
+    Plate                                root;
+    Plate                                content;
+    Lanes                                lanes;
+    Plate                                toast;
+    view::ZoomView                       zoom_view;
+    test::TestHostWindow                 top;
+    TurnedLoop                          *turns{nullptr};
+    std::unique_ptr<window::ChildWindow> child;
+    Display                             *display{nullptr};
+};
+
+/** A window scale, an interface zoom and a step that is a whole number of the window's pixels at both. */
+struct MoveCase
+{
+    float scale;
+    float zoom;
+    int   step;
+};
+
+const MoveCase kMoveCases[] = {{1.0f, 1.0f, 3}, {1.5f, 1.0f, 2}, {1.0f, 1.5f, 2}, {1.25f, 1.5f, 8}, {2.0f, 1.0f, 1}};
+
+std::string Named(const MoveCase &c)
+{
+    return "scale " + std::to_string(c.scale) + ", zoom " + std::to_string(c.zoom);
+}
+
+TEST(RedrawWindow, AMovedFrameOnTheScreenIsAWholePaintLeftAndRight)
+{
+    for (const MoveCase &c : kMoveCases)
+    {
+        MoveFixture f(c.scale, c.zoom);
+        START_OR_RETURN(f);
+        f.child->SetRedraw({window::Redraw::kRectangles, 0});
+        f.Settle();
+        const window::RedrawCounts start = f.child->RedrawCountsNow();
+        for (int frame = 0; frame < 10; ++frame)
+        {
+            ASSERT_TRUE(f.lanes.Scroll(frame < 5 ? c.step : -c.step)) << Named(c);
+            f.Settle();
+            ASSERT_TRUE(f.ScreenIsAWholePaint()) << Named(c) << ", frame " << frame;
+        }
+        const window::RedrawCounts after = f.child->RedrawCountsNow();
+        EXPECT_EQ(after.moves - start.moves, 10u) << Named(c);
+        EXPECT_GT(after.moved_pixels, start.moved_pixels) << Named(c);
+        const RectI window_pixels = window::DevicePixels(f.root.LocalBounds(), c.scale);
+        EXPECT_LT(after.pixels - start.pixels,
+                  10u * static_cast<std::uint64_t>(window_pixels.width() * window_pixels.height()) / 2u)
+            << "strips, the playhead and the toast painted, not the lanes: " << Named(c);
+    }
+}
+
+TEST(RedrawWindow, AMoveWithRequestsPendingIsAWholePaint)
+{
+    // A clip lit and the toast changed before the lanes move in the same frame: owed again where their pixels went,
+    // and where they are.
+    for (const MoveCase &c : {MoveCase{1.5f, 1.0f, 2}, MoveCase{1.0f, 1.5f, 2}, MoveCase{1.25f, 1.5f, 8}})
+    {
+        MoveFixture f(c.scale, c.zoom);
+        START_OR_RETURN(f);
+        f.child->SetRedraw({window::Redraw::kRectangles, 0});
+        f.Settle();
+        for (int frame = 0; frame < 4; ++frame)
+        {
+            f.lanes.lit = 3 + frame;
+            f.lanes.Repaint(f.lanes.ClipPlace(2 + frame));
+            f.lanes.Repaint(f.lanes.ClipPlace(3 + frame));
+            f.toast.SetColorValue(0xffe0e0e0u - static_cast<std::uint32_t>(frame) * 0x101010u);
+            f.toast.Repaint();
+            ASSERT_TRUE(f.lanes.Scroll(frame % 2 == 0 ? c.step : -2 * c.step)) << Named(c);
+            f.Settle();
+            ASSERT_TRUE(f.ScreenIsAWholePaint()) << Named(c) << ", frame " << frame;
+        }
+    }
+}
+
+TEST(RedrawWindow, AMoveFollowedByAResizeIsAWholePaint)
+{
+    MoveFixture f(1.0f, 1.5f);
+    START_OR_RETURN(f);
+    f.child->SetRedraw({window::Redraw::kRectangles, 0});
+    f.Settle();
+    // A move owed and the window resized before it is painted: the move is let go, the window painted whole.
+    window::RedrawCounts before = f.child->RedrawCountsNow();
+    ASSERT_TRUE(f.lanes.Scroll(2));
+    f.root.SetBounds({260, 170});
+    f.child->SetScale(1.5f);
+    f.scale = 1.5f;
+    f.Settle();
+    EXPECT_EQ(f.child->RedrawCountsNow().moves, before.moves) << "a whole paint moves nothing";
+    ASSERT_TRUE(f.ScreenIsAWholePaint()) << "the move owed, then the resize";
+    // A move painted, then a resize: the next frame is whole, and moves go on after it.
+    before = f.child->RedrawCountsNow();
+    ASSERT_TRUE(f.lanes.Scroll(4)) << "4 pixels of the lanes at 1.5 times 1.5 is 9 of the window's";
+    f.Settle();
+    EXPECT_EQ(f.child->RedrawCountsNow().moves, before.moves + 1);
+    f.root.SetBounds({240, 160});
+    f.child->SetScale(1.25f);
+    f.scale = 1.25f;
+    f.Settle();
+    ASSERT_TRUE(f.ScreenIsAWholePaint()) << "the move painted, then the resize";
+    ASSERT_TRUE(f.lanes.Scroll(-8)) << "8 pixels of the lanes at 1.5 times 1.25 is 15 of the window's";
+    f.Settle();
+    ASSERT_TRUE(f.ScreenIsAWholePaint()) << "a move after the resize";
+}
+
+TEST(RedrawWindow, AWindowNotAskedDeclinesAMoveAndPaintsAsBefore)
+{
+    MoveFixture f(1.0f, 1.0f);
+    START_OR_RETURN(f);
+    const window::RedrawCounts before = f.child->RedrawCountsNow();
+    EXPECT_FALSE(f.lanes.Scroll(3)) << "a window keeping one rectangle declines, and the lanes paint";
+    f.Settle();
+    const window::RedrawCounts after = f.child->RedrawCountsNow();
+    EXPECT_EQ(after.moves, 0u);
+    EXPECT_EQ(after.frames - before.frames, 1u);
+    ASSERT_TRUE(f.ScreenIsAWholePaint());
+    f.child->SetRedraw({window::Redraw::kRectangles, 0});
+    f.Settle();
+    EXPECT_FALSE(f.lanes.MovePixels(f.lanes.LocalBounds(), gfx::PointF{0.5f, 0.0f})) << "half a pixel";
+}
+
+TEST(RedrawWindow, TheOwnCheckHoldsEachMovedFrameToAWholePaint)
+{
+    MoveFixture f(1.5f, 1.0f);
+    START_OR_RETURN(f);
+    f.child->SetRedraw({window::Redraw::kRectangles, 1});
+    f.Settle();
+    for (int frame = 0; frame < 6; ++frame)
+    {
+        ASSERT_TRUE(f.lanes.Scroll(frame < 3 ? 2 : -2));
+        f.Settle();
+    }
+    const window::RedrawCounts counts = f.child->RedrawCountsNow();
+    EXPECT_EQ(counts.moves, 6u);
+    EXPECT_GE(counts.moved_checked_frames, 6u);
+    EXPECT_EQ(counts.moved_unlike_frames, 0u) << "the raster's moved pixels are a whole paint's";
+    EXPECT_EQ(counts.moved_most_levels, 0);
+    EXPECT_EQ(counts.unasked_frames, 0u) << "the move counts as asked for";
+}
+
+TEST(RedrawWindow, TheOwnCheckCountsAMovedFrameUnlikeAWholePaint)
+{
+    // The lanes move without asking for the playhead, which stands: its old pixels go with the move and smear.
+    MoveFixture f(1.0f, 1.0f);
+    START_OR_RETURN(f);
+    f.child->SetRedraw({window::Redraw::kRectangles, 1});
+    f.Settle();
+    ASSERT_TRUE(f.lanes.MovePixels(f.lanes.LocalBounds(), gfx::PointF{-6.0f, 0.0f}));
+    f.lanes.scroll += 6;
+    f.Settle();
+    const window::RedrawCounts counts = f.child->RedrawCountsNow();
+    EXPECT_GE(counts.moved_unlike_frames, 1u);
+    EXPECT_GT(counts.moved_most_levels, 30);
+    EXPECT_EQ(counts.last_moved_unlike, (RectI{3 + 7 + 57 - 6, 4 + 8, 8, 80}))
+        << "from the playhead's last pixels, moved 6 left, to where it stands and was not painted";
 }
 } // namespace

@@ -37,10 +37,12 @@
 #include <vector>
 
 #include "include/core/SkCanvas.h"
+#include "include/core/SkPixmap.h"
 #include "include/core/SkSurface.h"
 
 #include "DirtyRegion.h"
 #include "LocalFileOpening.h"
+#include "PixelMove.h"
 #include "Redraw.h"
 #include "RedrawCheck.h"
 #include "RegionPaint.h"
@@ -646,6 +648,36 @@ class LinuxSurface : public view::Host
         return redraw_ == Redraw::kRectangles;
     }
 
+    /** A view's pixels moved (View::MovePixels): owed at the next paint, where the raster's pixels of the area are
+        moved after the server has read the last frame and before the list is painted, and the area is put on screen
+        with the frame. What was owed inside the area is owed again where it went, and what came in, and the area's
+        edge pixels, are owed. Declined (false, nothing done) unless the window keeps a list of rectangles and draws on
+        the CPU raster where it can be seen, and where the move is not one PendingPixelMove takes.
+        @param root_area    the area, in design pixels, cut to what shows
+        @param root_offset  how far, in design pixels
+        @return             true where the move is owed */
+    bool MovePixels(gfx::RectF root_area, gfx::PointF root_offset) override
+    {
+        if (redraw_ != Redraw::kRectangles || gpu_ || !surface_ || (image_ == nullptr && !shared_.IsActive()) ||
+            !gate_.MayDraw())
+        {
+            return false;
+        }
+        const std::optional<PixelMove> move =
+            PixelMoveOf(root_area, root_offset, scale_, gfx::RectI{pixel_width_, pixel_height_});
+        if (!move || !pending_move_.Add(*move))
+        {
+            return false;
+        }
+        region_.Move(move->area, move->offset);
+        for (const gfx::RectI &pixels : PixelsToPaintAfter(*move))
+        {
+            region_.Add(pixels);
+        }
+        check_.Moved(move->touched, counts_);
+        return true;
+    }
+
     float TextWidth(const gfx::Font &font, std::string_view text) const override
     {
         return gfx::MeasureText(font, text);
@@ -945,8 +977,9 @@ class LinuxSurface : public view::Host
         {
             return false; // nobody can see it: what was invalidated stays in `region_` and is drawn as the window shows
         }
-        const gfx::RectI              window_area{pixel_width_, pixel_height_};
-        const std::vector<gfx::RectI> dirty = region_.Take(); // cut to the window
+        const gfx::RectI               window_area{pixel_width_, pixel_height_};
+        const std::vector<gfx::RectI>  dirty = region_.Take(); // cut to the window
+        const std::optional<PixelMove> move  = pending_move_.Take();
         if (dirty.empty() || !surface_ || (!gpu_ && image_ == nullptr && !shared_.IsActive()))
         {
             return false;
@@ -971,6 +1004,14 @@ class LinuxSurface : public view::Host
         if (shared_.WaitForCompletion())
         {
             ++counts_.completion_waits;
+        }
+        // A view's move (MovePixels) is made in the raster now, after the server's read of the last frame and before
+        // the list, which holds what came in, is painted over it.
+        const bool is_owed  = move && (move->offset.x != 0 || move->offset.y != 0);
+        const bool is_moved = is_owed && !gpu_ && MoveRaster(*move);
+        if (is_owed && !is_moved)
+        {
+            design.push_back(DesignPixelsCovering(move->touched, scale_)); // not moved, so painted
         }
         PaintRectangles(*surface_, root_, scale_, design, false);
         ++counts_.frames;
@@ -1009,6 +1050,10 @@ class LinuxSurface : public view::Host
         {
             puts_.push_back(ToPixels(rectangle).Intersection(window_area));
         }
+        if (is_moved)
+        {
+            puts_.push_back(move->area); // the moved pixels reach the screen with the frame, in the same copy
+        }
         if (shared_.IsActive())
         {
             for (std::size_t i = 0; i < puts_.size(); ++i)
@@ -1032,7 +1077,27 @@ class LinuxSurface : public view::Host
             ++counts_.one_copy_frames;
         }
         XFlush(display_);
-        check_.AfterPaint(root_, scale_, pixel_width_, pixel_height_, counts_);
+        SkPixmap kept;
+        check_.AfterPaint(root_, scale_, pixel_width_, pixel_height_, counts_,
+                          check_.Every() > 0 && surface_->peekPixels(&kept) ? &kept : nullptr);
+        return true;
+    }
+
+    /** The raster's pixels of a view's move moved in place, and counted.
+        @param move  the move, in window pixels
+        @return      true where the pixels were moved; false where the raster could not be reached */
+    bool MoveRaster(const PixelMove &move)
+    {
+        SkPixmap pixels;
+        if (!surface_->peekPixels(&pixels))
+        {
+            return false;
+        }
+        MoveKeptPixels(pixels, move);
+        const gfx::RectI filled = MovedPixels(move);
+        ++counts_.moves;
+        counts_.moved_pixels +=
+            static_cast<std::uint64_t>(filled.width()) * static_cast<std::uint64_t>(filled.height());
         return true;
     }
 
@@ -1042,6 +1107,7 @@ class LinuxSurface : public view::Host
     {
         region_.AddWhole();
         check_.Restart();
+        pending_move_.Clear(); // every pixel it would have moved is painted
     }
 
     /** How the window keeps what is to be painted again (ChildWindow::SetRedraw): the environment's word applied to
@@ -1053,6 +1119,7 @@ class LinuxSurface : public view::Host
     {
         const RedrawRequest chosen = ChosenRedraw(request, core::EnvironmentVariable(kRedrawEnvironmentVariable),
                                                   core::EnvironmentVariable(kRedrawCheckEnvironmentVariable));
+        check_.SetMovedLevelsAllowed(chosen.moved_levels_allowed); // what the check allows; nothing painted for it
         if (chosen.redraw == redraw_ && chosen.check_every == check_.Every())
         {
             return redraw_;
@@ -1324,6 +1391,7 @@ class LinuxSurface : public view::Host
                                         ///< bounding rectangle until the window is asked for a list
     Redraw            redraw_{Redraw::kBoundingRectangle}; ///< how it is kept (SetRedraw)
     RedrawCheck       check_;            ///< the window's own check of the views' requests, off until asked
+    PendingPixelMove  pending_move_;     ///< a view's move owed at the next paint (MovePixels)
     RedrawCounts      counts_;           ///< what has been painted
     std::uint64_t     painted_frame_{0}; ///< the connection's frame this surface last painted in; 0 for none yet
     bool              released_{false};  ///< true once Release ran: nothing of the surface reaches the display

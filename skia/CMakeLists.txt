@@ -179,6 +179,14 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
     target_link_libraries(reckless_redraw_check_test PRIVATE reckless_gfx_skia reckless_window_headers reckless_warnings
                                                              GTest::gtest_main)
     add_test(NAME redraw_check COMMAND reckless_redraw_check_test)
+
+    # A view's move of its kept pixels (View::MovePixels, window/PixelMove.h), with no window: the move in a surface's
+    # pixels, and a RetainedPicture scrolled left and right at whole and fractional scales and interface zooms, each
+    # moved frame the same bytes as a whole paint.
+    add_executable(reckless_pixel_move_test tests/test_pixel_move.cpp)
+    target_link_libraries(reckless_pixel_move_test PRIVATE reckless_gfx_skia reckless_window_headers reckless_warnings
+                                                           GTest::gtest_main)
+    add_test(NAME pixel_move COMMAND reckless_pixel_move_test)
 endif()
 
 # The child window that shows a panel in a host's window on Skia (window/: an NSView on macOS, an HWND on Windows, an
