@@ -113,6 +113,39 @@ class DirtyRegion
         Add(bounds_);
     }
 
+    /** The pixels inside `area` moved by `offset` (View::MovePixels): what is owed there is owed where it went too.
+        The part of each rectangle that lies in the area is added again at its new place, cut to the area, and every
+        rectangle is kept where it is, for a request made before the move and one made after it alike. Nothing is
+        owed outside the area that was not before. With one rectangle, the moved part joins the one.
+        @param area    the pixels that moved, in the region's units
+        @param offset  how far, in the region's units */
+    void Move(gfx::RectI area, gfx::PointI offset)
+    {
+        std::vector<gfx::RectI> moved;
+        for (const gfx::RectI &held : list_)
+        {
+            const gfx::RectI part = held.Intersection(area);
+            if (!part.IsEmpty())
+            {
+                moved.push_back(part.Translated(offset).Intersection(area));
+            }
+        }
+        for (const gfx::RectI &went : moved)
+        {
+            if (!went.IsEmpty())
+            {
+                Add(went);
+            }
+        }
+    }
+
+    /** @return the rectangles held now, uncut, in the order kept: for a surface that keeps the list in other units than
+                its pixels (RetainedPicture) to move it */
+    [[nodiscard]] const std::vector<gfx::RectI> &Rectangles() const noexcept
+    {
+        return list_;
+    }
+
     /** @return true when nothing is to be painted again */
     [[nodiscard]] bool IsEmpty() const noexcept
     {

@@ -195,6 +195,22 @@ class Host
         return false;
     }
 
+    /** A view's word that what it drew in `root_area` has moved by `root_offset` (View::MovePixels): the host may move
+        the pixels it kept of the area instead of painting them again, and then asks itself for what came into the
+        area and for the edges it could not move (docs/window/redraw.md, "Moving kept pixels"). **The default
+        declines**, and so does every host that has not been asked to keep a list of rectangles: the caller then
+        paints, as it would have.
+        @param root_area    the area whose pixels moved, in the root's coordinates, in pixels, cut to what shows
+        @param root_offset  how far they moved, in the root's pixels; a host moves only whole pixels of its surface
+        @return             true where the host will move the kept pixels at its next paint; false where it will not,
+                            and then nothing was done */
+    virtual bool MovePixels(gfx::RectF root_area, gfx::PointF root_offset)
+    {
+        (void)root_area;
+        (void)root_offset;
+        return false;
+    }
+
     /** The pointer's shape, as the view under it asks.
         @param cursor  the shape */
     virtual void SetCursor(Cursor cursor)
@@ -705,6 +721,33 @@ class View
         }
     }
 
+    /**
+        Says that what this view drew in `area` has moved by `offset`, and asks the window to move the pixels it kept
+        of the area instead of painting them again (docs/window/redraw.md, "Moving kept pixels"): a timeline scrolled
+        by a few pixels a frame then paints only the strip that comes in.
+
+        The area is cut to the view's bounds, then to each parent's, as a request to paint is. Where the host takes the
+        move, the window moves the area's pixels by `offset` at its next paint and asks for what came into the area and
+        for the edges it could not move whole; what was already owed inside the area is owed again where it moved to;
+        and every view painted after this one (its later siblings, and each parent's) that crosses the area is asked
+        for where it stands and for where its pixels went, since it does not move. What stands still inside this view
+        (a playhead over moving lanes), and anything a parent draws over its children (PaintOverChildren) across the
+        area, is the caller's to ask for after the call. What lies under the view moves with it: a view that does not
+        cover its area moves its parent's ground too.
+
+        **It declines** wherever the host keeps no list of rectangles (Host::MovePixels, whose default declines: a
+        window that was not asked for a list, a popup, a window drawing on the GPU, and every platform but Linux), where
+        the offset is not a whole number of the window's pixels, where another area was moved since the window last
+        painted (one area a frame; the same area again adds its offset), and where the view or a parent is hidden. A
+        decline does nothing: the caller paints the area again (Repaint), as it would have.
+        @param area    the part of the view whose drawing moved, in the view's coordinates, in pixels
+        @param offset  how far it moved, in the view's pixels: a whole number of the window's pixels
+        @return        true where the window will move the pixels; false where it declined, and then nothing was done */
+    bool MovePixels(gfx::RectI area, gfx::PointF offset)
+    {
+        return MovePixelsOf(area.ToFloat(), offset);
+    }
+
     std::string tooltip; ///< the text a tooltip shows while the pointer rests on the view; empty for none
 
     /** Whether the view hears presses of the middle button (MouseEvent::middle, MouseButton::kMiddle): a drag-scroll
@@ -979,7 +1022,85 @@ class View
     {
     }
 
+  protected:
+    /** MovePixels with an area that need not lie on whole pixels: what a view that shows another tree at a scale
+        (ZoomView) hands on of its content's move, scaled.
+        @param area    the part of the view whose drawing moved, in the view's coordinates, in pixels
+        @param offset  how far it moved, in the view's pixels
+        @return        true where the window will move the pixels; false where it declined, and then nothing was done */
+    bool MovePixelsOf(gfx::RectF area, gfx::PointF offset)
+    {
+        if (!visible_)
+        {
+            return false;
+        }
+        for (const View *v = this; v->parent_ != nullptr; v = v->parent_)
+        {
+            if (!v->parent_->visible_)
+            {
+                return false;
+            }
+        }
+        Host *h = host();
+        if (h == nullptr)
+        {
+            return false;
+        }
+        // Cut to what shows: the view's own bounds, which clip all it draws, then each parent's, as a request is.
+        const gfx::RectF own = area.Intersection(LocalBounds().ToFloat());
+        gfx::RectF       cut = own;
+        for (const View *v = this; v->parent_ != nullptr && !cut.IsEmpty(); v = v->parent_)
+        {
+            cut = cut.Translated(v->bounds_.TopLeft().ToFloat()).Intersection(v->parent_->LocalBounds().ToFloat());
+        }
+        if (cut.IsEmpty() || !h->MovePixels(cut, offset))
+        {
+            return false;
+        }
+        RepaintWhatStandsOver(own, offset);
+        return true;
+    }
+
   private:
+    /** After a move the host took, every view painted after this one - its later siblings, and each parent's - that
+        crosses the moved area asked for where it stands and for where its pixels went: it does not move, and the
+        window moved its last frame's pixels with the rest.
+        @param area    the area moved, in this view's coordinates, cut to its bounds
+        @param offset  how far its pixels moved, in pixels */
+    void RepaintWhatStandsOver(gfx::RectF area, gfx::PointF offset)
+    {
+        for (const View *v = this; v->parent_ != nullptr; v = v->parent_)
+        {
+            View *const parent = v->parent_;
+            area = area.Translated(v->bounds_.TopLeft().ToFloat()).Intersection(parent->LocalBounds().ToFloat());
+            if (area.IsEmpty())
+            {
+                return;
+            }
+            const auto &siblings = parent->children_;
+            auto        later    = std::find(siblings.begin(), siblings.end(), v);
+            for (later = later == siblings.end() ? later : later + 1; later != siblings.end(); ++later)
+            {
+                const View &over = **later;
+                if (!over.visible_ || over.transparency_ == 255)
+                {
+                    continue;
+                }
+                const gfx::RectF stands = area.Intersection(over.bounds_.ToFloat());
+                if (stands.IsEmpty())
+                {
+                    continue;
+                }
+                parent->Repaint(stands.SmallestIntegerContainer());
+                const gfx::RectF went = stands.Translated(offset).Intersection(area);
+                if (!went.IsEmpty())
+                {
+                    parent->Repaint(went.SmallestIntegerContainer());
+                }
+            }
+        }
+    }
+
     gfx::RectI          bounds_{};                  ///< the view's rectangle in its parent's coordinates
     View               *parent_{nullptr};           ///< the view this one is a child of; null for a root
     std::vector<View *> children_;                  ///< the children, back to front; not owned

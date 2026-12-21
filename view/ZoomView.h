@@ -118,6 +118,13 @@ class ZoomView final : public View, private Host
 
     PointerWatch watch; ///< hears each mouse event this view takes, before the content does; empty for none
 
+    /** View::MovePixels, for this view's own drawing: named here because the content's half (Host::MovePixels, which
+        a view of the content reaches) would hide it.
+        @param area    the part of this view whose drawing moved, in its coordinates, in pixels
+        @param offset  how far it moved, in its pixels
+        @return        true where the window will move the pixels; false where it declined */
+    using View::MovePixels;
+
     // ---- View ------------------------------------------------------------------------------------------------------
 
     /** The content, under the zoom, clipped to its own bounds.
@@ -297,6 +304,18 @@ class ZoomView final : public View, private Host
     {
         const Host *h = host();
         return h != nullptr && h->DoesClipInvalidations();
+    }
+
+    /** A view of the content moved its pixels: the area and the offset scaled to this view's pixels and handed on as
+        this view's own move, which the window takes or declines (View::MovePixels). The area is not rounded: the
+        window moves only the pixels it covers whole, and paints its edges.
+        @param area    the area moved, in the content's coordinates, in pixels, cut to what shows of the content
+        @param offset  how far, in the content's pixels
+        @return        what the window answers; false in no window */
+    bool MovePixels(gfx::RectF area, gfx::PointF offset) override
+    {
+        const gfx::RectF scaled{area.x() * zoom_, area.y() * zoom_, area.width() * zoom_, area.height() * zoom_};
+        return MovePixelsOf(scaled, gfx::PointF{offset.x * zoom_, offset.y * zoom_});
     }
 
     /** A popup of the content's: its content shown at this zoom (ZoomedPopup) in a popup of the window's.
