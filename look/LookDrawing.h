@@ -273,6 +273,34 @@ gfx::RectI LampStrip(gfx::RectI header) noexcept;
     @param rim     the hairline's color */
 void DrawLamp(gfx::Canvas &, gfx::RectI header, double glow, gfx::Color accent, gfx::Color rim);
 
+/** What a legible lamp (DrawLegibleLamp, DrawLegibleLedCell) takes from its product: the numbers are the product's, the
+    toolkit has no default for any of them. */
+struct LegibleLampStyle
+{
+    double     unlit_value; ///< the HSV value, 0 to 1, of the unlit fill: the accent's hue and saturation, nearly black
+    gfx::Color rim_light;   ///< the outer, light hairline, drawn first so a dark panel reads it
+    gfx::Color rim_dark;    ///< the inner, dark hairline, drawn over the light one so a light panel reads it
+    std::optional<gfx::Color> lit_center; ///< a bright center that fades in with the glow, or none
+};
+
+/** A color at an HSV value, its hue and saturation kept (every channel scaled so the largest is `value`; black has
+    no hue and stays a gray of that value). Opaque, whatever the alpha of `color`.
+    @param color  the color whose hue and saturation are kept
+    @param value  the new HSV value, 0 to 1, clamped
+    @return       the color at that value */
+gfx::Color WithHsvValue(gfx::Color color, double value) noexcept;
+
+/** The header lamp drawn to read by brightness alone, for a product that opts in: the same jewel, strip and halo as
+    DrawLamp, but the lit fill is `accent`'s hue and saturation at HSV value 1, the unlit fill the same hue at
+    `style.unlit_value`, opaque (not alpha over the panel), the glow blending between them; the rim is two strokes, a
+    light hairline outside a dark one, so it reads on a light panel and on a dark one; and, if the style has one, a
+    bright center fades in with the glow. DrawLamp is unchanged for everyone else.
+    @param header  the header's bounds, in design pixels
+    @param glow    the lamp's brightness, 0 to 1, clamped
+    @param accent  the lamp's hue and saturation
+    @param style   the product's unlit value, rim pair and center */
+void DrawLegibleLamp(gfx::Canvas &, gfx::RectI header, double glow, gfx::Color accent, const LegibleLampStyle &style);
+
 /** The indicators' floor in a header cell, `tube_height` under a 3 px gap at the cell's top: a tube stands on it and
     a lens sits on it, and every caption row starts kIndicatorCaptionGap under it - one line of captions across a
     header's cells whatever each holds.
@@ -294,6 +322,18 @@ float IndicatorFloor(gfx::RectI cell, int tube_height = kTubeHeight) noexcept;
     @param tube_height  the height of the tubes in the neighboring cells, in design pixels, for the floor */
 void DrawLedCell(gfx::Canvas &, gfx::RectI cell, std::string_view caption, gfx::Color lit, double glow,
                  int tube_height = kTubeHeight);
+
+/** DrawLedCell for a product that opts in to the legible style (DrawLegibleLamp): the same lens, halo and caption, but
+    a flat opaque fill from `lit`'s hue at `style.unlit_value` to the same hue at value 1 as `glow` rises, the
+   two-stroke rim, and the style's bright center if it has one.
+    @param cell         the LED's cell, one kLedCell wide, in design pixels
+    @param caption      the caption under the floor
+    @param lit          the lens's hue and saturation
+    @param glow         the LED's brightness, 0 to 1, clamped
+    @param style        the product's unlit value, rim pair and center
+    @param tube_height  the height of the tubes in the neighboring cells, in design pixels, for the floor */
+void DrawLegibleLedCell(gfx::Canvas &, gfx::RectI cell, std::string_view caption, gfx::Color lit, double glow,
+                        const LegibleLampStyle &style, int tube_height = kTubeHeight);
 
 /** A clip indicator drawn as its tube in a cell - a gain stage's a 12AX7, a power stage's an EL34 (TubeGlyph) -
     glowing as the stage is driven hard, with clear glass the glow shines through: the tube standing on the floor

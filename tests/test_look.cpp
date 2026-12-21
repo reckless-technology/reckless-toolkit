@@ -795,6 +795,85 @@ TEST(LookLamp, TheJewelSitsInTheStripClearOfTheScrewAndGlowsWithItsArgument)
     }
 }
 
+TEST(LookLamp, TheHsvValueKeepsHueAndSaturation)
+{
+    EXPECT_EQ(look::WithHsvValue(gfx::Color{0xff402010}, 1.0), gfx::Color{0xffff8040})
+        << "scaled until the largest is full";
+    EXPECT_EQ(look::WithHsvValue(gfx::Color{0xffe0a038}, 0.5), gfx::Color::FromRgb(0x80, 0x5b, 0x20));
+    EXPECT_EQ(look::WithHsvValue(gfx::Color{0x80ff8000}, 1.0).alpha(), 0xff) << "opaque whatever the input's alpha";
+    EXPECT_EQ(look::WithHsvValue(gfx::Color{0xff000000}, 0.5), gfx::Color::FromRgb(128, 128, 128))
+        << "black has no hue";
+}
+
+TEST(LookLamp, TheLegibleLampIsOpaqueDarkUnlitFullValueLitAndRimmedTwice)
+{
+    const gfx::RectI             header{0, 0, 400, look::kHeaderHeight};
+    const gfx::RectF             jewel{324.0f, 16.0f, 30.0f, 26.0f};
+    const gfx::Color             accent{0xff5e2903};
+    const look::LegibleLampStyle style{0.10, gfx::Color{0xffd0d0d0}, gfx::Color{0xff101010}, gfx::Color{0xffffffe0}};
+    const gfx::Color             full = look::WithHsvValue(accent, 1.0);
+    const gfx::Color             dim  = look::WithHsvValue(accent, 0.10);
+    EXPECT_EQ(dim.alpha(), 0xff);
+
+    {
+        RecordingCanvas c;
+        look::DrawLegibleLamp(c, header, 0.0, accent, style);
+        const auto fills = c.Of("FillEllipse");
+        ASSERT_EQ(fills.size(), 2u) << "the halo and the jewel: no center while unlit";
+        EXPECT_TRUE(Near(fills[0].rect, jewel.Expanded(3.0f))) << "the halo kept";
+        EXPECT_EQ(fills[0].color, full.WithAlpha(0.10f));
+        EXPECT_TRUE(Near(fills[1].rect, jewel));
+        EXPECT_EQ(fills[1].color, dim) << "unlit: the same hue, nearly black, opaque";
+        const auto rims = c.Of("DrawEllipse");
+        ASSERT_EQ(rims.size(), 2u);
+        EXPECT_EQ(rims[0].color, style.rim_light) << "the light hairline first, outside";
+        EXPECT_TRUE(Near(rims[0].rect, jewel.Expanded(1.0f)));
+        EXPECT_EQ(rims[1].color, style.rim_dark) << "the dark one over it, on the edge";
+        EXPECT_TRUE(Near(rims[1].rect, jewel));
+    }
+    {
+        RecordingCanvas c;
+        look::DrawLegibleLamp(c, header, 1.0, accent, style);
+        const auto fills = c.Of("FillEllipse");
+        ASSERT_EQ(fills.size(), 3u) << "the halo, the jewel and the bright center";
+        EXPECT_TRUE(Near(fills[0].rect, jewel.Expanded(12.0f)));
+        EXPECT_EQ(fills[1].color, full) << "lit: the hue at full value";
+        EXPECT_EQ(fills[2].color, gfx::Color{0xffffffe0}.WithAlpha(1.0f));
+        EXPECT_TRUE(Near(fills[2].rect, gfx::RectF(10.0f, 26.0f / 3.0f).WithCentre(jewel.Centre())));
+    }
+    {
+        RecordingCanvas c;
+        look::DrawLegibleLamp(c, header, 0.5, accent, style);
+        EXPECT_EQ(c.Of("FillEllipse")[1].color, dim.InterpolatedWith(full, 0.5f)) << "the glow blends the two";
+    }
+    {
+        RecordingCanvas              c;
+        const look::LegibleLampStyle plain{0.10, style.rim_light, style.rim_dark, std::nullopt};
+        look::DrawLegibleLamp(c, header, 1.0, accent, plain);
+        EXPECT_EQ(c.Of("FillEllipse").size(), 2u) << "no center when the product gives none";
+    }
+}
+
+TEST(LookLamp, TheLegibleLensIsTheLedCellInTheLegibleStyle)
+{
+    const gfx::RectI             cell{0, 0, look::kLedCell, 58};
+    const gfx::Color             hue{0xff40c060};
+    const look::LegibleLampStyle style{0.10, gfx::Color{0xffd0d0d0}, gfx::Color{0xff101010}, std::nullopt};
+    RecordingCanvas              dark;
+    look::DrawLegibleLedCell(dark, cell, "GATE", hue, 0.0, style);
+    ASSERT_EQ(dark.Of("FillEllipse").size(), 1u) << "unlit, no halo";
+    EXPECT_EQ(dark.Of("FillEllipse")[0].color, look::WithHsvValue(hue, 0.10));
+    EXPECT_FALSE(dark.Of("FillEllipse")[0].is_gradient);
+    ASSERT_EQ(dark.Of("DrawEllipse").size(), 2u);
+    EXPECT_EQ(dark.Of("DrawEllipse")[0].color, style.rim_light);
+    EXPECT_EQ(dark.Of("DrawEllipse")[1].color, style.rim_dark);
+    ASSERT_EQ(dark.Of("DrawText").size(), 1u);
+    RecordingCanvas lit;
+    look::DrawLegibleLedCell(lit, cell, "GATE", hue, 1.0, style);
+    ASSERT_EQ(lit.Of("FillEllipse").size(), 2u) << "a halo behind the lens";
+    EXPECT_EQ(lit.Of("FillEllipse")[1].color, look::WithHsvValue(hue, 1.0));
+}
+
 TEST(LookIndicators, TheLensSitsOnTheFloorWithItsCaptionUnderIt)
 {
     const gfx::RectI cell{0, 0, look::kLedCell, 58};

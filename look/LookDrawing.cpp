@@ -424,6 +424,60 @@ void DrawLamp(gfx::Canvas &c, gfx::RectI header, double glow, gfx::Color accent,
     c.DrawEllipse(lamp, 1.0f);
 }
 
+gfx::Color WithHsvValue(gfx::Color color, double value) noexcept
+{
+    const double target  = std::clamp(value, 0.0, 1.0) * 255.0;
+    const double largest = std::max({color.red(), color.green(), color.blue()});
+    const auto   scaled  = [&](std::uint8_t channel) {
+        return static_cast<std::uint8_t>(std::lround(largest > 0.0 ? channel * target / largest : target));
+    };
+    return gfx::Color::FromRgb(scaled(color.red()), scaled(color.green()), scaled(color.blue()));
+}
+
+namespace
+{
+/** The two-stroke rim round `shape`: the light hairline just outside, the dark one on its edge.
+    @param c      the canvas
+    @param shape  the ellipse's bounds
+    @param style  the rim pair */
+void DrawLegibleRim(gfx::Canvas &c, gfx::RectF shape, const LegibleLampStyle &style)
+{
+    c.SetColor(style.rim_light);
+    c.DrawEllipse(shape.Expanded(1.0f), 1.0f);
+    c.SetColor(style.rim_dark);
+    c.DrawEllipse(shape, 1.0f);
+}
+
+/** The bright center of a lit lamp: a third of its size, its alpha following the glow.
+    @param c      the canvas
+    @param shape  the ellipse's bounds
+    @param style  the style, whose center may be none
+    @param glow   the glow, 0 to 1 */
+void DrawLegibleCenter(gfx::Canvas &c, gfx::RectF shape, const LegibleLampStyle &style, float glow)
+{
+    if (style.lit_center && glow > 0.0f)
+    {
+        c.SetColor(style.lit_center->WithAlpha(glow));
+        c.FillEllipse(gfx::RectF(shape.width() / 3.0f, shape.height() / 3.0f).WithCentre(shape.Centre()));
+    }
+}
+} // namespace
+
+void DrawLegibleLamp(gfx::Canvas &c, gfx::RectI header, double glow, gfx::Color accent, const LegibleLampStyle &style)
+{
+    // The same jewel as DrawLamp: trimmed off the right edge so the glow stays clear of the corner screw.
+    const auto  lamp = LampStrip(header).WithTrimmedRight(28).ToFloat().Reduced(18.0f, 16.0f);
+    const float lit  = static_cast<float>(std::clamp(glow, 0.0, 1.0));
+    const auto  full = WithHsvValue(accent, 1.0);
+
+    c.SetColor(full.WithAlpha(0.10f + 0.35f * lit));
+    c.FillEllipse(lamp.Expanded(9.0f * lit + 3.0f));
+    c.SetColor(WithHsvValue(accent, style.unlit_value).InterpolatedWith(full, lit));
+    c.FillEllipse(lamp);
+    DrawLegibleCenter(c, lamp, style, lit);
+    DrawLegibleRim(c, lamp, style);
+}
+
 // ---- The indicators --------------------------------------------------------------------------------------------
 
 float IndicatorFloor(gfx::RectI cell, int tube_height) noexcept
@@ -457,6 +511,26 @@ void DrawLedCell(gfx::Canvas &c, gfx::RectI cell, std::string_view caption, gfx:
     c.FillEllipse(led);
     c.SetColor(colors::kLensRim);
     c.DrawEllipse(led.Expanded(1.0f), 1.5f);
+    DrawIndicatorCaption(c, cell, static_cast<int>(floor) + kIndicatorCaptionGap, caption);
+}
+
+void DrawLegibleLedCell(gfx::Canvas &c, gfx::RectI cell, std::string_view caption, gfx::Color lit, double glow,
+                        const LegibleLampStyle &style, int tube_height)
+{
+    const float lit_amount = static_cast<float>(std::clamp(glow, 0.0, 1.0));
+    const float floor      = IndicatorFloor(cell, tube_height);
+    const auto  led =
+        gfx::RectF(kLensSize, kLensSize).WithCentre({cell.ToFloat().CentreX(), floor - 1.0f - 0.5f * kLensSize});
+    const auto full = WithHsvValue(lit, 1.0);
+    if (lit_amount > 0.0f)
+    {
+        c.SetColor(full.WithAlpha(0.35f * lit_amount));
+        c.FillEllipse(led.Expanded(3.0f + 3.0f * lit_amount));
+    }
+    c.SetColor(WithHsvValue(lit, style.unlit_value).InterpolatedWith(full, lit_amount));
+    c.FillEllipse(led);
+    DrawLegibleCenter(c, led, style, lit_amount);
+    DrawLegibleRim(c, led, style);
     DrawIndicatorCaption(c, cell, static_cast<int>(floor) + kIndicatorCaptionGap, caption);
 }
 
