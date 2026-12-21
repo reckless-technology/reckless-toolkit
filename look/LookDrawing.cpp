@@ -436,16 +436,17 @@ gfx::Color WithHsvValue(gfx::Color color, double value) noexcept
 
 namespace
 {
-/** The two-stroke rim round `shape`: the light hairline just outside, the dark one on its edge.
+/** The two-stroke rim round `shape`: two one-pixel strokes abutting on its edge, the light one just outside and the
+    dark one just inside, so each stays a whole pixel wide where the edge falls on a pixel boundary.
     @param c      the canvas
     @param shape  the ellipse's bounds
     @param style  the rim pair */
 void DrawLegibleRim(gfx::Canvas &c, gfx::RectF shape, const LegibleLampStyle &style)
 {
     c.SetColor(style.rim_light);
-    c.DrawEllipse(shape.Expanded(1.0f), 1.0f);
+    c.DrawEllipse(shape.Expanded(0.5f), 1.0f);
     c.SetColor(style.rim_dark);
-    c.DrawEllipse(shape, 1.0f);
+    c.DrawEllipse(shape.Expanded(-0.5f), 1.0f);
 }
 
 /** The bright center of a lit lamp: a third of its size, its alpha following the glow.
