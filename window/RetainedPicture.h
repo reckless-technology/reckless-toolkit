@@ -3,15 +3,18 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "include/core/SkBitmap.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkPixmap.h"
 #include "include/core/SkSurface.h"
 
 #include "DirtyRegion.h"
 #include "Geometry.h"
+#include "PixelMove.h"
 #include "Redraw.h"
 #include "RegionPaint.h"
 #include "View.h"
@@ -26,6 +29,10 @@ namespace reckless::window
     A suite's host forwards its Invalidate to this and answers view::Host::DoesClipInvalidations true, so the requests
     reach it as a window that keeps a list is given them. The region it keeps is in the root's coordinates, so what is
     painted is DevicePixels() of each of its rectangles. The root's size is read when the picture is made.
+
+    **It moves its pixels as a window does** (View::MovePixels): a host that forwards view::Host::MovePixels to
+    MovePixels has the image's pixels moved at the next Paint, before the list is painted, with what came in asked for;
+    so a suite holds a moved picture to a whole paint (WholePaint) as a window's frame would be.
 */
 class RetainedPicture
 {
@@ -62,13 +69,72 @@ class RetainedPicture
         region_.Add(cut);
     }
 
-    /** The list painted, as a window paints it, and emptied.
-        @return  this paint's counts: one frame, its rectangles and the pixels they cover; all zero when nothing was
-                 owed */
+    /** What a view drew in `root_area` moved by `root_offset` (view::Host::MovePixels): the image's pixels moved at the
+        next Paint, as a window that keeps a list moves its own. What was owed inside the area is owed again where it
+        went (DirtyRegion::Move); what came in, and the edges the area shares with what is round it, are asked for; and
+        the whole area counts as asked for, for UnaskedChanges.
+        @param root_area    the area, in the root's coordinates, in pixels, cut to what shows
+        @param root_offset  how far, in the root's pixels
+        @return             true where the move is owed; false, with nothing done, where a window would decline: a
+                            picture kept on one rectangle, an offset that is not a whole number of image pixels, an
+                            area that covers no image pixel whole, or another area moved since the last Paint */
+    bool MovePixels(gfx::RectF root_area, gfx::PointF root_offset)
+    {
+        if (region_.MostRectangles() == 1)
+        {
+            return false;
+        }
+        const std::optional<PixelMove> move = PixelMoveOf(root_area, root_offset, scale_, ImageArea());
+        if (!move || !pending_move_.Add(*move))
+        {
+            return false;
+        }
+        // The list is in the root's coordinates and the move in the image's pixels: what is owed is moved as pixels
+        // and owed again as the design pixels that cover them, which paints the same pixels or more.
+        std::vector<gfx::RectI> owed;
+        for (const gfx::RectI &held : region_.Rectangles())
+        {
+            const gfx::RectI part = DevicePixels(held, scale_).Intersection(move->area);
+            if (!part.IsEmpty())
+            {
+                owed.push_back(part.Translated(move->offset).Intersection(move->area));
+            }
+        }
+        for (const gfx::RectI &pixels : PixelsToPaintAfter(*move))
+        {
+            owed.push_back(pixels);
+        }
+        for (const gfx::RectI &pixels : owed)
+        {
+            if (!pixels.IsEmpty())
+            {
+                region_.Add(DesignPixelsCovering(pixels, scale_));
+            }
+        }
+        asked_.push_back(DesignPixelsCovering(move->touched, scale_).Intersection(root_area_));
+        return true;
+    }
+
+    /** The move owed and the list painted, as a window paints them, and both emptied.
+        @return  this paint's counts: one frame, its rectangles and the pixels they cover, and the move with the pixels
+                 it filled; all zero when nothing was owed */
     RedrawCounts Paint()
     {
-        RedrawCounts counts;
-        const auto   rectangles = region_.Take();
+        RedrawCounts                   counts;
+        const std::optional<PixelMove> move       = pending_move_.Take();
+        const auto                     rectangles = region_.Take();
+        if (move && (move->offset.x != 0 || move->offset.y != 0))
+        {
+            SkPixmap pixels;
+            if (image_.peekPixels(&pixels))
+            {
+                MoveKeptPixels(pixels, *move);
+                const gfx::RectI filled = MovedPixels(*move);
+                counts.moves            = 1;
+                counts.moved_pixels =
+                    static_cast<std::uint64_t>(filled.width()) * static_cast<std::uint64_t>(filled.height());
+            }
+        }
         if (rectangles.empty())
         {
             return counts;
@@ -94,15 +160,8 @@ class RetainedPicture
                  empty when every change was asked for */
     [[nodiscard]] std::vector<gfx::RectI> UnaskedChanges()
     {
-        const gfx::RectI area = ImageArea();
-        SkBitmap         now;
-        now.allocPixels(image_.info());
-        now.eraseColor(SK_ColorTRANSPARENT);
-        {
-            sk_sp<SkSurface> whole        = SkSurfaces::WrapPixels(now.info(), now.getPixels(), now.rowBytes());
-            const gfx::RectI everything[] = {root_area_};
-            PaintRectangles(*whole, root_, scale_, everything, false);
-        }
+        const gfx::RectI        area = ImageArea();
+        const SkBitmap          now  = WholePaint();
         std::vector<gfx::RectI> unasked;
         if (has_whole_)
         {
@@ -147,6 +206,20 @@ class RetainedPicture
         return unasked;
     }
 
+    /** The whole tree painted afresh into an image of its own, the picture's size and scale: what the picture must hold
+        after any paint, moved or not, where every view asked for what it changed.
+        @return  the whole paint, premultiplied N32 pixels */
+    [[nodiscard]] SkBitmap WholePaint() const
+    {
+        SkBitmap now;
+        now.allocPixels(image_.info());
+        now.eraseColor(SK_ColorTRANSPARENT);
+        sk_sp<SkSurface> whole        = SkSurfaces::WrapPixels(now.info(), now.getPixels(), now.rowBytes());
+        const gfx::RectI everything[] = {root_area_};
+        PaintRectangles(*whole, root_, scale_, everything, false);
+        return now;
+    }
+
     /** Fill every pixel of the image with one color, for a suite's sentinel: a color no view draws, to find what a
         paint left alone.
         @param color  the color */
@@ -177,5 +250,6 @@ class RetainedPicture
     std::vector<gfx::RectI> asked_;            ///< every request since the last UnaskedChanges(), exactly
     SkBitmap                whole_;            ///< the whole paint of the last UnaskedChanges()
     bool                    has_whole_{false}; ///< whether whole_ is one
+    PendingPixelMove        pending_move_;     ///< the move owed at the next Paint
 };
 } // namespace reckless::window

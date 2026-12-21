@@ -22,6 +22,11 @@ struct RedrawRequest
     Redraw redraw{Redraw::kBoundingRectangle}; ///< how the window keeps what is to be painted again
     /** Every how many painted frames the views' requests are checked against two whole paints; 0 for never. */
     int check_every{0};
+    /** At those checks, how far a pixel the window moved (View::MovePixels) may lie from a whole paint's, in levels of
+        255 on any channel, and not be counted (RedrawCounts::moved_unlike_frames): 0 holds a moved frame to the whole
+        paint byte for byte. An antialiased edge painted under a clip that cuts it is a few levels off (redraw.md,
+        "What is not promised"): the app that moves pixels says what it allows. */
+    int moved_levels_allowed{0};
 };
 
 /** What a window has painted since it was made: for an app's own log, its tests and its measurements. */
@@ -43,6 +48,13 @@ struct RedrawCounts
     std::uint64_t shared_memory_frames{0}; ///< frames put on screen from shared memory (Linux; zero elsewhere)
     std::uint64_t completion_waits{0};     ///< frames that had to wait for the X server to read the last (Linux)
     std::uint64_t one_copy_frames{0};      ///< frames put on the window in one copy from the frame's pixmap (Linux)
+    std::uint64_t moves{0};        ///< frames whose kept pixels were moved rather than painted (View::MovePixels)
+    std::uint64_t moved_pixels{0}; ///< the surface's pixels moved, over all those frames
+    std::uint64_t moved_checked_frames{0}; ///< checks at which pixels moved since the last were held to a whole paint
+    std::uint64_t moved_unlike_frames{0};  ///< of those, the checks at which a moved pixel was unlike the whole paint's
+                                           ///< by more than RedrawRequest::moved_levels_allowed
+    int           moved_most_levels{0};    ///< the most a moved pixel has been unlike a whole paint's, in levels of 255
+    gfx::RectI    last_moved_unlike; ///< the bounding box of the pixels unlike, in the root's pixels, the last time
 };
 
 /** The environment variable that keeps every window on one bounding rectangle whatever its owner asks, as
@@ -77,7 +89,8 @@ inline RedrawRequest ChosenRedraw(RedrawRequest request, const std::optional<std
             request.check_every = every;
         }
     }
-    request.check_every = request.check_every < 0 ? 0 : request.check_every;
+    request.check_every          = request.check_every < 0 ? 0 : request.check_every;
+    request.moved_levels_allowed = request.moved_levels_allowed < 0 ? 0 : request.moved_levels_allowed;
     return request;
 }
 } // namespace reckless::window

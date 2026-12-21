@@ -1803,6 +1803,43 @@ TEST(GpuWindow, ASquareMovedFrameByFrameIsPresentedAloneAndTheWholeWindowIsTheCp
     EXPECT_GE(counts.whole_presents, 1u) << "the first frame, whole";
 }
 
+TEST(GpuWindow, AWindowOnTheGpuDeclinesAMoveOfItsPixelsAndOneOnTheCpuRasterTakesIt)
+{
+    // View::MovePixels moves the CPU raster's kept pixels; the GPU's kept surface is not moved (docs/window/redraw.md,
+    // "Moving kept pixels"), so a window drawing there declines and the caller paints, as it would have.
+    GpuDrawingVariable asked(DrawingValueForTheRun());
+    constexpr int      kWidth  = 320;
+    constexpr int      kHeight = 240;
+    MovingSquareChild  made(kWidth, kHeight);
+    if (!made.host.Valid() || made.child == nullptr)
+    {
+        EXPECT_FALSE(reckless::test::WindowRequired()) << "a window is required and none was made";
+        GTEST_SKIP() << "no display";
+    }
+    made.child->SetRedraw(reckless::window::RedrawRequest{reckless::window::Redraw::kRectangles});
+    Turn(*made.loop, 1500, [&] { return made.frame.paints > 0; });
+    ASSERT_GT(made.frame.paints, 0);
+    EXPECT_TRUE(made.frame.MovePixels(made.frame.LocalBounds(), reckless::gfx::PointF{0.0f, 0.0f}))
+        << "on the CPU raster a window keeping a list takes it";
+    const DrawingState state = made.child->SetDrawing(reckless::window::GpuDrawingRequest());
+    if (state.drawing != Drawing::kGpu)
+    {
+        EXPECT_FALSE(GpuRequired()) << "the run requires a GPU (RECKLESS_REQUIRE_GPU), and the window fell back: "
+                                    << Described(state);
+        GTEST_SKIP() << "no GPU to draw on here: " << reckless::window::TextOf(state.why);
+    }
+    const int paints = made.frame.paints;
+    Turn(*made.loop, 1500, [&] { return made.frame.paints > paints; });
+    const std::uint64_t moves = made.child->RedrawCountsNow().moves;
+    EXPECT_FALSE(made.frame.MovePixels(made.frame.LocalBounds(), reckless::gfx::PointF{-4.0f, 0.0f}))
+        << "on the GPU it declines";
+    const int before = made.frame.paints;
+    made.frame.MoveSquare(PlacesOfTheSquare(kWidth, kHeight)[0], ColorOfTheSquare(1));
+    Turn(*made.loop, 1500, [&] { return made.frame.paints > before; });
+    EXPECT_EQ(made.child->RedrawCountsNow().moves, moves) << "nothing moved";
+    EXPECT_TRUE(WholeWindowAgainstTheCpuRaster(made, "after a declined move").IsWithinTolerance());
+}
+
 TEST(GpuWindow, TheEnvironmentPutsEveryPresentBackOnTheWholeSurface)
 {
     // RECKLESS_GPU_PARTIAL_PRESENT=off: every present the whole surface, as before there was a partial one, and the
