@@ -59,6 +59,15 @@ class LampView final : public view::View
         threshold and compile.) */
     LampView(gfx::Color, gfx::Color, bool, double) = delete;
 
+    /** Opts the lamp in to the legible style (look::DrawLegibleLamp): its fill, rim and center come from `style`, and
+        `accent` gives the hue. A lamp never given a style draws look::DrawLamp as it always did.
+        @param style  the product's unlit value, rim pair and center */
+    void SetLegibleStyle(const look::LegibleLampStyle &style)
+    {
+        legible_style_ = style;
+        Repaint();
+    }
+
     /** One display frame, `seconds` long: the target through the filament if there is one, then a repaint when the
         glow moved by more than the threshold.
         @param target   the glow to show, 0 to 1
@@ -89,6 +98,11 @@ class LampView final : public view::View
         @param c  the canvas, in the view's local pixels */
     void Paint(gfx::Canvas &c) override
     {
+        if (legible_style_)
+        {
+            look::DrawLegibleLamp(c, LocalBounds(), light_.glow(), accent_, *legible_style_);
+            return;
+        }
         look::DrawLamp(c, LocalBounds(), light_.glow(), accent_, rim_);
     }
 
@@ -105,8 +119,9 @@ class LampView final : public view::View
         SetInterceptsMouse(false, false); // the header's, for the mouse: the lamp is paint, not a control
     }
 
-    gfx::Color      accent_; ///< the color that lights the jewel
-    gfx::Color      rim_;    ///< the color of its hairline
-    look::LampLight light_;  ///< the glow, through the filament if there is one
+    gfx::Color                            accent_;        ///< the color that lights the jewel
+    gfx::Color                            rim_;           ///< the color of its hairline
+    look::LampLight                       light_;         ///< the glow, through the filament if there is one
+    std::optional<look::LegibleLampStyle> legible_style_; ///< the opted-in style, or none for look::DrawLamp
 };
 } // namespace reckless::panel
