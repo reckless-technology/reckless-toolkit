@@ -18,6 +18,8 @@ platform in them, and the tests that hold them run on every platform.
 | `window::RetainedPicture` | `window/RetainedPicture.h` | a window with no window, for suites |
 | `window::RedrawCheck` | `window/RedrawCheck.h` | a window's own check of the views' requests, every few painted frames |
 | `view::Host::DoesClipInvalidations` | `view/View.h` | whether `View::Repaint` cuts a request to what shows |
+| `view::View::MovePixels`, `view::Host::MovePixels` | `view/View.h` | a view's word that what it drew has moved, and the host's half ([below](#moving-kept-pixels)) |
+| `window::PixelMove`, `PendingPixelMove` | `window/PixelMove.h` | that move in a surface's pixels, the pixels moved in place, and what is painted after |
 
 `Redraw.h` declares the request and the counts for every platform; `ChildWindow::SetRedraw` and `RedrawCountsNow` are in
 `window/Window.h`.
@@ -185,6 +187,107 @@ scales, and at a fractional scale an edge pixel of `rcPaint` that the old clip, 
 left holding the last frame is now painted. The counts are kept either way: a frame is a `WM_PAINT` that painted
 anything, and its pixels those of the rectangles painted, cut to the window.
 
+## Moving kept pixels
+
+A view that scrolls - a timeline's lanes gliding under a playhead that stands still - changes every pixel it covers
+each frame, and a list of rectangles does not help it: the lanes are one rectangle, painted whole. Yet most of what it
+draws in a frame is what it drew in the last, a few pixels along. **`View::MovePixels(area, offset)`** says so: what
+the view drew in `area` (its own coordinates) has moved by `offset` (its own pixels), and the window moves the pixels it
+kept instead of painting them, and paints only what came in.
+
+```cpp
+if (lanes.MovePixels(lanes.LocalBounds(), {-step, 0.0f}))
+{
+    lanes.Repaint(playhead_column);                       // what stands still inside the view: where it stands
+    lanes.Repaint(playhead_column.Translated(-step, 0));  // and where its last pixels went
+}
+else
+{
+    lanes.Repaint(); // declined: paint as before
+}
+```
+
+**It declines by default, and a decline does nothing.** `View::MovePixels` asks its host (`view::Host::MovePixels`),
+whose default answers false; the caller then paints the area, as it would have. A window takes it only where its
+product asked it to keep a list (`SetRedraw({Redraw::kRectangles})`) and it draws on the CPU raster where it can be
+seen. **Linux's CPU raster is the one surface that moves pixels.** A window not asked, a popup, a window drawing on the
+GPU (whose kept surface is not moved), a hidden one, macOS and Windows all decline, and the views paint exactly as they
+did: the same pixels, the same calls to the X server.
+
+**What the view's half does.** The area is cut to the view's own bounds (which clip all it draws), then up through each
+parent's, as a request is ([above](#a-request-cut-to-what-shows)); nothing that shows, and it declines. Where the host
+takes it, every view painted after the caller - its later siblings, and each parent's later siblings - that crosses
+the area is asked for where it stands and for where its pixels went (its rectangle moved by the offset, cut to the
+area): it does not move, and the window moved its last frame's pixels with the rest. A `view::ZoomView` hands its
+content's move on scaled to its own pixels, unrounded, as its own move, so an interface zoom between the window and
+the mover is crossed as a request is. What the caller must do itself:
+
+- **What stands still inside it** (a playhead, a name pinned to its left edge, a hover tag): ask for it where it stands
+  and where its last pixels went, after the call, as above. The toolkit cannot know what a view draws still.
+- **What a parent draws over its children** (`PaintOverChildren`) across the area: the same.
+- **What lies under it moves with it**: the window moves pixels, not a view's drawing, so a view that does not cover its
+  area moves its parent's ground too.
+
+**What the window does**, in its own pixels (`window::PixelMoveOf`):
+
+- **The offset must be a whole number of the window's pixels**, to within a sixty-fourth (`kWholePixelSlack`: two
+  thirds of a design pixel at 1.5 is a pixel only to a float's rounding), or it declines. A view at an interface zoom
+  of 150 moves by two of its pixels to move three of the window's.
+- **The area is cut inward to whole pixels** (`PixelMove::area`). At a fractional scale a view's edge falls inside a
+  pixel it shares with what is round it, a blend of the two: that pixel is not moved, which would carry the blend into
+  the view, but painted. What is painted after the move is every pixel the area touches (`PixelMove::touched`, rounded
+  out) that the move does not fill (`PixelsToPaintAfter`): the strip that came in and those edge pixels.
+- **One area a frame** (`PendingPixelMove`): a second call for the same area before the window paints adds its offset;
+  a call for another area declines.
+- **What was already owed inside the area is owed again where it went** (`DirtyRegion::Move`): each rectangle of the
+  list is kept where it is and its part inside the area is added again moved by the offset, cut to the area. A request
+  made before the move and one made after it are both covered.
+- **The move is recorded at the call and made in the paint.** The pixels are moved in the raster after the wait for the
+  X server to have read the last frame - the shared raster may not be written before
+  ([shared-memory.md](shared-memory.md)) - and before the list is painted over them; the moved area is put on the
+  screen with the frame's rectangles, through the frame pixmap, in the one copy (`FramePixmap.h`). A row at a time,
+  each a `memmove`, the rows taken in the order that reads each before it is written over.
+- **A paint the window makes whole for its own reasons** (a resize, a new scale, a show, a change of drawing or of
+  `SetRedraw`) lets an owed move go: every pixel it would have moved is painted.
+- **The counts**: `moves` (frames whose pixels were moved) and `moved_pixels` (the pixels the moves filled). A moved
+  frame's `pixels` are those painted, not those moved.
+
+### The guard: the window's own check
+
+A moved frame is held to a whole paint by the window's own check ([below](#the-windows-own-check)), which an app turns
+on while it is driven by hand or under Xvfb (`check_every`, or `RECKLESS_REDRAW_CHECK`). The move is handed to it as a
+request for every pixel it touched (`RedrawCheck::Moved`), so the change of look it carries is not reported as
+unasked; and at each check the window's raster, after its frame, is compared in every area moved since the last check
+with the whole paint the check makes, channel by channel. A pixel further off than `RedrawRequest::moved_levels_allowed`
+(0 by default: byte for byte) is counted (`moved_unlike_frames`, `last_moved_unlike` in design pixels) and said on
+standard error once a second at most; the most any pixel was off, allowed or not, is kept (`moved_most_levels`), which
+is what an app measures its allowance from. A caller that forgets something standing still, or a sibling the rule
+missed, shows there as a smear of tens of levels. `RetainedPicture` moves its image as a window does (forward
+`view::Host::MovePixels` to `RetainedPicture::MovePixels`) and paints a whole picture to compare with
+(`WholePaint`), so a suite holds the same thing with no window.
+
+### What is the same bytes, and what is not
+
+**A moved frame of plain rectangles is a whole paint's bytes**, at whole and fractional scales and interface zooms,
+the rectangles' edges on whole pixels or inside them: the suites hold every moved frame to a whole paint byte for byte,
+left and right, with views standing over the area and inside it, with requests pending at the move, two moves in one
+frame and a resize after.
+
+**Skia does not draw an antialiased curve to the same bytes at two places a whole pixel apart**, so no move of one can
+be: the pixels moved are exactly the last frame's, and a whole paint of the moved state draws the curve another way.
+Two whole paints of the suite's lanes with a round mark of 5 design pixels on each clip, the second scrolled a whole
+number of window pixels, compared shifted (measured 2026-12-20 on Linux, Skia's prebuilt raster): no pixel off at a
+scale of 1; up to 6 levels at 1.25, 3 at 1.5 and 5 at 2, on 3 to 14 pixels; and **up to 96 levels on 75 to 384
+pixels** under an interface zoom of 1.5, anywhere in the area, not only at its edges. An app that moves curves sets
+its allowance from what its own content measures, and paints the view whole when it comes to rest.
+
+**A paint under a clip one pixel from a view's edge that falls inside a pixel**, where an edge drawn inside the view
+(a playhead) crosses that pixel row, draws the pixel where they cross a level off a whole paint's ([What is not
+promised](#what-is-not-promised)). It is not the move's: a plain request for a one-pixel band there does the same, with
+no move (measured at 1.5, and at 1.25 under a zoom of 1.5, 2026-12-20). The move paints such a band at each edge of its
+area that falls inside a pixel, every moved frame, so where a view's top or bottom falls inside a pixel and something
+standing crosses it, that pixel stays a level off while the view moves.
+
 ## The window's own check
 
 Where `check_every` is not 0, on the CPU raster only, every that many painted frames the surface paints the whole tree
@@ -280,6 +383,13 @@ whole raster. No default changes, and nothing here is a finding for [gpu-drawing
 | The list paints its rectangles and nothing else, at four scales | `skia/tests/test_retained_picture.cpp` |
 | The check finds a view that asks for too little | `skia/tests/test_retained_picture.cpp` |
 | The window's own check counts a change nobody asked for, in design pixels at whole and fractional scales; keeps requests between its checks; a whole paint starts it again; counts every request, the most held for one check and the drops at the bound | `skia/tests/test_redraw_check.cpp` |
+| The list moved with the pixels: a request inside the area owed again where it went, one outside untouched, one across the edge kept and its inner part moved | `tests/test_move_pixels.cpp` |
+| A move cut to what shows, declined by default and by a host that declines, by a hidden view or one in no tree; the views painted after the mover asked for where they stand and where their pixels went; through a zoom, scaled and unrounded | `tests/test_move_pixels.cpp` |
+| A move in a surface's pixels: declined for a fraction of a pixel or an area that covers none whole, cut inward at a fractional scale with its half pixels painted, moved in place every way, one area a frame | `skia/tests/test_pixel_move.cpp` |
+| A moved picture is a whole paint's bytes, left and right, at four scales and two interface zooms, with a view over it, a playhead in it, requests pending and two moves in a frame; the strip that came in is painted; each decline changes nothing | `skia/tests/test_pixel_move.cpp` |
+| The check counts a move as asked for, holds the moved areas to a whole paint within the levels allowed, keeps them between checks and lets them go with a whole paint | `skia/tests/test_redraw_check.cpp` |
+| Linux: a moved frame read back off the server is a whole paint's bytes, left and right, at whole and fractional scales and zooms, with requests pending and across a resize; a window not asked declines; the own check holds each moved frame and counts one that smears | `skia/tests/test_redraw_window.cpp` |
+| Linux: a window on the GPU declines a move, and one on the CPU raster takes it | `skia/tests/test_gpu_window.cpp` (on llvmpipe) |
 | A window not asked paints one bounding rectangle, and what a whole paint draws | `skia/tests/test_redraw_window.cpp` |
 | A window asked paints the two views; `SetRedraw({})` and the environment's `bounding` put it back | `skia/tests/test_redraw_window.cpp` |
 | An `Expose` paints that strip; a show paints the whole window once | `skia/tests/test_redraw_window.cpp` |
