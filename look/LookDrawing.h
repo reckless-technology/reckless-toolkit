@@ -278,8 +278,8 @@ void DrawLamp(gfx::Canvas &, gfx::RectI header, double glow, gfx::Color accent, 
 struct LegibleLampStyle
 {
     double     unlit_value; ///< the HSV value, 0 to 1, of the unlit fill: the accent's hue and saturation, nearly black
-    gfx::Color rim_light;   ///< the outer, light hairline, drawn first so a dark panel reads it
-    gfx::Color rim_dark;    ///< the inner, dark hairline, drawn over the light one so a light panel reads it
+    gfx::Color rim_light;   ///< the outer, light stroke, so a dark panel reads it
+    gfx::Color rim_dark;    ///< the inner, dark stroke abutting it, so a light panel reads it
     std::optional<gfx::Color> lit_center; ///< a bright center that fades in with the glow, or none
 };
 
@@ -293,7 +293,7 @@ gfx::Color WithHsvValue(gfx::Color color, double value) noexcept;
 /** The header lamp drawn to read by brightness alone, for a product that opts in: the same jewel, strip and halo as
     DrawLamp, but the lit fill is `accent`'s hue and saturation at HSV value 1, the unlit fill the same hue at
     `style.unlit_value`, opaque (not alpha over the panel), the glow blending between them; the rim is two strokes, a
-    light hairline outside a dark one, so it reads on a light panel and on a dark one; and, if the style has one, a
+    light stroke outside a dark one, so it reads on a light panel and on a dark one; and, if the style has one, a
     bright center fades in with the glow. DrawLamp is unchanged for everyone else.
     @param header  the header's bounds, in design pixels
     @param glow    the lamp's brightness, 0 to 1, clamped

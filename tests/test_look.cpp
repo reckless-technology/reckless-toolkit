@@ -827,9 +827,9 @@ TEST(LookLamp, TheLegibleLampIsOpaqueDarkUnlitFullValueLitAndRimmedTwice)
         const auto rims = c.Of("DrawEllipse");
         ASSERT_EQ(rims.size(), 2u);
         EXPECT_EQ(rims[0].color, style.rim_light) << "the light hairline first, outside";
-        EXPECT_TRUE(Near(rims[0].rect, jewel.Expanded(1.0f)));
-        EXPECT_EQ(rims[1].color, style.rim_dark) << "the dark one over it, on the edge";
-        EXPECT_TRUE(Near(rims[1].rect, jewel));
+        EXPECT_TRUE(Near(rims[0].rect, jewel.Expanded(0.5f))) << "outside the edge, a whole pixel";
+        EXPECT_EQ(rims[1].color, style.rim_dark) << "the dark one just inside the edge";
+        EXPECT_TRUE(Near(rims[1].rect, jewel.Expanded(-0.5f)));
     }
     {
         RecordingCanvas c;
