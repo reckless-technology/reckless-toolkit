@@ -416,6 +416,54 @@ TEST(AppPlatform, AWindowWithNoChildWindowTakesAnExactSizeInUnitsAndTellsNoOneOf
 }
 #endif
 
+#if defined(_WIN32)
+TEST(AppPlatform, AShownWindowMadeResizableOrNotStaysShownAndAMaximizedOneStaysMaximized)
+{
+    // A window made resizable or not after it is shown - a plug-in's editor, once the plug-in has said whether it
+    // resizes - changes its sizing frame and nothing else. Were the style it was created with written back, the
+    // window would lose WS_VISIBLE: still drawn, but taking no clicks, which go to the window under it (#211).
+    const std::unique_ptr<reckless::app::AppPlatform> platform = PlatformOrNull();
+    REQUIRE_PLATFORM(platform);
+    reckless::app::WindowOptions options;
+    options.title                                          = "Reckless Platform Test";
+    options.width                                          = 320;
+    options.height                                         = 200;
+    const std::unique_ptr<reckless::app::AppWindow> window = platform->OpenWindow(options);
+    ASSERT_NE(window, nullptr);
+    const auto hwnd = static_cast<HWND>(window->Handle());
+    RunFor(*platform, 0.1);
+    ASSERT_NE(IsWindowVisible(hwnd), FALSE) << "shown as it opens";
+    const reckless::gfx::PointI opened = window->ContentSizeInUnits();
+
+    for (const bool is_resizable : {true, false, true})
+    {
+        ASSERT_TRUE(window->SetUserResizable(is_resizable, {200, 150}, {900, 700}));
+        RunFor(*platform, 0.05);
+        EXPECT_NE(IsWindowVisible(hwnd), FALSE) << "still shown, so still hit-tested, resizable " << is_resizable;
+        EXPECT_EQ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME) != 0, is_resizable) << "the sizing frame";
+        EXPECT_EQ(window->ContentSizeInUnits(), opened) << "the content kept to the pixel";
+    }
+
+    ShowWindow(hwnd, SW_MAXIMIZE);
+    RunFor(*platform, 0.1);
+    ASSERT_NE(IsZoomed(hwnd), FALSE);
+    RECT maximized{};
+    GetWindowRect(hwnd, &maximized);
+    for (const bool is_resizable : {false, true})
+    {
+        ASSERT_TRUE(window->SetUserResizable(is_resizable, {200, 150}, {900, 700}));
+        RunFor(*platform, 0.05);
+        EXPECT_NE(IsZoomed(hwnd), FALSE) << "still maximized, resizable " << is_resizable;
+        EXPECT_NE(IsWindowVisible(hwnd), FALSE);
+        RECT now{};
+        GetWindowRect(hwnd, &now);
+        EXPECT_TRUE(EqualRect(&now, &maximized) != FALSE) << "a maximized window's size is not set";
+    }
+    ShowWindow(hwnd, SW_RESTORE);
+    RunFor(*platform, 0.05);
+}
+#endif
+
 #if defined(__linux__)
 TEST(AppPlatform, AWindowsOwnResizeAndCloseAreToldAndItClosesWhenTheAppDestroysIt)
 {
