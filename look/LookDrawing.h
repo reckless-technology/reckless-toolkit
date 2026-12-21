@@ -337,6 +337,31 @@ void DrawLedCell(gfx::Canvas &, gfx::RectI cell, std::string_view caption, gfx::
 void DrawLegibleLedCell(gfx::Canvas &, gfx::RectI cell, std::string_view caption, gfx::Color lit, double glow,
                         const LegibleLampStyle &style, int tube_height = kTubeHeight);
 
+/** What a shaded legible lens (DrawShadedLedCell) takes from its product: no default for any of them. */
+struct ShadedLensStyle
+{
+    gfx::Color unlit_glass; ///< the glass unlit, opaque; the lit color is the lens's own
+    float      highlight; ///< how much brighter the gradient's upper left is than the glass (Color::Brighter's amount)
+    float      shade;     ///< how much darker its lower right is (Color::Darker's amount)
+    gfx::Color rim;       ///< the chrome rim's color, on the lens's edge
+    float      rim_width; ///< the chrome rim's width, in the canvas's units
+    gfx::Color outline;   ///< a thin stroke just outside the rim, so the rim reads on a light and a dark panel
+    float      outline_width; ///< its width, in the canvas's units, 0 for none
+};
+
+/** DrawLedCell with its shaded glass, its gradient, its halo and its chrome rim, for a product that opts in to
+    legibility: the glass blends from `style.unlit_glass` to `lit` as the glow rises (as DrawLedCell's does from its
+   dark glass), the gradient's two ends are `style.highlight` brighter and `style.shade` darker than the blend, and the
+   rim and an outline outside it are the style's. DrawLedCell is unchanged for everyone else.
+    @param cell         the LED's cell, one kLedCell wide, in design pixels
+    @param caption      the caption under the floor
+    @param lit          the color the glass fades to as it lights
+    @param glow         the LED's brightness, 0 to 1, clamped
+    @param style        the product's glass, gradient and rim
+    @param tube_height  the height of the tubes in the neighboring cells, in design pixels, for the floor */
+void DrawShadedLedCell(gfx::Canvas &, gfx::RectI cell, std::string_view caption, gfx::Color lit, double glow,
+                       const ShadedLensStyle &style, int tube_height = kTubeHeight);
+
 /** A clip indicator drawn as its tube in a cell - a gain stage's a 12AX7, a power stage's an EL34 (TubeGlyph) -
     glowing as the stage is driven hard, with clear glass the glow shines through: the tube standing on the floor
     `tube_height` under the cell's top - the EL34 the full height, the 12AX7, half its size in life, at
