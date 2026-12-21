@@ -918,6 +918,42 @@ TEST(LookIndicators, TheLensSitsOnTheFloorWithItsCaptionUnderIt)
     EXPECT_TRUE(Near(lit.Of("FillEllipse")[0].rect, lens.Expanded(6.0f)));
 }
 
+TEST(LookIndicators, TheShadedLegibleLensKeepsItsGradientAndTakesItsGlassAndRimFromTheProduct)
+{
+    const gfx::RectI            cell{0, 0, look::kLedCell, 58};
+    const float                 floor = look::IndicatorFloor(cell);
+    const gfx::Color            hue{0xffffb640};
+    const look::ShadedLensStyle style{gfx::Color{0xff0d0b09}, 0.3f, 0.2f, gfx::Color{0xffd0d0d0}, 1.5f,
+                                      gfx::Color{0xff101010}, 1.0f};
+    const auto                  lens =
+        gfx::RectF(look::kLensSize, look::kLensSize).WithCentre({30.0f, floor - 1.0f - 0.5f * look::kLensSize});
+
+    RecordingCanvas dark;
+    look::DrawShadedLedCell(dark, cell, "", hue, 0.0, style);
+    ASSERT_EQ(dark.Of("FillEllipse").size(), 1u) << "unlit, no halo";
+    const auto fill = dark.Of("FillEllipse")[0];
+    EXPECT_TRUE(Near(fill.rect, lens));
+    EXPECT_TRUE(fill.is_gradient && fill.gradient.radial) << "still shaded glass";
+    EXPECT_EQ(fill.gradient.start_color, style.unlit_glass.Brighter(0.3f));
+    EXPECT_EQ(fill.gradient.end_color, style.unlit_glass.Darker(0.2f));
+    const auto rims = dark.Of("DrawEllipse");
+    ASSERT_EQ(rims.size(), 2u) << "the rim and the outline";
+    EXPECT_EQ(rims[0].color, style.rim);
+    EXPECT_TRUE(Near(rims[0].rect, lens.Expanded(0.75f)));
+    EXPECT_EQ(rims[1].color, style.outline);
+    EXPECT_TRUE(Near(rims[1].rect, lens.Expanded(2.0f)));
+
+    RecordingCanvas lit;
+    look::DrawShadedLedCell(lit, cell, "", hue, 1.0, style);
+    ASSERT_EQ(lit.Of("FillEllipse").size(), 2u) << "a halo behind the lens";
+    EXPECT_EQ(lit.Of("FillEllipse")[1].gradient.start_color, hue.Brighter(0.3f)) << "lit, the glass is the hue";
+
+    RecordingCanvas             plain;
+    const look::ShadedLensStyle no_outline{style.unlit_glass, 0.3f, 0.2f, style.rim, 1.5f, style.outline, 0.0f};
+    look::DrawShadedLedCell(plain, cell, "", hue, 0.0, no_outline);
+    EXPECT_EQ(plain.Of("DrawEllipse").size(), 1u);
+}
+
 TEST(LookIndicators, ATubeStandsOnTheFloorTheEl34FullHeightThe12ax7Smaller)
 {
     const gfx::RectI cell{0, 0, 96, 140};

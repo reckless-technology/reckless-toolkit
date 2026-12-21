@@ -535,6 +535,37 @@ void DrawLegibleLedCell(gfx::Canvas &c, gfx::RectI cell, std::string_view captio
     DrawIndicatorCaption(c, cell, static_cast<int>(floor) + kIndicatorCaptionGap, caption);
 }
 
+void DrawShadedLedCell(gfx::Canvas &c, gfx::RectI cell, std::string_view caption, gfx::Color lit, double glow,
+                       const ShadedLensStyle &style, int tube_height)
+{
+    const float lit_amount = static_cast<float>(std::clamp(glow, 0.0, 1.0));
+    const float floor      = IndicatorFloor(cell, tube_height);
+    const auto  led =
+        gfx::RectF(kLensSize, kLensSize).WithCentre({cell.ToFloat().CentreX(), floor - 1.0f - 0.5f * kLensSize});
+    const auto color =
+        lit_amount > 0.0f ? style.unlit_glass.InterpolatedWith(lit, 0.3f + 0.7f * lit_amount) : style.unlit_glass;
+    if (lit_amount > 0.0f)
+    {
+        c.SetColor(lit.WithAlpha(0.35f * lit_amount));
+        c.FillEllipse(led.Expanded(3.0f + 3.0f * lit_amount));
+    }
+    c.SetGradient(gfx::Gradient{color.Brighter(style.highlight),
+                                {led.x() + 3.0f, led.y() + 3.0f},
+                                color.Darker(style.shade),
+                                {led.right(), led.bottom()},
+                                true,
+                                {}});
+    c.FillEllipse(led);
+    c.SetColor(style.rim);
+    c.DrawEllipse(led.Expanded(0.5f * style.rim_width), style.rim_width);
+    if (style.outline_width > 0.0f)
+    {
+        c.SetColor(style.outline);
+        c.DrawEllipse(led.Expanded(style.rim_width + 0.5f * style.outline_width), style.outline_width);
+    }
+    DrawIndicatorCaption(c, cell, static_cast<int>(floor) + kIndicatorCaptionGap, caption);
+}
+
 void DrawTubeCell(gfx::Canvas &c, gfx::RectI cell, std::string_view caption, TubeGlyph::Kind tube, gfx::Color lit,
                   double glow, int tube_height)
 {
