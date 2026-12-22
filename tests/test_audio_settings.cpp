@@ -69,6 +69,7 @@ AudioSettings Full()
     full.key           = std::vector<int>{4, 5};
     full.midi_inputs   = {"Pedal", "\xce\xa9 Keys"}; // an omega, in UTF-8
     full.mute_input    = false;
+    full.show_levels   = false;
     return full;
 }
 } // namespace
@@ -97,6 +98,7 @@ TEST(AudioSettings, TheFileReadsBackWhatItWrote)
     EXPECT_EQ(back->inputs, std::optional<std::vector<int>>(std::vector<int>{}));
     EXPECT_FALSE(back->key.has_value());
     EXPECT_FALSE(back->mute_input.has_value()) << "muted, by the window's default";
+    EXPECT_FALSE(back->show_levels.has_value()) << "the header's level bars shown, by the window's default";
 
     ASSERT_TRUE(reckless::audio::WriteSettings(file, AudioSettings{}));
     EXPECT_EQ(reckless::core::ReadBytes(file).value_or(""), "{}\n") << "nothing set, nothing written";
@@ -116,7 +118,7 @@ TEST(AudioSettings, AFileThatIsNotTheSettingsIsTheDefaultsAndAWrongMemberIsUnset
         EXPECT_EQ(reckless::audio::LoadSettings(file), AudioSettings{}) << text;
     }
     Write(file, R"({"api": 3, "output_device": ["x"], "sample_rate": -48000, "block_size": 64.5,
-                    "outputs": [0, -1, "2", 3], "midi_inputs": ["Pedal", 7], "mute_input": "no"})");
+                    "outputs": [0, -1, "2", 3], "midi_inputs": ["Pedal", 7], "mute_input": "no", "show_levels": 1})");
     const auto read = reckless::audio::ReadSettings(file);
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(read->api, "");
@@ -126,6 +128,7 @@ TEST(AudioSettings, AFileThatIsNotTheSettingsIsTheDefaultsAndAWrongMemberIsUnset
     EXPECT_EQ(read->outputs, std::optional<std::vector<int>>(std::vector<int>{0, 3})) << "the channels that are some";
     EXPECT_EQ(read->midi_inputs, (std::vector<std::string>{"Pedal"}));
     EXPECT_FALSE(read->mute_input.has_value());
+    EXPECT_FALSE(read->show_levels.has_value());
 }
 
 TEST(AudioSettings, TheFilesAreTheStandalonesOwnInItsFolder)

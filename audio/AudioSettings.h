@@ -35,6 +35,7 @@ struct AudioSettings
     std::optional<std::vector<int>> key;           ///< the key bus's inputs, from 0; unset for the two after the main's
     std::vector<std::string>        midi_inputs;   ///< the names of the MIDI inputs to open
     std::optional<bool>             mute_input;    ///< whether the input is muted; unset is muted
+    std::optional<bool>             show_levels;   ///< whether the header's IN and OUT bars show; unset is shown
 
     /** Whether every setting is the same, field by field. */
     friend bool operator==(const AudioSettings &, const AudioSettings &) = default;
@@ -42,7 +43,7 @@ struct AudioSettings
 
 /** The settings as the suite's file holds them: a JSON object, a member a setting - "api", "output_device",
     "input_device", "sample_rate", "block_size", "outputs", "inputs" and "key" (arrays of channel indices),
-   "midi_inputs" (an array of names) and "mute_input" - an unset setting no member.
+   "midi_inputs" (an array of names), "mute_input" and "show_levels" - an unset setting no member.
     @param s  the settings
     @return   the document */
 inline core::json::Value SettingsDocument(const AudioSettings &s)
@@ -101,6 +102,10 @@ inline core::json::Value SettingsDocument(const AudioSettings &s)
     if (s.mute_input)
     {
         document.Set("mute_input", *s.mute_input);
+    }
+    if (s.show_levels)
+    {
+        document.Set("show_levels", *s.show_levels);
     }
     return document;
 }
@@ -169,6 +174,10 @@ inline std::optional<AudioSettings> SettingsOfDocument(const core::json::Value &
     if (const json::Value *mute = document.Find("mute_input"); mute != nullptr && mute->IsBool())
     {
         s.mute_input = mute->AsBool();
+    }
+    if (const json::Value *levels = document.Find("show_levels"); levels != nullptr && levels->IsBool())
+    {
+        s.show_levels = levels->AsBool();
     }
     return s;
 }
