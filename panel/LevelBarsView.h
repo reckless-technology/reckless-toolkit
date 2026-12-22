@@ -19,6 +19,34 @@
 namespace reckless::panel
 {
 /**
+    The ballistics of one bar of the series' level bargraphs - the one law every bargraph reads by, the vertical
+    LevelBarsView's and the Standalone header's horizontal HeaderLevelBarsView's: the bar takes a new peak in the frame
+    it arrives and discharges from it with no hold, an RC of kBarFallSeconds; the peak line takes the same peak, holds
+    it kPeakHoldSeconds and then discharges at the same rate. Both are look::PeakDecay in the linear domain.
+*/
+struct BarReading
+{
+    /** The bar's discharge time constant from the frame a peak arrives (no hold), in seconds. */
+    static constexpr double kBarFallSeconds = 0.25;
+    /** How long the peak line holds a peak before it discharges, in seconds. */
+    static constexpr double kPeakHoldSeconds = 1.0;
+    /** The peak line's discharge time constant after its hold, in seconds: the bar's. */
+    static constexpr double kPeakFallSeconds = kBarFallSeconds;
+
+    look::PeakDecay level; ///< the bar, in linear amplitude: instant up, the RC down
+    look::PeakDecay peak;  ///< the line: instant up, held, the RC down
+
+    /** One display frame: both readings stepped by `seconds` and given the frame's held peak.
+        @param held_peak  the frame's held peak, linear, 1.0 = 0 dBFS
+        @param seconds    the frame's length, in seconds */
+    void Step(double held_peak, double seconds) noexcept
+    {
+        level.Step(held_peak, seconds, 0.0, kBarFallSeconds);
+        peak.Step(held_peak, seconds, kPeakHoldSeconds, kPeakFallSeconds);
+    }
+};
+
+/**
     The series' level bargraph as a view: vertical peak bars side by side on one dark screen let into the plate - the
     Comp's IN and OUT, right of its gain-reduction meter, and the Tape's, right of its deck - each a bar with a
     peak-hold line over it, a dB scale with ticks between the first two bars, the bars' captions under them.
@@ -50,11 +78,11 @@ class LevelBarsView final : public view::View
 
     /** The bar's discharge time constant from the frame a peak arrives (no hold), and the peak line's hold and then
         its discharge, in seconds. */
-    static constexpr double kBarFallSeconds = 0.25;
+    static constexpr double kBarFallSeconds = BarReading::kBarFallSeconds;
     /** How long the peak line holds a peak before it discharges, in seconds. */
-    static constexpr double kPeakHoldSeconds = 1.0;
+    static constexpr double kPeakHoldSeconds = BarReading::kPeakHoldSeconds;
     /** The peak line's discharge time constant after its hold, in seconds: the bar's. */
-    static constexpr double kPeakFallSeconds = kBarFallSeconds;
+    static constexpr double kPeakFallSeconds = BarReading::kPeakFallSeconds;
 
     /** The drawing's fixed sizes, in pixels: a bar's width, the scale column between the first two bars, the gap
         between further bars, the screen's padding, the caption row, and half a figure's row. */
@@ -78,7 +106,7 @@ class LevelBarsView final : public view::View
         bars_.reserve(captions.size());
         for (const char *caption : captions)
         {
-            bars_.push_back(Bar{std::string(caption), {}, {}, -1.0f, -1.0f});
+            bars_.push_back(Bar{std::string(caption), {}, -1.0f, -1.0f});
         }
     }
 
@@ -100,10 +128,9 @@ class LevelBarsView final : public view::View
                 break;
             }
             auto &bar = bars_[i++];
-            bar.level.Step(peak, seconds, 0.0, kBarFallSeconds);
-            bar.peak.Step(peak, seconds, kPeakHoldSeconds, kPeakFallSeconds);
-            const float level_px = HeightPixels(LevelMeterView::FaceDb(bar.level.level()));
-            const float peak_px  = HeightPixels(LevelMeterView::FaceDb(bar.peak.level()));
+            bar.reading.Step(peak, seconds);
+            const float level_px = HeightPixels(LevelMeterView::FaceDb(bar.reading.level.level()));
+            const float peak_px  = HeightPixels(LevelMeterView::FaceDb(bar.reading.peak.level()));
             if (std::fabs(level_px - bar.painted_level_px) >= 0.5f || std::fabs(peak_px - bar.painted_peak_px) >= 0.5f)
             {
                 bar.painted_level_px = level_px;
@@ -147,7 +174,7 @@ class LevelBarsView final : public view::View
         @return     the bar's level, in the face's decibels */
     double bar_db(int bar) const noexcept
     {
-        return LevelMeterView::FaceDb(bars_[static_cast<std::size_t>(bar)].level.level());
+        return LevelMeterView::FaceDb(bars_[static_cast<std::size_t>(bar)].reading.level.level());
     }
 
     /** A bar's peak line in the face's decibels.
@@ -155,7 +182,7 @@ class LevelBarsView final : public view::View
         @return     the line's level, in the face's decibels */
     double peak_db(int bar) const noexcept
     {
-        return LevelMeterView::FaceDb(bars_[static_cast<std::size_t>(bar)].peak.level());
+        return LevelMeterView::FaceDb(bars_[static_cast<std::size_t>(bar)].reading.peak.level());
     }
 
     /** The rectangle the bars stand in, from kMinDb at its bottom to kMaxDb at its top: the screen's padding off every
@@ -298,11 +325,10 @@ class LevelBarsView final : public view::View
     /** One bar: its caption, its two readings and where it was last painted. */
     struct Bar
     {
-        std::string     caption;                 ///< the text under the bar
-        look::PeakDecay level;                   ///< the bar, in linear amplitude: instant up, the RC down
-        look::PeakDecay peak;                    ///< the line: instant up, held, the RC down
-        float           painted_level_px{-1.0f}; ///< the bar's height when the meter last asked to repaint
-        float           painted_peak_px{-1.0f};  ///< the line's height when the meter last asked to repaint
+        std::string caption;                 ///< the text under the bar
+        BarReading  reading;                 ///< the bar's and the line's levels, in linear amplitude
+        float       painted_level_px{-1.0f}; ///< the bar's height when the meter last asked to repaint
+        float       painted_peak_px{-1.0f};  ///< the line's height when the meter last asked to repaint
     };
 
     /** A mark's color: red from the 0 up, the series' ink under it.

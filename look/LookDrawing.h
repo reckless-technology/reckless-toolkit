@@ -235,6 +235,17 @@ void DrawGear(gfx::Canvas &, gfx::RectF area, gfx::Color color);
 void DrawTitle(gfx::Canvas &, std::string_view title, gfx::RectI header_content, gfx::Color ink,
                std::string_view version = {}, std::string_view badge = {}, gfx::Color badge_colour = {});
 
+/** The x just past the last mark DrawTitle draws for these strings - the title, the version stamp and the badge -
+    measured with the canvas that draws them: what a view that shares the header's row stops short of, so a header too
+    full for it gets less of it and nothing moves.
+    @param title           the plugin's name
+    @param header_content  the header's content area DrawTitle is given, in design pixels
+    @param version         the version stamp, empty for none
+    @param badge           the badge after the stamp, empty for none
+    @return                the x past the text, in design pixels (the content's left when there is no title) */
+int TitleRight(gfx::Canvas &, std::string_view title, gfx::RectI header_content, std::string_view version = {},
+               std::string_view badge = {});
+
 /** The series' header in one call, for `header` - the window's top kHeaderHeight rows: `mark` at x = kHeaderInset,
     clear of the corner screw baked into the face plate, in a kLogoWidth cell inset kLogoInset from the header's top
     and bottom; a kLogoGap; the title with the version stamp beside it (DrawTitle) in `ink` (the palette's), stopping

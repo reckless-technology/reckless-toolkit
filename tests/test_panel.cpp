@@ -29,6 +29,7 @@
 
 #include "ArtworkMeterView.h"
 #include "FrameSteps.h"
+#include "HeaderLevelBarsView.h"
 #include "IndicatorBay.h"
 #include "KnobLayout.h"
 #include "LampView.h"
@@ -2123,6 +2124,157 @@ TEST(LevelBarsView, RepaintsHalfAPixelFromWhatItPaintedAndCentersItsBarsAboutThe
     EXPECT_NEAR(bars.bar_db(0), Bars::ReadingDb(dbfs), 1.0e-9);
     EXPECT_GE(repaints, 10) << "the rise crosses half a pixel against what was painted";
     EXPECT_LT(repaints, 50) << "and not every frame";
+}
+
+TEST(HeaderLevelBarsView, ReadsByTheBargraphsOwnBallisticsAndScale)
+{
+    // One law for every bargraph: fed the same peaks over the same frames, a header bar's level and peak line read
+    // exactly what the vertical bargraph's do, in the face's decibels.
+    using Header = panel::HeaderLevelBarsView;
+    Header               header(kInk);
+    panel::LevelBarsView bars({"IN", "OUT"}, gfx::colors::kBlack);
+    bars.SetBounds({160, 400});
+    header.SetBounds({200, look::kPlateHeight});
+    const double peaks[] = {0.0, 0.5, 0.0, 0.0, 1.0, 0.0};
+    for (int frame = 0; frame < 120; ++frame)
+    {
+        const double in  = peaks[frame % 6];
+        const double out = peaks[(frame + 3) % 6] * 0.25;
+        header.Advance({in, out, true}, 1.0 / 60.0);
+        bars.Advance({in, out}, 1.0 / 60.0);
+        EXPECT_EQ(header.bar_db(0), bars.bar_db(0)) << "IN's bar, frame " << frame;
+        EXPECT_EQ(header.bar_db(1), bars.bar_db(1)) << "OUT's bar, frame " << frame;
+        EXPECT_EQ(header.peak_db(0), bars.peak_db(0)) << "IN's line, frame " << frame;
+        EXPECT_EQ(header.peak_db(1), bars.peak_db(1)) << "OUT's line, frame " << frame;
+    }
+}
+
+TEST(HeaderLevelBarsView, TakesTheRoomTheTextLeavesAndGivesUpBelowTheLeastLegible)
+{
+    using Header = panel::HeaderLevelBarsView;
+    EXPECT_EQ(Header::ScreenWidthFor(300, 300 + 2 * Header::kEdgeGap + Header::kMinScreenWidth - 1), 0)
+        << "a pixel under the least: nothing";
+    EXPECT_EQ(Header::ScreenWidthFor(300, 300 + 2 * Header::kEdgeGap + Header::kMinScreenWidth),
+              Header::kMinScreenWidth);
+    EXPECT_EQ(Header::ScreenWidthFor(300, 340 + 2 * Header::kEdgeGap), 40) << "what the text and the gear leave";
+    EXPECT_EQ(Header::ScreenWidthFor(300, 900), Header::kMaxScreenWidth) << "never wider than the widest";
+    EXPECT_FALSE(Header::HasCaptions(Header::kMinScreenWidth));
+    EXPECT_FALSE(Header::HasCaptions(2 * Header::kPadding + Header::kCaptionColumn + Header::kMinBarForCaptions - 1));
+    EXPECT_TRUE(Header::HasCaptions(2 * Header::kPadding + Header::kCaptionColumn + Header::kMinBarForCaptions))
+        << "the captions only while the bars keep their length";
+    EXPECT_TRUE(Header::HasCaptions(Header::kMaxScreenWidth)) << "a wide header has them";
+}
+
+TEST(HeaderLevelBarsView, PaintsOneTrackWhenThereIsNoInputAndSeesOnlyItsScreen)
+{
+    using Header = panel::HeaderLevelBarsView;
+    Header header(kInk);
+    header.SetHeaderText("RECKLESS TEST", "v1.2.3", "", RectI{97, 0, 500, look::kHeaderHeight});
+    header.SetBounds({97, 15, 600, Header::kScreenHeight});
+    RecordingCanvas c;
+    header.Paint(c);
+    ASSERT_FALSE(header.screen().IsEmpty());
+    EXPECT_EQ(header.screen().height(), Header::kScreenHeight);
+    EXPECT_EQ(header.screen().right() + Header::kEdgeGap, header.width()) << "the gear's gap at the right";
+    EXPECT_FALSE(header.track(0).IsEmpty());
+    EXPECT_FALSE(header.track(1).IsEmpty());
+    EXPECT_LT(header.track(0).y(), header.track(1).y()) << "IN over OUT";
+    EXPECT_EQ(header.track(0).x(), header.track(1).x());
+    EXPECT_EQ(header.track(0).width(), header.track(1).width());
+    EXPECT_TRUE(header.HitTest(header.screen().Centre()));
+    EXPECT_FALSE(header.HitTest({2, 2})) << "the title's row under the slot is not the bars'";
+
+    header.Advance({0.0, 0.5, false}, 1.0 / 60.0);
+    header.Paint(c);
+    EXPECT_TRUE(header.track(0).IsEmpty()) << "an instrument has no IN";
+    EXPECT_FALSE(header.track(1).IsEmpty());
+    EXPECT_GE(header.track(1).y(), header.screen().y());
+    EXPECT_LE(header.track(1).bottom(), header.screen().bottom());
+}
+
+TEST(HeaderLevelBarsView, TheVersionStampYieldsToABadgeWhenTheBarsWouldHaveNoRoom)
+{
+    using Header = panel::HeaderLevelBarsView;
+    RecordingCanvas c;
+    const RectI     content{97, 0, 500, look::kHeaderHeight};
+    const int       bare    = look::TitleRight(c, "RECKLESS TEST", content);
+    const int       stamp   = look::TitleRight(c, "RECKLESS TEST", content, "v1.2.3");
+    const int       badged  = look::TitleRight(c, "RECKLESS TEST", content, "v1.2.3", "UPDATE");
+    const int       nostamp = look::TitleRight(c, "RECKLESS TEST", content, "", "UPDATE");
+    EXPECT_GT(stamp, bare);
+    EXPECT_GT(badged, stamp);
+    EXPECT_EQ(nostamp, bare + look::kVersionGap +
+                           static_cast<int>(std::ceil(
+                               c.TextWidth(gfx::Font(look::kVersionFontSize * look::kTextScale).Bold(), "UPDATE"))))
+        << "a badge follows the title one gap on when there is no stamp, as DrawTitle puts it";
+    // Room for the stamp and the bars: the stamp stays; room for the bars without the stamp only: it yields; with a
+    // badge absent it never does.
+    const int roomy = badged + 2 * Header::kEdgeGap + Header::kMinScreenWidth;
+    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "UPDATE", content, roomy), "v1.2.3");
+    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "UPDATE", content, roomy - 1), "");
+    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "", content, 0), "v1.2.3");
+    // And DrawTitle says the badge with no stamp before it.
+    RecordingCanvas drawn;
+    look::DrawTitle(drawn, "RECKLESS TEST", content, kInk, "", "UPDATE", kInk);
+    EXPECT_EQ(drawn.texts, (std::vector<std::string>{"RECKLESS TEST", "UPDATE"}));
+}
+
+TEST(SeriesFace, ShowsTheStandalonesBarsOnlyWhereTheContextHasLevelsAndThePersonWantsThem)
+{
+    Fixture f;
+    {
+        const auto p = f.Open<RowPanel>();
+        p->Frame(1.0 / 60.0);
+        p->FrameChrome(1.0 / 60.0);
+        EXPECT_FALSE(p->face().io_levels().visible()) << "no context source, no bars: a plugin in a host";
+    }
+    int  reads          = 0;
+    bool is_on          = true;
+    f.context.io_levels = [&reads] {
+        ++reads;
+        return view::IoLevels{0.5, 0.25, true};
+    };
+    f.context.shows_io_levels = [&is_on] { return is_on; };
+    const auto p              = f.Open<RowPanel>();
+    p->FrameChrome(1.0 / 60.0);
+    auto &bars = p->face().io_levels();
+    EXPECT_TRUE(bars.visible());
+    EXPECT_EQ(reads, 1);
+    EXPECT_GT(bars.bar_db(0), bars.bar_db(1)) << "IN fed 0.5 and OUT 0.25";
+    EXPECT_EQ(bars.bounds().right(), p->settings().bounds().x()) << "the slot ends at the gear";
+    EXPECT_EQ(bars.bounds().CentreY(), p->presets().bounds().CentreY());
+    EXPECT_GE(bars.bounds().x(), look::kHeaderInset + look::kLogoWidth + look::kLogoGap) << "right of the mark";
+
+    is_on = false;
+    p->FrameChrome(1.0 / 60.0);
+    EXPECT_FALSE(bars.visible()) << "switched off in the View menu";
+    EXPECT_EQ(reads, 2) << "the levels are read and dropped while off";
+    is_on = true;
+    p->FrameChrome(1.0 / 60.0);
+    EXPECT_TRUE(bars.visible());
+}
+
+TEST(SeriesFace, ABadgeShortensTheBarsAndMovesNothingElse)
+{
+    Fixture f;
+    f.context.io_levels = [] { return view::IoLevels{0.5, 0.5, true}; };
+    const auto p        = f.Open<RowPanel>();
+    p->FrameChrome(1.0 / 60.0);
+    auto           &bars = p->face().io_levels();
+    RecordingCanvas c;
+    bars.Paint(c);
+    const int  plain = bars.screen().width();
+    const auto gear  = p->settings().bounds();
+    const auto plate = p->presets().bounds();
+    ASSERT_GT(plain, 0);
+    f.context.update_available = [] { return true; };
+    const auto q               = f.Open<RowPanel>(); // a window that opens with a newer release out
+    q->Frame(1.0 / 60.0);
+    q->FrameChrome(1.0 / 60.0);
+    q->face().io_levels().Paint(c);
+    EXPECT_LT(q->face().io_levels().screen().width(), plain) << "the badge takes room from the bars";
+    EXPECT_EQ(q->settings().bounds().x(), gear.x());
+    EXPECT_EQ(q->presets().bounds().x(), plate.x());
 }
 
 TEST(SeriesPanel, AKnobOutsideTheRowIsThePanelsToPlaceAndTheRestIsTheBanks)

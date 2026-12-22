@@ -347,7 +347,7 @@ void DrawTitle(gfx::Canvas &c, std::string_view title, gfx::RectI header_content
     c.SetFont(title_font);
     c.DrawText(title, row.ToFloat(), gfx::Justify::kCentredLeft, false);
 
-    if (version.empty())
+    if (version.empty() && badge.empty())
     {
         return;
     }
@@ -361,22 +361,42 @@ void DrawTitle(gfx::Canvas &c, std::string_view title, gfx::RectI header_content
         0.5f * ((c.Ascent(title_font) - c.Descent(title_font)) - (c.Ascent(version_font) - c.Descent(version_font)));
     const auto stamp_row =
         row.WithTrimmedLeft(title_width + kVersionGap).Translated(0, gfx::RoundToInt(baseline_shift));
-    c.SetColor(ink.WithAlpha(0.35f));
-    c.SetFont(version_font);
-    c.DrawText(version, stamp_row.ToFloat(), gfx::Justify::kCentredLeft, false);
+    int version_width = 0;
+    if (!version.empty())
+    {
+        c.SetColor(ink.WithAlpha(0.35f));
+        c.SetFont(version_font);
+        c.DrawText(version, stamp_row.ToFloat(), gfx::Justify::kCentredLeft, false);
+        version_width = static_cast<int>(std::ceil(c.TextWidth(version_font, version))) + kVersionGap;
+    }
 
     if (badge.empty())
     {
         return;
     }
-    // The badge follows the stamp on the same line, bold and at full strength, where the eye that reads the version
-    // finds it.
-    const auto badge_font    = version_font.Bold();
-    const int  version_width = static_cast<int>(std::ceil(c.TextWidth(version_font, version)));
+    // The badge follows the stamp on the same line - or the title, where the stamp is left out - bold and at full
+    // strength, where the eye that reads the version finds it.
     c.SetColor(badge_colour);
-    c.SetFont(badge_font);
-    c.DrawText(badge, stamp_row.WithTrimmedLeft(version_width + kVersionGap).ToFloat(), gfx::Justify::kCentredLeft,
-               false);
+    c.SetFont(version_font.Bold());
+    c.DrawText(badge, stamp_row.WithTrimmedLeft(version_width).ToFloat(), gfx::Justify::kCentredLeft, false);
+}
+
+int TitleRight(gfx::Canvas &c, std::string_view title, gfx::RectI header_content, std::string_view version,
+               std::string_view badge)
+{
+    // The sums DrawTitle makes, one for one: the title's width, the gap, the stamp, the gap, the badge.
+    const auto title_font   = gfx::Font(kTitleFontSize * kTextScale).Bold();
+    const auto version_font = gfx::Font(kVersionFontSize * kTextScale);
+    int        right        = header_content.x() + static_cast<int>(std::ceil(c.TextWidth(title_font, title)));
+    if (!version.empty())
+    {
+        right += kVersionGap + static_cast<int>(std::ceil(c.TextWidth(version_font, version)));
+    }
+    if (!badge.empty())
+    {
+        right += kVersionGap + static_cast<int>(std::ceil(c.TextWidth(version_font.Bold(), badge)));
+    }
+    return right;
 }
 
 void DrawHeader(gfx::Canvas &c, const CompanyMark &mark, gfx::RectI header, std::string_view title,

@@ -14,6 +14,15 @@
 
 namespace reckless::view
 {
+/** The audio device's levels a Standalone hands a panel's header (PanelContext::io_levels): the peaks since the last
+    read. */
+struct IoLevels
+{
+    double input{0.0};      ///< the input's largest peak since the last read, linear, 1.0 = 0 dBFS
+    double output{0.0};     ///< the output's largest peak since the last read, linear, 1.0 = 0 dBFS
+    bool   has_input{true}; ///< false for an instrument, which has no input: the bars then show the output alone
+};
+
 /** What a panel is given by the format that shows it: its parameters as controls by id; the suite's version
     ("0.14.0"); the toolkit's images - a file's bytes decoded, a part of an image, and an image resampled to a size
     at a quality, where kHigh is a plain bilinear read, since the series' look halves its cached pictures down by
@@ -36,6 +45,17 @@ struct PanelContext
     /** Whether a newer release of the suite is out, which its header says beside the version (update/'s check);
         asked once a display frame. Null for never: the suites' hosts, the render tool and a pedal on the board. */
     std::function<bool()> update_available;
+
+    /** The input and output levels of the audio device the window plays through - the largest peaks since the last
+        read, taken from the audio thread's held maxima - which the header's IN and OUT bars show (panel::
+        HeaderLevelBarsView); asked once a display frame, and each read consumes them. Null for never: every format but
+        a Standalone's, the render tool, a pedal on the board, and a plugin that carries IN and OUT meters of its own.
+     */
+    std::function<IoLevels()> io_levels;
+
+    /** Whether the person has the header's level bars on (the Standalone's View menu keeps it); asked once a display
+        frame. Null for on, where io_levels is set. */
+    std::function<bool()> shows_io_levels;
 
     /** A file's bytes decoded: `encoded` the file's bytes; an invalid image for bytes it cannot decode. */
     std::function<gfx::Image(std::span<const std::uint8_t> encoded)> decode_image;
@@ -98,6 +118,15 @@ class Panel : public View
         needle - in seconds, so it reads the same at any display rate. Message thread.
         @param seconds  the time since the frame before, in seconds, at most a tenth; nothing by default */
     virtual void Frame(double seconds)
+    {
+        (void)seconds;
+    }
+
+    /** Once a display frame, after Frame, from the window that shows the panel: whatever the panel's chrome - the face
+        the series' panels share - moves on its own in seconds, as the header's level bars. A panel's own Frame does
+        not call it; nothing by default.
+        @param seconds  the time since the frame before, in seconds, at most a tenth */
+    virtual void FrameChrome(double seconds)
     {
         (void)seconds;
     }
