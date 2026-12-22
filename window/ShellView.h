@@ -415,6 +415,7 @@ class ShellView final : public view::View
     void Frame(double seconds)
     {
         panel_.Frame(seconds);
+        panel_.FrameChrome(seconds);
         if (updates_ != nullptr)
         {
             update_poll_in_ -= seconds;

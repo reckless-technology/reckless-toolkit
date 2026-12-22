@@ -160,7 +160,12 @@ Standalone the Audio/MIDI Settings first, then the shell's View submenu (`window
 bars, the mode the suite's `interface.json` holds ticked (`core::InterfaceSettings`, core/InterfaceSettings.h),
 and the sizes 75, 100, 125, 150 and 200 % - the menu the panel has for things that are not the sound. The gear shows
 only where the window has such items, so a pedal's panel in the Pedalboard's drawer, whose board's gear holds them,
-shows none. Save as asks for a name and Delete asks first, over the panel, and what goes wrong is said over the
+shows none. A Standalone's header also carries two thin horizontal level bars, IN over OUT, right of the title and
+left of the gear (`panel::HeaderLevelBarsView`, held by the face and fed by the context's `view::PanelContext::io_levels`,
+which only a Standalone sets): the level bargraph's scale and ballistics (`panel::BarReading`) on a screen of their own
+that takes whatever room the title, the version stamp and the badge leave, and in a header too full for it the stamp gives
+way to the badge (`HeaderLevelBarsView::VersionFor`); the settings' View menu switches them
+(`view::PanelContext::shows_io_levels`). Save as asks for a name and Delete asks first, over the panel, and what goes wrong is said over the
 panel too; Load from file opens the window's own file dialog at the plugin's folder. Reset to defaults is in the menu
 rather than on a button of its own because the narrow plugins' headers have room for one plate. With no presets from the
 format - a panel rendered with no host - the menu is Reset to defaults alone, every control put back through its

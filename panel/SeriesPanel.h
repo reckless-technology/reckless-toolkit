@@ -17,6 +17,7 @@
 
 #include "Button.h"
 #include "Dialog.h"
+#include "HeaderLevelBarsView.h"
 #include "Knob.h"
 #include "KnobLayout.h"
 #include "Label.h"
@@ -593,10 +594,17 @@ class SeriesFace
           mark_(images_, Decode("RecklessRtLogo.png")),
           plate_(chrome_.plate.empty() ? gfx::Image() : Decode(chrome_.plate)),
           presets_(context.presets, chrome_.palette, panel, [this] { ResetControls(); }),
-          settings_(context.presets, chrome_.palette)
+          settings_(context.presets, chrome_.palette), io_levels_(chrome_.palette.ink)
     {
         panel_.AddChild(presets_);
         panel_.AddChild(settings_);
+        if (context_.io_levels)
+        {
+            // Only where the format hands levels (a Standalone): a panel in a host or on the board has no such child.
+            panel_.AddChild(io_levels_);
+            UpdateHeaderText();
+        }
+        io_levels_.SetVisible(false);
         if (plate_.IsValid())
         {
             decoded_plates_.emplace(chrome_.plate, plate_);
@@ -833,6 +841,46 @@ class SeriesFace
         settings_.SetBounds(
             gfx::RectI(look::kSettingsPlateSide, look::kSettingsPlateSide)
                 .WithCentre({presets.x() - look::kResetGap - look::kSettingsPlateSide / 2, presets.CentreY()}));
+        // The Standalone's IN and OUT bars: a slot from where the title starts to the gear, which draws only the screen
+        // the header's text leaves room for.
+        const int slot_left = HeaderContentLeft();
+        if (!context_.io_levels)
+        {
+            return;
+        }
+        io_levels_.SetBounds(gfx::RectI{slot_left, presets.y(), std::max(0, settings_.bounds().x() - slot_left),
+                                        HeaderLevelBarsView::kScreenHeight});
+    }
+
+    /** The Standalone's IN and OUT bars in the header, left of the gear.
+        @return  the bars, owned by the face; hidden where the context has no io_levels or the person switched them
+                 off */
+    HeaderLevelBarsView &io_levels() noexcept
+    {
+        return io_levels_;
+    }
+
+    /** Once a display frame, from the window (view::Panel::FrameChrome): the context's device levels read and the
+        header's level bars stepped by `seconds`, or hidden while the person has them off. The levels are read and
+        dropped while hidden, so switching them on shows what plays now, not what peaked since. Nothing where the
+        context has no io_levels.
+        @param seconds  the time since the last frame, in seconds */
+    void StepIoLevels(double seconds)
+    {
+        if (!context_.io_levels)
+        {
+            return;
+        }
+        const view::IoLevels levels = context_.io_levels();
+        const bool           shown  = !context_.shows_io_levels || context_.shows_io_levels();
+        if (shown != io_levels_.visible())
+        {
+            io_levels_.SetVisible(shown);
+        }
+        if (shown)
+        {
+            io_levels_.Advance(levels, seconds);
+        }
     }
 
     /** A knob in `cell`, its frame added to the frames (KnobLayout's PlaceKnob).
@@ -996,11 +1044,14 @@ class SeriesFace
         {
             c.FillAll(chrome_.palette.panel);
         }
-        look::DrawHeader(c, mark_, HeaderBounds(), chrome_.title, version_, chrome_.palette.ink, chrome_.rule,
-                         chrome_.header_right_reserve + look::kPresetReserve + look::kSettingsReserve,
-                         demo_     ? kDemoBadge
-                         : update_ ? kUpdateBadge
-                                   : std::string_view(),
+        // The version stamp yields to the badge where the bars are on and the two would leave them no room: every
+        // Standalone shows its levels, so what gives way is the stamp (HeaderLevelBarsView::VersionFor).
+        const std::string_view version = io_levels_.visible()
+                                             ? HeaderLevelBarsView::VersionFor(c, chrome_.title, version_, Badge(),
+                                                                               HeaderContent(), settings_.bounds().x())
+                                             : std::string_view(version_);
+        look::DrawHeader(c, mark_, HeaderBounds(), chrome_.title, version, chrome_.palette.ink, chrome_.rule,
+                         chrome_.header_right_reserve + look::kPresetReserve + look::kSettingsReserve, Badge(),
                          chrome_.palette.ink);
         look::DrawFrames(c, frames_, chrome_.palette.ink);
     }
@@ -1024,6 +1075,7 @@ class SeriesFace
         {
             demo_   = demo;
             update_ = update;
+            UpdateHeaderText();
             panel_.Repaint(HeaderBounds());
         }
     }
@@ -1043,6 +1095,34 @@ class SeriesFace
     }
 
   private:
+    /** Where the header's title starts, in the panel's design pixels: after the company mark's cell.
+        @return  the x */
+    int HeaderContentLeft() const noexcept
+    {
+        return look::kHeaderInset + (mark_.IsValid() ? look::kLogoWidth + look::kLogoGap : 0);
+    }
+
+    /** The header's content area as DrawHeader gives DrawTitle: from the title's start across to the panel's right.
+        @return  the rectangle, in the panel's design pixels */
+    gfx::RectI HeaderContent() const noexcept
+    {
+        return gfx::RectI(HeaderContentLeft(), 0, std::max(0, panel_.width() - HeaderContentLeft()),
+                          look::kHeaderHeight);
+    }
+
+    /** The badge the header says now: DEMO, else UPDATE, else none.
+        @return  the word */
+    std::string_view Badge() const noexcept
+    {
+        return demo_ ? kDemoBadge : update_ ? kUpdateBadge : std::string_view();
+    }
+
+    /** The bars told what the header says, so they stop short of it. */
+    void UpdateHeaderText()
+    {
+        io_levels_.SetHeaderText(chrome_.title, version_, Badge(), HeaderContent());
+    }
+
     /** A knob of the bank: its view, the parameter it turns, SetKnobSide's side (none for its area's own), and whether
         the rows and grids lay it out. */
     struct KnobEntry
@@ -1124,6 +1204,7 @@ class SeriesFace
     gfx::Image              plate_;          ///< the face plate in force; invalid for the panel color
     PresetPlateView         presets_;        ///< the PRESETS plate
     SettingsPlateView       settings_;       ///< the settings' gear, left of PRESETS
+    HeaderLevelBarsView     io_levels_;      ///< the Standalone's IN and OUT bars, left of the gear
     std::vector<KnobEntry>  knobs_;          ///< the knobs, in the order added
     std::vector<PlateEntry> plates_;         ///< the plates, in the order added
     std::vector<gfx::RectF> frames_; ///< round each knob with its caption and box, and AddFrameAround's: this layout's
@@ -1174,6 +1255,13 @@ class SeriesPanel : public view::Panel
     view::Knob *KnobFor(std::string_view id) noexcept
     {
         return face().KnobFor(id);
+    }
+
+    /** Once a display frame, after Frame: the header's IN and OUT bars stepped (SeriesFace::StepIoLevels).
+        @param seconds  the time since the last frame, in seconds */
+    void FrameChrome(double seconds) override
+    {
+        face().StepIoLevels(seconds);
     }
 
     /** The plate that switches parameter `id`, or null.
