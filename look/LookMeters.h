@@ -59,8 +59,10 @@ struct GainReductionScale
 
     /** The figures, each on its tick's ray and turned with it, and the legend - "GAIN REDUCTION", letter-spaced as
         the artwork's was, and "dB" under it - on a canvas already in the artwork's space.
-        @param c  the canvas drawn on, already transformed to the artwork's 1000 x 1000 space */
-    static void Paint(gfx::Canvas &);
+        @param c       the canvas drawn on, already transformed to the artwork's 1000 x 1000 space
+        @param legend  the word printed in the legend's place: "GAIN REDUCTION" for the Comp's and the Limiter's, the
+                       Exciter's own for a needle that shows something else; letter-spaced the same */
+    static void Paint(gfx::Canvas &c, std::string_view legend = "GAIN REDUCTION");
 };
 
 /**

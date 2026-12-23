@@ -7,6 +7,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -253,12 +254,16 @@ class GainReductionMeterView final : public ArtworkMeterView
     static constexpr double kDamping = 0.75;
 
     /** The meter on the vu artwork, its needle at rest on 0 dB of reduction.
-        @param context  the panel's context, which carries the artwork's drawer and files */
-    explicit GainReductionMeterView(const view::PanelContext &context)
-        : ArtworkMeterView(context,
-                           MeterArt{"vu_meter_face.svg", "vu_meter_glass.svg", 8.0f,
-                                    [](gfx::Canvas &c) { look::GainReductionScale::Paint(c); }},
-                           AngleDegrees(0.0))
+        @param context  the panel's context, which carries the artwork's drawer and files
+        @param legend   the word on the face where "GAIN REDUCTION" is printed: the default for a compressor or a
+                        limiter, another for a needle that shows something else (the dial, scale and movement are the
+                        same) */
+    explicit GainReductionMeterView(const view::PanelContext &context, std::string legend = "GAIN REDUCTION")
+        : ArtworkMeterView(
+              context,
+              MeterArt{"vu_meter_face.svg", "vu_meter_glass.svg", 8.0f,
+                       [legend = std::move(legend)](gfx::Canvas &c) { look::GainReductionScale::Paint(c, legend); }},
+              AngleDegrees(0.0))
     {
     }
 
