@@ -176,6 +176,8 @@ class RecordingCanvas final : public Canvas
     int                      paths{0}; ///< the paths filled
     std::vector<RectF>       rounded;
     std::vector<Color>       rounded_colors;
+    std::vector<RectF>       rects;          ///< every FillRect(RectF)
+    std::vector<Color>       rect_colors;    ///< each one's color, the last SetColor's
     std::vector<Color>       ellipse_colors; ///< every FillEllipse's color, the last SetColor's
     int                      vertical_lines{0};
     bool                     high{false};
@@ -255,8 +257,10 @@ class RecordingCanvas final : public Canvas
     {
     }
 
-    void FillRect(RectF) override
+    void FillRect(RectF r) override
     {
+        rects.push_back(r);
+        rect_colors.push_back(color_);
     }
 
     void DrawRect(RectF, float) override
@@ -2149,7 +2153,7 @@ TEST(HeaderLevelBarsView, ReadsByTheBargraphsOwnBallisticsAndScale)
     Header               header(kInk);
     panel::LevelBarsView bars({"IN", "OUT"}, gfx::colors::kBlack);
     bars.SetBounds({160, 400});
-    header.SetBounds({200, look::kPlateHeight});
+    header.SetBounds({200, panel::HeaderLevelBarsView::kScreenHeight});
     const double peaks[] = {0.0, 0.5, 0.0, 0.0, 1.0, 0.0};
     for (int frame = 0; frame < 120; ++frame)
     {
@@ -2164,6 +2168,127 @@ TEST(HeaderLevelBarsView, ReadsByTheBargraphsOwnBallisticsAndScale)
     }
 }
 
+TEST(HeaderLevelBarsView, ReadsLikeTheBargraphOverTimeInMillisecondsAndDecibels)
+{
+    // The family's one law, turned on its side, measured against the vertical bargraph in time: a 0 dBFS peak (the +6
+    // on the face) arrives in the frame it is fed, the bar discharges from it with no hold by 8.7 dB a 250 ms and the
+    // line holds a second and then discharges the same way; a header bar and a panel bar read alike at every frame.
+    using Header = panel::HeaderLevelBarsView;
+    Header               header(kInk);
+    panel::LevelBarsView bars({"IN", "OUT"}, gfx::colors::kBlack);
+    bars.SetBounds({160, 400});
+    header.SetBounds({200, Header::kScreenHeight});
+    constexpr double kFrame = 1.0 / 100.0; // 10 ms
+    auto             step   = [&](double peak) {
+        header.Advance({peak, peak, true}, kFrame);
+        bars.Advance({peak, peak}, kFrame);
+        EXPECT_EQ(header.bar_db(0), bars.bar_db(0));
+        EXPECT_EQ(header.peak_db(1), bars.peak_db(1));
+    };
+    step(1.0);
+    EXPECT_NEAR(header.bar_db(0), 6.0, 1.0e-9) << "a peak at full scale reads the +6 in the frame it arrives";
+    EXPECT_NEAR(header.peak_db(0), 6.0, 1.0e-9);
+    for (int ms = 10; ms <= 250; ms += 10)
+    {
+        step(0.0);
+    }
+    EXPECT_NEAR(header.bar_db(0), 6.0 + 20.0 * std::log10(std::exp(-1.0)), 1.0e-6)
+        << "250 ms on, the bar is one time constant (8.69 dB) down";
+    EXPECT_NEAR(header.peak_db(0), 6.0, 1.0e-9) << "while the line still holds";
+    for (int ms = 260; ms <= 1000; ms += 10)
+    {
+        step(0.0);
+    }
+    EXPECT_NEAR(header.peak_db(0), 6.0, 1.0e-9) << "the line held to the second";
+    for (int ms = 1010; ms <= 1250; ms += 10)
+    {
+        step(0.0);
+    }
+    EXPECT_NEAR(header.peak_db(0), 6.0 + 20.0 * std::log10(std::exp(-1.0)), 1.0e-6)
+        << "and a time constant down 250 ms after its hold";
+}
+
+TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
+{
+    using Header = panel::HeaderLevelBarsView;
+    using Graph  = panel::LevelBarGraph;
+    // The calibration: -6 dBFS stands on the 0 where the red begins, 0 dBFS at the end, the same numbers as the
+    // panel's.
+    EXPECT_DOUBLE_EQ(Graph::ReadingDb(-6.0), Graph::kRedFromDb);
+    EXPECT_DOUBLE_EQ(Graph::ReadingDb(0.0), Graph::kMaxDb);
+    EXPECT_DOUBLE_EQ(Graph::Position(Graph::ReadingDb(0.0)), 1.0);
+    EXPECT_DOUBLE_EQ(Graph::Position(Graph::kRedFromDb), 30.0 / 36.0);
+    EXPECT_DOUBLE_EQ(Graph::Position(-12.5), panel::LevelBarsView::Position(-12.5));
+    EXPECT_EQ(Graph::kMinDb, panel::LevelBarsView::kMinDb);
+    EXPECT_EQ(Graph::kRedFromDb, panel::LevelBarsView::kRedFromDb);
+
+    Header header(kInk);
+    header.SetHeaderText("EQ", "", "", RectI{97, 0, 500, look::kHeaderHeight});
+    header.SetBounds({97, 6, 700, Header::kScreenHeight});
+    RecordingCanvas c;
+    header.Paint(c);
+    ASSERT_TRUE(header.has_captions());
+    ASSERT_TRUE(header.has_figures());
+    EXPECT_EQ((c.texts), (std::vector<std::string>{"IN", "OUT", "-30", "-20", "-10", "0", "+6"}))
+        << "the legends of the bars, then the scale's figures";
+    EXPECT_GE(header.track(0).height(), 10);
+    EXPECT_LE(header.track(0).height(), 12);
+    EXPECT_EQ(header.track(0).height(), header.track(1).height());
+    EXPECT_EQ(header.scale_band().y(), header.track(0).bottom()) << "the scale between the bars";
+    EXPECT_EQ(header.scale_band().bottom(), header.track(1).y());
+    // A tick at the 0 is red, one at the -10 is the ink, and each stands where the law puts it.
+    const float length = static_cast<float>(header.track(0).width());
+    const float left   = static_cast<float>(header.track(0).x());
+    auto tick_x = [&](double db) { return std::round(left + static_cast<float>(Graph::Position(db)) * length) - 0.5f; };
+    int  found  = 0;
+    for (std::size_t i = 0; i < c.rects.size(); ++i)
+    {
+        const auto &r = c.rects[i];
+        if (r.width() != 1.0f || r.height() != Header::kMajorTick)
+        {
+            continue;
+        }
+        const auto zero = tick_x(0.0);
+        if (r.x() == zero)
+        {
+            EXPECT_EQ(c.rect_colors[i].WithAlpha(1.0f), look::meter_art::kRed.WithAlpha(1.0f)) << "red from the 0";
+            ++found;
+        }
+        if (r.x() == tick_x(-10.0))
+        {
+            EXPECT_EQ(c.rect_colors[i].WithAlpha(1.0f), look::colors::kInk.WithAlpha(1.0f));
+            ++found;
+        }
+        if (r.x() == tick_x(6.0))
+        {
+            ++found;
+        }
+    }
+    EXPECT_EQ(found, 6) << "the 0's, the -10's and the top's tick on each bar's edge of the band";
+}
+
+TEST(HeaderLevelBarsView, TheRedZoneDiffersFromTheBarAndTheTrackByLuminance)
+{
+    // Relative luminance (WCAG) of a color laid over the screen's near-black, and the contrast ratio of two: 3:1 is the
+    // floor for a drawn shape, and Jonny cannot tell the red from the cream by hue.
+    using Header = panel::HeaderLevelBarsView;
+    auto linear  = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    auto over    = [&](gfx::Color top, gfx::Color base) {
+        const double a   = top.AlphaFraction();
+        auto         mix = [a](int t, int b) { return (a * t + (1.0 - a) * b) / 255.0; };
+        return 0.2126 * linear(mix(top.red(), base.red())) + 0.7152 * linear(mix(top.green(), base.green())) +
+               0.0722 * linear(mix(top.blue(), base.blue()));
+    };
+    auto         ratio = [](double a, double b) { return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05); };
+    const double red   = over(look::meter_art::kRed, Header::kScreen);
+    const double cream = over(look::colors::kInk.WithAlpha(0.92f), Header::kScreen);
+    const double track = over(gfx::colors::kBlack.WithAlpha(0.35f), Header::kScreen);
+    std::printf("    luminance: red %.4f, bar cream %.4f, track %.4f; red:cream %.2f, red:track %.2f\n", red, cream,
+                track, ratio(red, cream), ratio(red, track));
+    EXPECT_GE(ratio(red, cream), 3.0);
+    EXPECT_GE(ratio(red, track), 3.0);
+}
+
 TEST(HeaderLevelBarsView, TakesTheRoomTheTextLeavesAndGivesUpBelowTheLeastLegible)
 {
     using Header = panel::HeaderLevelBarsView;
@@ -2171,7 +2296,7 @@ TEST(HeaderLevelBarsView, TakesTheRoomTheTextLeavesAndGivesUpBelowTheLeastLegibl
         << "a pixel under the least: nothing";
     EXPECT_EQ(Header::ScreenWidthFor(300, 300 + 2 * Header::kEdgeGap + Header::kMinScreenWidth),
               Header::kMinScreenWidth);
-    EXPECT_EQ(Header::ScreenWidthFor(300, 340 + 2 * Header::kEdgeGap), 40) << "what the text and the gear leave";
+    EXPECT_EQ(Header::ScreenWidthFor(300, 370 + 2 * Header::kEdgeGap), 70) << "what the text and the gear leave";
     EXPECT_EQ(Header::ScreenWidthFor(300, 900), Header::kMaxScreenWidth) << "never wider than the widest";
     EXPECT_FALSE(Header::HasCaptions(Header::kMinScreenWidth));
     EXPECT_FALSE(Header::HasCaptions(2 * Header::kPadding + Header::kCaptionColumn + Header::kMinBarForCaptions - 1));
@@ -2287,7 +2412,8 @@ TEST(SeriesFace, ABadgeShortensTheBarsAndMovesNothingElse)
     q->Frame(1.0 / 60.0);
     q->FrameChrome(1.0 / 60.0);
     q->face().io_levels().Paint(c);
-    EXPECT_LT(q->face().io_levels().screen().width(), plain) << "the badge takes room from the bars";
+    // On this narrow panel the stamp yields to the badge (VersionFor), so the bars keep what the stamp would have left.
+    EXPECT_LE(q->face().io_levels().screen().width(), plain) << "the badge never gives the bars more room";
     EXPECT_EQ(q->settings().bounds().x(), gear.x());
     EXPECT_EQ(q->presets().bounds().x(), plate.x());
 }

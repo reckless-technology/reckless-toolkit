@@ -3,14 +3,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <string>
 #include <string_view>
 
 #include "Canvas.h"
 #include "Color.h"
 #include "Geometry.h"
-#include "LevelBarsView.h"
-#include "LevelMeterView.h"
+#include "LevelBarGraph.h"
 #include "LookDrawing.h"
 #include "LookMeters.h"
 #include "LookMetrics.h"
@@ -20,20 +20,24 @@
 namespace reckless::panel
 {
 /**
-    The Standalone's IN and OUT level bars in a panel's header: two thin horizontal peak bars, IN over OUT, on one
-    small dark screen the height of the gear beside it, right of the title and its version stamp and left of the gear
-    (SettingsPlateView). The level bargraph's face in a header's room (LevelBarsView, turned on its side): the same
-    scale - LevelMeterView's kMinDb to kMaxDb, read six decibels over the digital level, linear in decibels - the same
-    two readings per bar, in the same ballistics (BarReading: the bar takes a peak at once and discharges with no hold,
-    a peak line holds it a second and then discharges), cream to the 0 and red over it, the line in its zone's color.
+    The Standalone's IN and OUT level bars in a panel's header: the series' level bargraph (LevelBarGraph, the one
+    component LevelBarsView draws vertically) drawn horizontally on one small dark screen the gear's neighbor, right of
+    the title and its version stamp and left of the gear (SettingsPlateView): IN over OUT, a scale between them. The
+    scale, the law, the detector, the attack and release, the peak line's hold, the zone colors and the clip indication
+    are the panel bars' own code, only turned on their side: kMinDb -30 to kMaxDb +6 left to right, read six decibels
+    over the digital level (kZeroDbfs), so a -6 dBFS peak stands on the 0 where the red begins and full scale at the
+    right end; ticks every 2 dB and at the figures, printed -30, -20, -10, 0 and +6, red from the 0 up. A bar takes a
+    peak at once and discharges with no hold (an RC of 250 ms), a peak line holds it a second and then discharges the
+    same way; a level over full scale clamps both at the right end, the line in the red.
 
     The view is laid out as a slot - the header's width from the title's start to the gear - and draws only the screen
     the slot has room for: measured on every paint from the header's own text (look::TitleRight: the title, the
     version stamp and the badge), the screen takes what is left of the slot short of the text and the gear by kEdgeGap,
     up to kMaxScreenWidth. So a header too full for the bars - a long title, a version, an UPDATE or DEMO badge on a
-    narrow panel - gets shorter bars and nothing else on it moves; the captions IN and OUT are left out when they
-    would cost the bars more than kMinBarForCaptions; under kMinScreenWidth nothing is drawn. An instrument has no
-    input: with `has_input` false the one bar, OUT, is shown alone.
+    narrow panel - gets shorter bars and nothing else on it moves; the legends IN and OUT are left out when they
+    would cost the bars more than kMinBarForCaptions, the figures when the bars are shorter than kMinBarForFigures;
+    under kMinScreenWidth nothing is drawn. An instrument has no input: with `has_input` false the one bar, OUT, is
+    shown alone with its scale under it.
 
     Advance() is fed what the audio device's callback held (view::IoLevels) once a display frame. The marks are drawn
     in the series' cream and red on a screen of their own near-black, whatever the plate, so the contrast does not
@@ -42,29 +46,34 @@ namespace reckless::panel
 class HeaderLevelBarsView final : public view::View
 {
   public:
-    /** The screen's height, in design pixels: the gear's and the plates'. */
-    static constexpr int kScreenHeight = look::kPlateHeight;
+    /** The screen's height, in design pixels: two bars, the scale between them and a little air, of the header's
+        kHeaderHeight. */
+    static constexpr int kScreenHeight = 46;
     /** The widest screen drawn, in design pixels. */
-    static constexpr int kMaxScreenWidth = 132;
+    static constexpr int kMaxScreenWidth = 176;
     /** The narrowest screen drawn, in design pixels; the slot has room for less and nothing is drawn. */
-    static constexpr int kMinScreenWidth = 40;
+    static constexpr int kMinScreenWidth = 56;
     /** The clear space kept between the screen and the header's text at its left and the gear at its right, in design
         pixels. */
     static constexpr int kEdgeGap = 6;
-    /** The screen's padding left and right, in design pixels. */
-    static constexpr int kPadding = 5;
-    /** A bar's thickness, in design pixels, in a row of kRowHeight. */
-    static constexpr int kBarThickness = 6;
-    /** A row's height, in design pixels: a bar and the air round it. */
-    static constexpr int kRowHeight = 9;
-    /** The gap between the two rows, in design pixels. */
-    static constexpr int kRowGap = 2;
-    /** The captions' column, in design pixels, with the gap after it. */
-    static constexpr int kCaptionColumn = 26;
-    /** The shortest a bar may be left, in design pixels, for the captions to be drawn at all. */
+    /** The screen's padding left and right, in design pixels; the end figures reach over the bars' ends. */
+    static constexpr int kPadding = 9;
+    /** A bar's thickness, in design pixels. */
+    static constexpr int kBarThickness = 12;
+    /** The scale's band between the two bars, in design pixels: a tick, the figures' row and a tick. */
+    static constexpr int kScaleBand = 18;
+    /** A figure's tick and a minor tick, in design pixels. */
+    static constexpr float kMajorTick = 3.0f;
+    /** A minor tick's length, in design pixels. */
+    static constexpr float kMinorTick = 2.0f;
+    /** The legends' column, in design pixels, with the gap after it. */
+    static constexpr int kCaptionColumn = 34;
+    /** The shortest a bar may be left, in design pixels, for the legends to be drawn at all. */
     static constexpr int kMinBarForCaptions = 40;
-    /** The peak line's thickness, in design pixels. */
-    static constexpr float kPeakLine = 2.0f;
+    /** The shortest a bar may be left, in design pixels, for the figures to be printed (the ticks stay). */
+    static constexpr int kMinBarForFigures = 72;
+    /** The peak line's thickness, in design pixels: the panel bars'. */
+    static constexpr float kPeakLine = LevelBarGraph::kPeakLine;
 
     /** The screen's color: near-black, the same on every plate. */
     static constexpr gfx::Color kScreen{0xff12100e};
@@ -108,20 +117,7 @@ class HeaderLevelBarsView final : public view::View
     bool Advance(const view::IoLevels &levels, double seconds)
     {
         has_input_ = levels.has_input;
-        bool moved = false;
-        for (int b = 0; b < 2; ++b)
-        {
-            auto &bar = bars_[static_cast<std::size_t>(b)];
-            bar.reading.Step(b == 0 ? levels.input : levels.output, seconds);
-            const float level_px = LengthPixels(LevelMeterView::FaceDb(bar.reading.level.level()));
-            const float peak_px  = LengthPixels(LevelMeterView::FaceDb(bar.reading.peak.level()));
-            if (std::fabs(level_px - bar.painted_level_px) >= 0.5f || std::fabs(peak_px - bar.painted_peak_px) >= 0.5f)
-            {
-                bar.painted_level_px = level_px;
-                bar.painted_peak_px  = peak_px;
-                moved                = true;
-            }
-        }
+        bool moved = graph_.Advance({levels.input, levels.output}, seconds, bar_length_);
         if (has_input_ != painted_has_input_)
         {
             painted_has_input_ = has_input_;
@@ -139,7 +135,7 @@ class HeaderLevelBarsView final : public view::View
         @return     the level, in the face's decibels; silence reads under the scale */
     double bar_db(int bar) const noexcept
     {
-        return LevelMeterView::FaceDb(bars_[static_cast<std::size_t>(bar)].reading.level.level());
+        return graph_.bar_db(bar);
     }
 
     /** A bar's peak line in the face's decibels.
@@ -147,7 +143,7 @@ class HeaderLevelBarsView final : public view::View
         @return     the line's level, in the face's decibels */
     double peak_db(int bar) const noexcept
     {
-        return LevelMeterView::FaceDb(bars_[static_cast<std::size_t>(bar)].reading.peak.level());
+        return graph_.peak_db(bar);
     }
 
     /** The screen's width for a slot that ends `slot_right` and a text that ends `text_right`, in the same pixels: the
@@ -182,13 +178,30 @@ class HeaderLevelBarsView final : public view::View
                                                                                                     : version;
     }
 
-    /** Whether a screen of `screen_width` carries the captions IN and OUT: when the bars keep at least
+    /** Whether a screen of `screen_width` carries the legends IN and OUT: when the bars keep at least
         kMinBarForCaptions after them.
         @param screen_width  the screen's width, in design pixels
         @return              true for captions */
     static bool HasCaptions(int screen_width) noexcept
     {
         return screen_width - 2 * kPadding - kCaptionColumn >= kMinBarForCaptions;
+    }
+
+    /** Whether a screen of `screen_width` prints the scale's figures: when its bars, after the legends, keep at least
+        kMinBarForFigures.
+        @param screen_width  the screen's width, in design pixels
+        @return              true for figures */
+    static bool HasFigures(int screen_width) noexcept
+    {
+        return screen_width - 2 * kPadding - (HasCaptions(screen_width) ? kCaptionColumn : 0) >= kMinBarForFigures;
+    }
+
+    /** The figures the header prints, in the face's decibels, of LevelBarGraph::kFigures: the 0 where the red begins,
+        the top, and two tens under the 0. The other figures stay ticks.
+        @return  the printed figures */
+    static std::span<const double> PrintedFigures() noexcept
+    {
+        return kPrintedFigures;
     }
 
     /** The screen the last paint drew, in the view's local pixels; empty before a paint, and when the slot was too
@@ -208,7 +221,22 @@ class HeaderLevelBarsView final : public view::View
         return tracks_[static_cast<std::size_t>(bar)];
     }
 
-    /** Whether the last paint drew the captions.
+    /** The scale's band the last paint drew between the bars (under the bar when there is no input), in the view's
+        local pixels; empty when nothing was drawn.
+        @return  the band's rectangle */
+    gfx::RectI scale_band() const noexcept
+    {
+        return scale_band_;
+    }
+
+    /** Whether the last paint printed the figures.
+        @return  true when the scale's figures were printed */
+    bool has_figures() const noexcept
+    {
+        return has_figures_;
+    }
+
+    /** Whether the last paint drew the legends.
         @return  true when IN and OUT were printed */
     bool has_captions() const noexcept
     {
@@ -223,13 +251,15 @@ class HeaderLevelBarsView final : public view::View
         return !screen_.IsEmpty() && screen_.Contains(point);
     }
 
-    /** The screen with its bars, peak lines and captions.
+    /** The screen with its bars, peak lines, scale and legends.
         @param c  the canvas, in the view's local pixels */
     void Paint(gfx::Canvas &c) override
     {
         screen_          = gfx::RectI{};
         tracks_          = {};
+        scale_band_      = gfx::RectI{};
         has_captions_    = false;
+        has_figures_     = false;
         const auto local = LocalBounds();
         // Measured here, on the canvas that draws the header's text.
         const int text_right =
@@ -251,93 +281,62 @@ class HeaderLevelBarsView final : public view::View
 
         const bool captions = HasCaptions(width);
         has_captions_       = captions;
+        has_figures_        = HasFigures(width);
         const int rows      = has_input_ ? 2 : 1;
-        const int stack     = rows * kRowHeight + (rows - 1) * kRowGap;
-        const int top       = screen.y() + (screen.height() - stack) / 2;
-        const int left      = screen.x() + kPadding + (captions ? kCaptionColumn : 0);
-        const int right     = screen.right() - kPadding;
-        bar_length_         = static_cast<float>(right - left);
+        // IN, the scale, OUT; or OUT and the scale under it.
+        const int stack  = rows * kBarThickness + kScaleBand;
+        const int top    = screen.y() + (screen.height() - stack) / 2;
+        const int left   = screen.x() + kPadding + (captions ? kCaptionColumn : 0);
+        const int right  = screen.right() - kPadding;
+        bar_length_      = static_cast<float>(right - left);
+        const int band_y = top + kBarThickness;
+        scale_band_      = gfx::RectI{left, band_y, right - left, kScaleBand};
         for (int row = 0; row < rows; ++row)
         {
             const int  b     = has_input_ ? row : 1; // the output's bar alone when there is no input
-            const int  row_y = top + row * (kRowHeight + kRowGap);
-            const auto track = gfx::RectI{left, row_y + (kRowHeight - kBarThickness) / 2, right - left, kBarThickness};
+            const int  row_y = row == 0 ? top : top + kBarThickness + kScaleBand;
+            const int  bar_y = has_input_ ? row_y : top;
+            const auto track = gfx::RectI{left, bar_y, right - left, kBarThickness};
             tracks_[static_cast<std::size_t>(b)] = track;
-            DrawBar(c, bars_[static_cast<std::size_t>(b)], track);
+            graph_.DrawBar(c, track.ToFloat(), b, kScreen, kBarCorner);
             if (captions)
             {
                 c.SetColor(look::colors::kInk.WithAlpha(0.8f));
-                c.SetFont(gfx::Font(9.0f * look::kTextScale).Bold());
+                c.SetFont(gfx::Font(look::kCaptionFontSize * look::kTextScale).Bold());
                 c.DrawText(b == 0 ? "IN" : "OUT",
-                           gfx::RectF{static_cast<float>(screen.x() + kPadding), static_cast<float>(row_y),
-                                      static_cast<float>(kCaptionColumn - 4), static_cast<float>(kRowHeight)},
+                           gfx::RectF{static_cast<float>(screen.x() + kPadding), static_cast<float>(bar_y - 4),
+                                      static_cast<float>(kCaptionColumn - 4), static_cast<float>(kBarThickness + 8)},
                            gfx::Justify::kCentredLeft);
             }
         }
+        c.SetFont(gfx::Font(look::kFinePrintFontSize * look::kTextScale));
+        const float reach = c.TextWidth(gfx::Font(look::kFinePrintFontSize * look::kTextScale), "-30") / 2.0f + 1.0f;
+        graph_.DrawScale(c,
+                         {static_cast<float>(left), bar_length_, static_cast<float>(band_y),
+                          static_cast<float>(band_y + kScaleBand), kMajorTick, kMinorTick, reach, has_input_},
+                         has_figures_ ? PrintedFigures() : std::span<const double>());
     }
 
   private:
-    static constexpr float kCorner = 4.0f; ///< the screen's corner radius, in design pixels
+    static constexpr float kCorner    = 4.0f; ///< the screen's corner radius, in design pixels
+    static constexpr float kBarCorner = 1.5f; ///< a track's corner radius, in design pixels
 
-    /** One bar: its two readings and where it was last painted, in pixels from the bar's left. */
-    struct Bar
-    {
-        BarReading reading;                 ///< the bar's and the line's levels
-        float      painted_level_px{-1.0f}; ///< the bar's length when the view last asked to repaint
-        float      painted_peak_px{-1.0f};  ///< the line's position when the view last asked to repaint
-    };
+    /** The figures printed, in the face's decibels. */
+    static constexpr double kPrintedFigures[] = {-30.0, -20.0, -10.0, 0.0, 6.0};
 
-    /** A reading's distance along the bar, in pixels, for the bar length last painted.
-        @param reading_db  the reading, in the face's decibels, clamped to the scale
-        @return            the distance from the bar's left end */
-    float LengthPixels(double reading_db) const noexcept
-    {
-        return static_cast<float>(LevelBarsView::Position(reading_db)) * bar_length_;
-    }
-
-    /** `bar` on `track`: the track dark, the bar cream to the 0 and red over it, the peak line in its zone's color.
-        @param c      the canvas
-        @param bar    the bar's readings
-        @param track  the bar's rectangle, from kMinDb at its left to kMaxDb at its right */
-    void DrawBar(gfx::Canvas &c, const Bar &bar, gfx::RectI track) const
-    {
-        const auto  box     = track.ToFloat();
-        const float length  = box.width();
-        const float red_x   = box.x() + static_cast<float>(LevelBarsView::Position(LevelBarsView::kRedFromDb)) * length;
-        const float level_x = box.x() + LengthPixels(LevelMeterView::FaceDb(bar.reading.level.level()));
-        c.SetColor(gfx::colors::kBlack.WithAlpha(0.35f));
-        c.FillRect(box);
-        if (level_x > box.x())
-        {
-            const float cream_end = std::min(level_x, red_x);
-            c.SetColor(look::colors::kInk.WithAlpha(0.92f));
-            c.FillRect(gfx::RectF{box.x(), box.y(), cream_end - box.x(), box.height()});
-            if (level_x > red_x)
-            {
-                c.SetColor(look::meter_art::kRed);
-                c.FillRect(gfx::RectF{red_x, box.y(), level_x - red_x, box.height()});
-            }
-        }
-        const double peak = LevelMeterView::FaceDb(bar.reading.peak.level());
-        if (peak > LevelBarsView::kMinDb)
-        {
-            const float peak_x = std::min(box.right() - kPeakLine, box.x() + LengthPixels(peak) - kPeakLine / 2.0f);
-            c.SetColor(peak >= LevelBarsView::kRedFromDb ? look::meter_art::kRed : look::colors::kInk);
-            c.FillRect(gfx::RectF{std::max(box.x(), peak_x), box.y() - 1.0f, kPeakLine, box.height() + 2.0f});
-        }
-    }
-
-    std::array<Bar, 2>        bars_{};                  ///< IN and OUT
-    std::array<gfx::RectI, 2> tracks_{};                ///< the tracks the last paint drew
-    gfx::Color                frame_;                   ///< the screen's outline
-    std::string               title_;                   ///< the header's title
-    std::string               version_;                 ///< the version stamp
-    std::string               badge_;                   ///< the badge after it
+    LevelBarGraph             graph_{LevelBarGraph::Orientation::kHorizontal, 2}; ///< IN and OUT: the family's bars
+    std::array<gfx::RectI, 2> tracks_{};                                          ///< the tracks the last paint drew
+    gfx::Color                frame_;                                             ///< the screen's outline
+    std::string               title_;                                             ///< the header's title
+    std::string               version_;                                           ///< the version stamp
+    std::string               badge_;                                             ///< the badge after it
     gfx::RectI                content_{};               ///< the header's content area, in the panel's pixels
     gfx::RectI                screen_{};                ///< the screen the last paint drew, in local pixels
-    float                     bar_length_{44.0f};       ///< the bars' length at the last paint, in pixels
+    gfx::RectI                scale_band_{};            ///< the scale's band the last paint drew
+    float                     bar_length_{96.0f};       ///< the bars' length at the last paint, in pixels
     bool                      has_input_{true};         ///< whether there is an input to show
     bool                      painted_has_input_{true}; ///< has_input_ as last painted
-    bool                      has_captions_{false};     ///< whether the last paint printed the captions
+    bool                      has_captions_{false};     ///< whether the last paint printed the legends
+    bool                      has_figures_{false};      ///< whether the last paint printed the figures
 };
 } // namespace reckless::panel

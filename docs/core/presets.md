@@ -160,9 +160,12 @@ Standalone the Audio/MIDI Settings first, then the shell's View submenu (`window
 bars, the mode the suite's `interface.json` holds ticked (`core::InterfaceSettings`, core/InterfaceSettings.h),
 and the sizes 75, 100, 125, 150 and 200 % - the menu the panel has for things that are not the sound. The gear shows
 only where the window has such items, so a pedal's panel in the Pedalboard's drawer, whose board's gear holds them,
-shows none. A Standalone's header also carries two thin horizontal level bars, IN over OUT, right of the title and
-left of the gear (`panel::HeaderLevelBarsView`, held by the face and fed by the context's `view::PanelContext::io_levels`,
-which only a Standalone sets): the level bargraph's scale and ballistics (`panel::BarReading`) on a screen of their own
+shows none. A Standalone's header also carries two horizontal level bars, IN over OUT, with the dB scale between them
+(ticks, and the figures -30, -20, -10, 0 and +6, red from the 0, which is -6 dBFS, to the +6 at the right end, which is
+0 dBFS), right of the title and left of the gear (`panel::HeaderLevelBarsView`, held by the face and fed by the
+context's `view::PanelContext::io_levels`, which only a Standalone sets): the panels' level bargraph itself,
+`panel::LevelBarGraph` (the one component, a vertical or a horizontal orientation: range, law, detector, attack,
+release, peak hold, zone colors and clip indication; `panel::LevelBarsView` is its vertical layout) on a screen of their own
 that takes whatever room the title, the version stamp and the badge leave, and in a header too full for it the stamp gives
 way to the badge (`HeaderLevelBarsView::VersionFor`); the settings' View menu switches them
 (`view::PanelContext::shows_io_levels`). Save as asks for a name and Delete asks first, over the panel, and what goes wrong is said over the
