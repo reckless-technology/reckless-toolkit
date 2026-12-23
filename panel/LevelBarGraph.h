@@ -83,6 +83,17 @@ class LevelBarGraph
     static constexpr double kSegmentDb = 2.0;
     /** The peak line's thickness, in design pixels. */
     static constexpr float kPeakLine = 2.0f;
+    /** The least a kSegmentDb may span, in design pixels, for the segment lines and the minor ticks to be drawn: on a
+        bar so short that they would crowd, the bar is solid and the figures' ticks alone mark the scale. */
+    static constexpr float kMinSegmentPixels = 3.0f;
+
+    /** The length of one kSegmentDb on a bar of `length` pixels.
+        @param length  the bar's length, in design pixels
+        @return        the segment's length, in design pixels */
+    static constexpr float SegmentPixels(float length) noexcept
+    {
+        return static_cast<float>(kSegmentDb / (kMaxDb - kMinDb)) * length;
+    }
 
     /** A graph of `bar_count` bars growing the way `orientation` says.
         @param orientation  the axis the bars grow along
@@ -210,9 +221,10 @@ class LevelBarGraph
             }
             return gfx::RectF{origin + from, track.y(), to - from, track.height()};
         };
-        const auto level_db = bar_db(bar);
-        const auto level    = along(level_db);
-        const auto red      = along(kRedFromDb);
+        const bool has_segments = SegmentPixels(length) >= kMinSegmentPixels;
+        const auto level_db     = bar_db(bar);
+        const auto level        = along(level_db);
+        const auto red          = along(kRedFromDb);
 
         c.SetColor(gfx::colors::kBlack.WithAlpha(0.35f));
         c.FillRoundedRect(track, corner);
@@ -228,7 +240,7 @@ class LevelBarGraph
             }
         }
         c.SetColor(screen);
-        for (double db = kMinDb + kSegmentDb; db < kMaxDb - 1.0e-9; db += kSegmentDb)
+        for (double db = kMinDb + kSegmentDb; has_segments && db < kMaxDb - 1.0e-9; db += kSegmentDb)
         {
             const float mark = std::round(is_vertical ? origin - along(db) : origin + along(db)) - 0.5f;
             c.FillRect(is_vertical ? gfx::RectF{track.x(), mark, track.width(), 1.0f}
@@ -298,7 +310,8 @@ class LevelBarGraph
                 }
             }
         };
-        for (double db = kMinDb; db <= kMaxDb + 1.0e-9; db += kSegmentDb)
+        for (double db = kMinDb; SegmentPixels(scale.length) >= kMinSegmentPixels && db <= kMaxDb + 1.0e-9;
+             db += kSegmentDb)
         {
             tick(db, scale.minor_tick, 0.35f);
         }
