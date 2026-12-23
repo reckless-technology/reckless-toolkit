@@ -36,6 +36,10 @@ struct AudioSettings
     std::vector<std::string>        midi_inputs;   ///< the names of the MIDI inputs to open
     std::optional<bool>             mute_input;    ///< whether the input is muted; unset is muted
     std::optional<bool>             show_levels;   ///< whether the header's IN and OUT bars show; unset is shown
+    std::optional<std::string>
+                        input_file;       ///< a sound file played as the input in place of the device's; unset for live
+    std::optional<bool> input_file_loops; ///< whether that file loops; unset is looping
+    std::optional<bool> input_file_plays; ///< whether that file was playing, not paused; unset is playing
 
     /** Whether every setting is the same, field by field. */
     friend bool operator==(const AudioSettings &, const AudioSettings &) = default;
@@ -43,7 +47,8 @@ struct AudioSettings
 
 /** The settings as the suite's file holds them: a JSON object, a member a setting - "api", "output_device",
     "input_device", "sample_rate", "block_size", "outputs", "inputs" and "key" (arrays of channel indices),
-   "midi_inputs" (an array of names), "mute_input" and "show_levels" - an unset setting no member.
+   "midi_inputs" (an array of names), "mute_input", "show_levels", "input_file" (a path), "input_file_loops" and
+    "input_file_plays" - an unset setting no member.
     @param s  the settings
     @return   the document */
 inline core::json::Value SettingsDocument(const AudioSettings &s)
@@ -106,6 +111,18 @@ inline core::json::Value SettingsDocument(const AudioSettings &s)
     if (s.show_levels)
     {
         document.Set("show_levels", *s.show_levels);
+    }
+    if (s.input_file)
+    {
+        document.Set("input_file", *s.input_file);
+    }
+    if (s.input_file_loops)
+    {
+        document.Set("input_file_loops", *s.input_file_loops);
+    }
+    if (s.input_file_plays)
+    {
+        document.Set("input_file_plays", *s.input_file_plays);
     }
     return document;
 }
@@ -178,6 +195,15 @@ inline std::optional<AudioSettings> SettingsOfDocument(const core::json::Value &
     if (const json::Value *levels = document.Find("show_levels"); levels != nullptr && levels->IsBool())
     {
         s.show_levels = levels->AsBool();
+    }
+    s.input_file = text("input_file");
+    if (const json::Value *loops = document.Find("input_file_loops"); loops != nullptr && loops->IsBool())
+    {
+        s.input_file_loops = loops->AsBool();
+    }
+    if (const json::Value *plays = document.Find("input_file_plays"); plays != nullptr && plays->IsBool())
+    {
+        s.input_file_plays = plays->AsBool();
     }
     return s;
 }
