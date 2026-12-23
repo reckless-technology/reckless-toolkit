@@ -2267,6 +2267,28 @@ TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
     EXPECT_EQ(found, 6) << "the 0's, the -10's and the top's tick on each bar's edge of the band";
 }
 
+TEST(HeaderLevelBarsView, PrintsFewerFiguresOnAShortBarAndKeepsTheTicks)
+{
+    using Header = panel::HeaderLevelBarsView;
+    EXPECT_EQ(Header::PrintedFigures(Header::kMaxScreenWidth).size(), 5u) << "-30, -20, -10, 0 and +6";
+    const auto sparse = Header::PrintedFigures(Header::kMinScreenWidth + 2);
+    ASSERT_EQ(sparse.size(), 2u) << "the narrowest header, with no legends: the -20 and the 0";
+    EXPECT_EQ(sparse[0], -20.0);
+    EXPECT_EQ(sparse[1], 0.0);
+    // A slot with room for 58 and no more: the bars at their shortest, the ticks still drawn.
+    Header          header(kInk);
+    RecordingCanvas c;
+    const RectI     content{0, 0, 40, look::kHeaderHeight};
+    header.SetHeaderText("", "", "", content);
+    const int text_right = look::TitleRight(c, "", content);
+    header.SetBounds({0, 6, text_right + 2 * Header::kEdgeGap + 58, Header::kScreenHeight});
+    header.Paint(c);
+    ASSERT_EQ(header.screen().width(), 58);
+    EXPECT_FALSE(header.has_captions());
+    EXPECT_EQ(c.texts, (std::vector<std::string>{"-20", "0"}));
+    EXPECT_FALSE(c.rects.empty());
+}
+
 TEST(HeaderLevelBarsView, TheRedZoneDiffersFromTheBarAndTheTrackByLuminance)
 {
     // Relative luminance (WCAG) of a color laid over the screen's near-black, and the contrast ratio of two: 3:1 is the
