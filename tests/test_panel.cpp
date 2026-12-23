@@ -2229,8 +2229,6 @@ TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
     header.SetBounds({97, 6, 700, Header::kScreenHeight});
     RecordingCanvas c;
     header.Paint(c);
-    ASSERT_TRUE(header.has_captions());
-    ASSERT_TRUE(header.has_figures());
     EXPECT_EQ((c.texts), (std::vector<std::string>{"IN", "OUT", "-30", "-20", "-10", "0", "+6"}))
         << "the legends of the bars, then the scale's figures";
     for (std::size_t i = 2; i < c.texts.size(); ++i)
@@ -2238,7 +2236,8 @@ TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
         EXPECT_EQ(c.text_colors[i], look::colors::kInk.WithAlpha(panel::LevelBarGraph::kFigureAlpha))
             << "the figure " << c.texts[i] << " is cream, whatever its zone";
     }
-    EXPECT_GE(header.track(0).width(), 300) << "a wide header gives the bars 2.5 times the 124 px they had";
+    EXPECT_EQ(header.track(0).width(), Header::BarLength()) << "one bar length on every header";
+    EXPECT_EQ(header.screen().width(), Header::kScreenWidth);
     EXPECT_GE(header.track(0).height(), 10);
     EXPECT_LE(header.track(0).height(), 12);
     EXPECT_EQ(header.track(0).height(), header.track(1).height());
@@ -2275,26 +2274,29 @@ TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
     EXPECT_EQ(found, 6) << "the 0's, the -10's and the top's tick on each bar's edge of the band";
 }
 
-TEST(HeaderLevelBarsView, PrintsFewerFiguresOnAShortBarAndKeepsTheTicks)
+TEST(HeaderLevelBarsView, IsOneSizeOnEveryHeaderAndLeavesTheRestOfAWideSlotEmpty)
 {
     using Header = panel::HeaderLevelBarsView;
-    EXPECT_EQ(Header::PrintedFigures(Header::kMaxScreenWidth).size(), 5u) << "-30, -20, -10, 0 and +6";
-    const auto sparse = Header::PrintedFigures(Header::kMinScreenWidth + 2);
-    ASSERT_EQ(sparse.size(), 2u) << "the narrowest header, with no legends: the -20 and the 0";
-    EXPECT_EQ(sparse[0], -20.0);
-    EXPECT_EQ(sparse[1], 0.0);
-    // A slot with room for 58 and no more: the bars at their shortest, the ticks still drawn.
-    Header          header(kInk);
+    gfx::RectI      first_screen;
     RecordingCanvas c;
-    const RectI     content{0, 0, 40, look::kHeaderHeight};
-    header.SetHeaderText("", "", "", content);
-    const int text_right = look::TitleRight(c, "", content);
-    header.SetBounds({0, 6, text_right + 2 * Header::kEdgeGap + 58, Header::kScreenHeight});
-    header.Paint(c);
-    ASSERT_EQ(header.screen().width(), 58);
-    EXPECT_FALSE(header.has_captions());
-    EXPECT_EQ(c.texts, (std::vector<std::string>{"-20", "0"}));
-    EXPECT_FALSE(c.rects.empty());
+    for (const int slot : {200, 420, 700, 1200})
+    {
+        Header header(kInk);
+        header.SetHeaderText("RECKLESS TEST", "v1.2.3", "", RectI{76, 0, 500, look::kHeaderHeight});
+        header.SetBounds({76, 6, slot, Header::kScreenHeight});
+        header.Paint(c);
+        if (header.screen().IsEmpty())
+        {
+            EXPECT_LT(slot, 330) << "a slot that holds the screen draws it";
+            continue;
+        }
+        EXPECT_EQ(header.screen().width(), Header::kScreenWidth) << "slot " << slot;
+        EXPECT_EQ(header.screen().right() + Header::kEdgeGap, header.width()) << "against the gear";
+        EXPECT_EQ(header.track(0).width(), Header::BarLength());
+        EXPECT_EQ(header.track(0).x() - header.screen().x(), Header::kPadding + Header::kCaptionColumn);
+    }
+    EXPECT_EQ(Header::BarLength(), Header::kScreenWidth - 2 * Header::kPadding - Header::kCaptionColumn);
+    EXPECT_EQ(Header::PrintedFigures().size(), 5u) << "-30, -20, -10, 0 and +6, on every header";
 }
 
 TEST(HeaderLevelBarsView, TheRedZoneDiffersFromTheBarAndTheTrackByLuminance)
@@ -2328,20 +2330,13 @@ TEST(HeaderLevelBarsView, TheRedZoneDiffersFromTheBarAndTheTrackByLuminance)
     EXPECT_GE(ratio(ink_tick, screen), 3.0);
 }
 
-TEST(HeaderLevelBarsView, TakesTheRoomTheTextLeavesAndGivesUpBelowTheLeastLegible)
+TEST(HeaderLevelBarsView, IsDrawnWhereTheTextLeavesItsRoomAndNowhereElse)
 {
-    using Header = panel::HeaderLevelBarsView;
-    EXPECT_EQ(Header::ScreenWidthFor(300, 300 + 2 * Header::kEdgeGap + Header::kMinScreenWidth - 1), 0)
-        << "a pixel under the least: nothing";
-    EXPECT_EQ(Header::ScreenWidthFor(300, 300 + 2 * Header::kEdgeGap + Header::kMinScreenWidth),
-              Header::kMinScreenWidth);
-    EXPECT_EQ(Header::ScreenWidthFor(300, 370 + 2 * Header::kEdgeGap), 70) << "what the text and the gear leave";
-    EXPECT_EQ(Header::ScreenWidthFor(300, 900), Header::kMaxScreenWidth) << "never wider than the widest";
-    EXPECT_FALSE(Header::HasCaptions(Header::kMinScreenWidth));
-    EXPECT_FALSE(Header::HasCaptions(2 * Header::kPadding + Header::kCaptionColumn + Header::kMinBarForCaptions - 1));
-    EXPECT_TRUE(Header::HasCaptions(2 * Header::kPadding + Header::kCaptionColumn + Header::kMinBarForCaptions))
-        << "the captions only while the bars keep their length";
-    EXPECT_TRUE(Header::HasCaptions(Header::kMaxScreenWidth)) << "a wide header has them";
+    using Header    = panel::HeaderLevelBarsView;
+    const int least = 2 * Header::kEdgeGap + Header::kScreenWidth;
+    EXPECT_EQ(Header::ScreenWidthFor(300, 300 + least - 1), 0) << "a pixel short: nothing";
+    EXPECT_EQ(Header::ScreenWidthFor(300, 300 + least), Header::kScreenWidth);
+    EXPECT_EQ(Header::ScreenWidthFor(300, 900), Header::kScreenWidth) << "never wider, whatever the room";
 }
 
 TEST(HeaderLevelBarsView, PaintsOneTrackWhenThereIsNoInputAndSeesOnlyItsScreen)
@@ -2386,17 +2381,12 @@ TEST(HeaderLevelBarsView, TheVersionStampYieldsToABadgeWhenTheBarsWouldHaveNoRoo
                            static_cast<int>(std::ceil(
                                c.TextWidth(gfx::Font(look::kVersionFontSize * look::kTextScale).Bold(), "UPDATE"))))
         << "a badge follows the title one gap on when there is no stamp, as DrawTitle puts it";
-    // Room for the stamp and bars of kMinTrackWithStamp: the stamp stays; a pixel under it: it yields, badge or none.
-    const int roomy =
-        badged + 2 * Header::kEdgeGap + 2 * Header::kPadding + Header::kCaptionColumn + Header::kMinTrackWithStamp;
+    // Room for the stamp and the bars: the stamp stays; room for the bars without the stamp only: it yields to the
+    // badge; with no badge it never does - the version is part of every header.
+    const int roomy = badged + 2 * Header::kEdgeGap + Header::kScreenWidth;
     EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "UPDATE", content, roomy), "v1.2.3");
     EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "UPDATE", content, roomy - 1), "");
-    const int plain =
-        stamp + 2 * Header::kEdgeGap + 2 * Header::kPadding + Header::kCaptionColumn + Header::kMinTrackWithStamp;
-    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "", content, plain), "v1.2.3");
-    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "", content, plain - 1), "")
-        << "the bars come before the stamp";
-    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "", "", content, 0), "") << "no stamp, none drawn";
+    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "", content, 0), "v1.2.3");
     // And DrawTitle says the badge with no stamp before it.
     RecordingCanvas drawn;
     look::DrawTitle(drawn, "RECKLESS TEST", content, kInk, "", "UPDATE", kInk);
@@ -2432,10 +2422,12 @@ TEST(SeriesFace, ShowsTheStandalonesBarsOnlyWhereTheContextHasLevelsAndThePerson
     is_on = false;
     p->FrameChrome(1.0 / 60.0);
     EXPECT_FALSE(bars.visible()) << "switched off in the View menu";
-    EXPECT_EQ(reads, 2) << "the levels are read and dropped while off";
+    p->FrameChrome(1.0 / 60.0);
+    EXPECT_EQ(reads, 1) << "while off the levels are not read at all, so the source can stop measuring them";
     is_on = true;
     p->FrameChrome(1.0 / 60.0);
     EXPECT_TRUE(bars.visible());
+    EXPECT_EQ(reads, 2) << "and read again once they are on";
 }
 
 TEST(SeriesFace, ABadgeShortensTheBarsAndMovesNothingElse)

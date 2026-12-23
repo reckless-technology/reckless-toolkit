@@ -862,9 +862,9 @@ class SeriesFace
     }
 
     /** Once a display frame, from the window (view::Panel::FrameChrome): the context's device levels read and the
-        header's level bars stepped by `seconds`, or hidden while the person has them off. The levels are read and
-        dropped while hidden, so switching them on shows what plays now, not what peaked since. Nothing where the
-        context has no io_levels.
+        header's level bars stepped by `seconds`, or hidden while the person has them off. While hidden the levels are
+        not read at all, which is what lets the source stop measuring them; switching the bars on reads from then on.
+        Nothing where the context has no io_levels.
         @param seconds  the time since the last frame, in seconds */
     void StepIoLevels(double seconds)
     {
@@ -872,15 +872,14 @@ class SeriesFace
         {
             return;
         }
-        const view::IoLevels levels = context_.io_levels();
-        const bool           shown  = !context_.shows_io_levels || context_.shows_io_levels();
+        const bool shown = !context_.shows_io_levels || context_.shows_io_levels();
         if (shown != io_levels_.visible())
         {
             io_levels_.SetVisible(shown);
         }
         if (shown)
         {
-            io_levels_.Advance(levels, seconds);
+            io_levels_.Advance(context_.io_levels(), seconds);
         }
     }
 
