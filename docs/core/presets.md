@@ -166,8 +166,9 @@ shows none. A Standalone's header also carries two horizontal level bars, IN ove
 context's `view::PanelContext::io_levels`, which only a Standalone sets): the panels' level bargraph itself,
 `panel::LevelBarGraph` (the one component, a vertical or a horizontal orientation: range, law, detector, attack,
 release, peak hold, zone colors and clip indication; `panel::LevelBarsView` is its vertical layout) on a screen of their own
-that takes whatever room the title, the version stamp and the badge leave, and in a header too full for it the stamp gives
-way to the badge (`HeaderLevelBarsView::VersionFor`); the settings' View menu switches them
+that takes whatever room the title, the version stamp and the badge leave (up to a bar 306 px long), and in a header too
+full for it - under the 306 px of bar a header can have - the stamp gives way (`HeaderLevelBarsView::VersionFor`); every header's title and
+mark are 0.7 of the size they were (look/LookMetrics.h) to leave the bars that room; the settings' View menu switches them
 (`view::PanelContext::shows_io_levels`). Save as asks for a name and Delete asks first, over the panel, and what goes wrong is said over the
 panel too; Load from file opens the window's own file dialog at the plugin's folder. Reset to defaults is in the menu
 rather than on a button of its own because the narrow plugins' headers have room for one plate. With no presets from the
