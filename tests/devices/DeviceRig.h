@@ -202,6 +202,38 @@ std::unique_ptr<DeviceRig> MakeJackRig();
     @return  the rig */
 std::unique_ptr<DeviceRig> MakeAsioRig();
 
+/** Whether a run has asked for Windows Audio. It is tested by hand, never on CI: a machine with an active render
+    endpoint would otherwise have the tests play through its speakers and take the endpoint in exclusive mode. A run
+    asks by naming a render endpoint (RECKLESS_WASAPI_DEVICE) or by requiring Windows Audio (RECKLESS_AUDIO_REQUIRE).
+    @param named_endpoint  RECKLESS_WASAPI_DEVICE's value; empty where it is not set
+    @param required_apis   RECKLESS_AUDIO_REQUIRE's value, a comma-separated list of the APIs' names
+    @return                true where either asks */
+inline bool IsWasapiAsked(const std::string &named_endpoint, const std::string &required_apis)
+{
+    if (!Trim(named_endpoint).empty())
+    {
+        return true;
+    }
+    std::string item;
+    for (std::size_t at = 0; at <= required_apis.size(); ++at)
+    {
+        if (at == required_apis.size() || required_apis[at] == ',')
+        {
+            const std::string name = Trim(item);
+            if (name == "Windows Audio" || name == "Windows Audio (Exclusive Mode)")
+            {
+                return true;
+            }
+            item.clear();
+        }
+        else
+        {
+            item += required_apis[at];
+        }
+    }
+    return false;
+}
+
 /** The rig of one of Windows Audio's modes, made in WasapiRig.cpp.
     @param exclusive  true for the exclusive mode, output only; false for the shared mode
     @return           the rig */

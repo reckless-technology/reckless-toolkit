@@ -212,6 +212,13 @@ class WasapiRig final : public DeviceRig
         const std::string cable       = Environment("RECKLESS_WASAPI_LOOP");
         const DeviceInfo *output      = nullptr;
         const DeviceInfo *input       = nullptr;
+        if (!IsWasapiAsked(named, Environment("RECKLESS_AUDIO_REQUIRE")))
+        {
+            device.missing = "Windows Audio is tested by hand: set RECKLESS_WASAPI_DEVICE to a render endpoint's name "
+                             "to run it (or name Windows Audio in RECKLESS_AUDIO_REQUIRE, to run it on the default "
+                             "render endpoint)";
+            return device;
+        }
         for (const DeviceInfo &info : devices)
         {
             const bool wanted = named.empty() ? info.is_default_output : info.name == named;
@@ -229,8 +236,8 @@ class WasapiRig final : public DeviceRig
             device.missing =
                 named.empty()
                     ? std::string("no active render endpoint - speakers, headphones or a virtual cable - so no stream "
-                                  "to open and no loopback to hear it by (CI's Windows runners have none: Windows "
-                                  "Audio is tested on a machine with one)")
+                                  "to open and no loopback to hear it by (Windows Audio is tested on a machine "
+                                  "with one)")
                     : "RECKLESS_WASAPI_DEVICE names '" + named + "', which " + ModeName() +
                           " lists no render endpoint by";
             return device;
