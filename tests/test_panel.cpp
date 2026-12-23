@@ -173,7 +173,8 @@ class RecordingCanvas final : public Canvas
 
     std::vector<Image>       images;
     std::vector<std::string> texts;
-    int                      paths{0}; ///< the paths filled
+    std::vector<Color>       text_colors; ///< each DrawText's color, the last SetColor's
+    int                      paths{0};    ///< the paths filled
     std::vector<RectF>       rounded;
     std::vector<Color>       rounded_colors;
     std::vector<RectF>       rects;          ///< every FillRect(RectF)
@@ -311,6 +312,7 @@ class RecordingCanvas final : public Canvas
     void DrawText(std::string_view text, RectF, gfx::Justify, bool) override
     {
         texts.emplace_back(text);
+        text_colors.push_back(color_);
     }
 
     void DrawFittedText(std::string_view text, RectI, gfx::Justify, int, float) override
@@ -2231,6 +2233,11 @@ TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
     ASSERT_TRUE(header.has_figures());
     EXPECT_EQ((c.texts), (std::vector<std::string>{"IN", "OUT", "-30", "-20", "-10", "0", "+6"}))
         << "the legends of the bars, then the scale's figures";
+    for (std::size_t i = 2; i < c.texts.size(); ++i)
+    {
+        EXPECT_EQ(c.text_colors[i], look::colors::kInk.WithAlpha(panel::LevelBarGraph::kFigureAlpha))
+            << "the figure " << c.texts[i] << " is cream, whatever its zone";
+    }
     EXPECT_GE(header.track(0).height(), 10);
     EXPECT_LE(header.track(0).height(), 12);
     EXPECT_EQ(header.track(0).height(), header.track(1).height());
@@ -2301,14 +2308,23 @@ TEST(HeaderLevelBarsView, TheRedZoneDiffersFromTheBarAndTheTrackByLuminance)
         return 0.2126 * linear(mix(top.red(), base.red())) + 0.7152 * linear(mix(top.green(), base.green())) +
                0.0722 * linear(mix(top.blue(), base.blue()));
     };
-    auto         ratio = [](double a, double b) { return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05); };
-    const double red   = over(look::meter_art::kRed, Header::kScreen);
-    const double cream = over(look::colors::kInk.WithAlpha(0.92f), Header::kScreen);
-    const double track = over(gfx::colors::kBlack.WithAlpha(0.35f), Header::kScreen);
+    auto         ratio    = [](double a, double b) { return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05); };
+    const double red      = over(look::meter_art::kRed, Header::kScreen);
+    const double cream    = over(look::colors::kInk.WithAlpha(0.92f), Header::kScreen);
+    const double track    = over(gfx::colors::kBlack.WithAlpha(0.35f), Header::kScreen);
+    const double screen   = over(Header::kScreen, Header::kScreen);
+    const double figure   = over(look::colors::kInk.WithAlpha(panel::LevelBarGraph::kFigureAlpha), Header::kScreen);
+    const double tick     = over(panel::LevelBarGraph::TickColour(0.0, 0.7f), Header::kScreen);
+    const double ink_tick = over(panel::LevelBarGraph::TickColour(-10.0, 0.7f), Header::kScreen);
     std::printf("    luminance: red %.4f, bar cream %.4f, track %.4f; red:cream %.2f, red:track %.2f\n", red, cream,
                 track, ratio(red, cream), ratio(red, track));
+    std::printf("    against the screen: figures %.2f, red ticks %.2f, cream ticks %.2f\n", ratio(figure, screen),
+                ratio(tick, screen), ratio(ink_tick, screen));
     EXPECT_GE(ratio(red, cream), 3.0);
     EXPECT_GE(ratio(red, track), 3.0);
+    EXPECT_GE(ratio(figure, screen), 7.0) << "every figure, the red zone's too, is the cream ink";
+    EXPECT_GE(ratio(tick, screen), 3.0) << "the red ticks stand 3:1 off the screen";
+    EXPECT_GE(ratio(ink_tick, screen), 3.0);
 }
 
 TEST(HeaderLevelBarsView, TakesTheRoomTheTextLeavesAndGivesUpBelowTheLeastLegible)
