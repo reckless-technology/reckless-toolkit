@@ -813,7 +813,7 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
                                        tests/test_core_midi_formats.cpp tests/test_realtime_threads.cpp
                                        tests/test_stream_format.cpp tests/test_channel_names.cpp
                                        tests/test_midi_output.cpp tests/test_card_reservation.cpp tests/test_desktop_sound.cpp
-                                       tests/test_microphone_access.cpp)
+                                       tests/test_microphone_access.cpp tests/test_wasapi_asked.cpp)
     target_link_libraries(reckless_audio_test PRIVATE reckless_common_audio reckless_audio_realtime
                                                       reckless_card_reservation
                                                       reckless_toolkit_test_support reckless_warnings
@@ -897,14 +897,13 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
         add_executable(reckless_app_platform_test tests/test_app_platform.cpp)
         target_link_libraries(reckless_app_platform_test PRIVATE reckless_app_platform reckless_toolkit_test_support
                                                                  reckless_warnings GTest::gtest_main)
-        # TIMEOUT: a window suite once hung for two hours with no bound (vst-plugins CI, 2026-11-16). Sized as twice the
-        # slowest run measured over this repository's and vst-plugins' green CI on Linux, Windows and macOS (1.81 s,
-        # app_platform on Linux; run 43642585588 and others), 3.62 s, rounded up to 5. clipboard and app_menu use the same.
-        # app_platform alone is 10: it gained the timer, size-in-units, resize, close and descriptor tests, which wait on
-        # a real loop (2.7 s on a Linux Mint 22 development machine under xvfb-run, 2026-11-19, against 1.8 s before) -
-        # twice the slowest green CI run to come, to be re-sized from one.
+        # TIMEOUT 30 on app_platform, clipboard and app_menu: a window suite once hung for two hours with no bound
+        # (vst-plugins CI, 2026-11-16), and a hang is what the limit catches. It is not sized to the suites' own run
+        # (milliseconds to a few seconds), because process launch is not theirs: on a slower or busier Windows host a
+        # cold executable under an antivirus scan, with every core's worth of tests launching at once, took over 5 s
+        # to start, and ctest killed suites whose tests had passed.
         add_test(NAME app_platform COMMAND reckless_app_platform_test)
-        set_tests_properties(app_platform PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 10)
+        set_tests_properties(app_platform PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
 
         # The clipboard written and read back: the system's only where it is no person's (CI, or
         # RECKLESS_TEST_CLIPBOARD=1), a pasteboard of the suite's own on macOS, and on Linux the CLIPBOARD selection's
@@ -920,7 +919,7 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
             target_compile_options(reckless_clipboard_test PRIVATE -fobjc-arc)
         endif()
         add_test(NAME clipboard COMMAND reckless_clipboard_test)
-        set_tests_properties(clipboard PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 5)
+        set_tests_properties(clipboard PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
 
         # The menu bar on this build's platform: the bar a Windows window carries and its keys, a child window handing
         # on what its views do not take; the drawn bar and a key press on Linux, on a display; the screen's bar and the
@@ -936,7 +935,7 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
             target_compile_options(reckless_app_menu_test PRIVATE -fobjc-arc)
         endif()
         add_test(NAME app_menu COMMAND reckless_app_menu_test)
-        set_tests_properties(app_menu PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 5)
+        set_tests_properties(app_menu PROPERTIES LABELS window RESOURCE_LOCK display TIMEOUT 30)
 
         # macOS's terminate request end to end, on the real AppKit and the real app runner: the suite starts itself
         # again as a child for each case - the app menu's Quit agreed to at once, a card answered Save, Don't Save or

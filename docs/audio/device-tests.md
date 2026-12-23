@@ -382,7 +382,9 @@ moved the same way.
   see "On Linux with an interface" below.
 - **Windows**, inside the Visual Studio developer environment (`CLAUDE.md`'s `VsDevCmd.bat` line): ASIO needs
   nothing. **Windows Audio is tested here and nowhere else**, in both of its modes - on a machine with speakers,
-  headphones or a virtual cable as its default playback device:
+  headphones or a virtual cable as its default playback device. It runs only when asked (naming it in
+  `RECKLESS_AUDIO_REQUIRE`, as below, or naming an endpoint in `RECKLESS_WASAPI_DEVICE`); otherwise it skips, saying
+  it is tested by hand, so a machine with a live endpoint never has CI play through its speakers:
 
   ```
   set RECKLESS_AUDIO_REQUIRE=Windows Audio,Windows Audio (Exclusive Mode)
@@ -402,12 +404,13 @@ moved the same way.
 
 ## On Windows with an interface
 
-CI's Windows runners have no sound at all, so Windows Audio's two modes and ASIO on real hardware are tested by a
+CI never runs Windows Audio, whatever its runner's sound: it skips unless `RECKLESS_WASAPI_DEVICE` is set or
+`RECKLESS_AUDIO_REQUIRE` names it. So Windows Audio's two modes and ASIO on real hardware are tested by a
 person, with the same shape of variables the CoreAudio rig takes (CI sets none of them):
 
 | variable | what it asks for |
 |---|---|
-| `RECKLESS_WASAPI_DEVICE` | the render endpoint, by its name as the back end lists it (`OUT 03-04 (BEHRINGER UMC 1820)`), in place of the default |
+| `RECKLESS_WASAPI_DEVICE` | the render endpoint, by its name as the back end lists it (`OUT 03-04 (BEHRINGER UMC 1820)`), in place of the default; setting it is also what asks for Windows Audio |
 | `RECKLESS_WASAPI_INPUT` | a capture endpoint for the cable to come back on (`IN 01-02 (BEHRINGER UMC 1820)`), which makes the stream duplex across the two in either mode |
 | `RECKLESS_WASAPI_LOOP` | `<output>:<input>`, counted from 1 within those endpoints: `1:1` for a stereo pair cabled to a stereo pair. It needs `RECKLESS_WASAPI_INPUT` - a render endpoint's loopback hears the mixer, not a cable |
 | `RECKLESS_ASIO_DEVICE` | an ASIO driver of the machine's own (`UMC ASIO Driver`) in place of the SDK's sample driver |
