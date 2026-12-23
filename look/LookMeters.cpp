@@ -53,7 +53,7 @@ double GainReductionScale::AngleDegrees(double gr_db) noexcept
     return kRestDegrees - 2.0 * kRestDegrees * Position(gr_db);
 }
 
-void GainReductionScale::Paint(gfx::Canvas &c)
+void GainReductionScale::Paint(gfx::Canvas &c, std::string_view legend)
 {
     // Each figure on its tick's ray, turned with it, at the artwork's size; the caption letter-spaced as the
     // artwork's was.
@@ -70,7 +70,7 @@ void GainReductionScale::Paint(gfx::Canvas &c)
                    gfx::Justify::kCentred);
     }
     c.SetFont(gfx::Font(kGainLegendSize).Bold().WithKerning(kGainLegendKerning));
-    c.DrawText("GAIN REDUCTION", kWindow.WithHeight(kGainLegendSize).WithCentre({kPivot.x, kGainLegendY}),
+    c.DrawText(legend, kWindow.WithHeight(kGainLegendSize).WithCentre({kPivot.x, kGainLegendY}),
                gfx::Justify::kCentred);
     c.SetFont(gfx::Font(kGainUnitSize).WithKerning(kGainUnitKerning));
     c.DrawText("dB", kWindow.WithHeight(kGainUnitSize).WithCentre({kPivot.x, kGainUnitY}), gfx::Justify::kCentred);

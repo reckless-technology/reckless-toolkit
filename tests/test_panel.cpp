@@ -1924,6 +1924,21 @@ TEST(GainReductionMeterView, TheNeedleIsASecondOrderMechanismInSecondsAtAnyFrame
     EXPECT_NEAR(runs[0].peak, runs[1].peak, 0.05);
 }
 
+TEST(GainReductionMeterView, TakesALegendAndKeepsTheDefaultsDialAndMovement)
+{
+    // A legend is a word on the face and nothing else: the needle's place and movement are the compressor's.
+    panel::GainReductionMeterView compressor(view::PanelContext{});
+    panel::GainReductionMeterView excitement(view::PanelContext{}, "EXCITEMENT");
+    compressor.SetBounds({420, 328});
+    excitement.SetBounds({420, 328});
+    for (int i = 0; i < 20; ++i)
+    {
+        compressor.Advance(12.0, 1.0 / 60.0);
+        excitement.Advance(12.0, 1.0 / 60.0);
+    }
+    EXPECT_DOUBLE_EQ(compressor.needle_db(), excitement.needle_db());
+}
+
 TEST(GainReductionMeterView, RepaintsWhenTheTipMovesATenthOfAPixelFromWhereItWasPainted)
 {
     // A frame is worth a repaint when the needle's tip has moved a tenth of a pixel from where it was last painted -

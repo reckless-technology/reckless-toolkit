@@ -1253,6 +1253,15 @@ TEST(LookMeters, TheScalesMeetTheArtworksReferencePointsAndPrintTheirFigures)
     EXPECT_NEAR(rest.y, 880.0 - 646.0 * std::cos(rad), 0.01);
     EXPECT_TRUE(figures[10].transform.IsIdentity()) << "the legend upright";
 
+    // A legend given is the one painted, in the same place and style; the default is the Comp's.
+    RecordingCanvas excite;
+    Gain::Paint(excite, "EXCITEMENT");
+    const auto given = excite.Of("DrawText");
+    ASSERT_EQ(given.size(), figures.size());
+    EXPECT_EQ(given[10].text, "EXCITEMENT");
+    EXPECT_EQ(given[11].text, "dB");
+    EXPECT_TRUE(given[10].transform.IsIdentity());
+
     // The level meter's figures upright, the ones over 0 red; its name and PEAK under it.
     RecordingCanvas level;
     Level::Paint(level, "OUT");
