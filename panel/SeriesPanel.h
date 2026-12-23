@@ -848,7 +848,8 @@ class SeriesFace
         {
             return;
         }
-        io_levels_.SetBounds(gfx::RectI{slot_left, presets.y(), std::max(0, settings_.bounds().x() - slot_left),
+        io_levels_.SetBounds(gfx::RectI{slot_left, presets.CentreY() - HeaderLevelBarsView::kScreenHeight / 2,
+                                        std::max(0, settings_.bounds().x() - slot_left),
                                         HeaderLevelBarsView::kScreenHeight});
     }
 
