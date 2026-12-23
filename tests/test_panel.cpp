@@ -2238,6 +2238,7 @@ TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
         EXPECT_EQ(c.text_colors[i], look::colors::kInk.WithAlpha(panel::LevelBarGraph::kFigureAlpha))
             << "the figure " << c.texts[i] << " is cream, whatever its zone";
     }
+    EXPECT_GE(header.track(0).width(), 300) << "a wide header gives the bars 2.5 times the 124 px they had";
     EXPECT_GE(header.track(0).height(), 10);
     EXPECT_LE(header.track(0).height(), 12);
     EXPECT_EQ(header.track(0).height(), header.track(1).height());
@@ -2385,12 +2386,17 @@ TEST(HeaderLevelBarsView, TheVersionStampYieldsToABadgeWhenTheBarsWouldHaveNoRoo
                            static_cast<int>(std::ceil(
                                c.TextWidth(gfx::Font(look::kVersionFontSize * look::kTextScale).Bold(), "UPDATE"))))
         << "a badge follows the title one gap on when there is no stamp, as DrawTitle puts it";
-    // Room for the stamp and the bars: the stamp stays; room for the bars without the stamp only: it yields; with a
-    // badge absent it never does.
-    const int roomy = badged + 2 * Header::kEdgeGap + Header::kMinScreenWidth;
+    // Room for the stamp and bars of kMinTrackWithStamp: the stamp stays; a pixel under it: it yields, badge or none.
+    const int roomy =
+        badged + 2 * Header::kEdgeGap + 2 * Header::kPadding + Header::kCaptionColumn + Header::kMinTrackWithStamp;
     EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "UPDATE", content, roomy), "v1.2.3");
     EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "UPDATE", content, roomy - 1), "");
-    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "", content, 0), "v1.2.3");
+    const int plain =
+        stamp + 2 * Header::kEdgeGap + 2 * Header::kPadding + Header::kCaptionColumn + Header::kMinTrackWithStamp;
+    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "", content, plain), "v1.2.3");
+    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "v1.2.3", "", content, plain - 1), "")
+        << "the bars come before the stamp";
+    EXPECT_EQ(Header::VersionFor(c, "RECKLESS TEST", "", "", content, 0), "") << "no stamp, none drawn";
     // And DrawTitle says the badge with no stamp before it.
     RecordingCanvas drawn;
     look::DrawTitle(drawn, "RECKLESS TEST", content, kInk, "", "UPDATE", kInk);

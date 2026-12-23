@@ -477,8 +477,8 @@ TEST(LookMetrics, TheSeriesTableIsReadableWithNoJuce)
     EXPECT_FLOAT_EQ(look::kCaptionFontSize, 12.1f);
     EXPECT_FLOAT_EQ(look::kSmallKnobSide, 60.0f);
     EXPECT_FLOAT_EQ(look::kTextScale, 1.1f);
-    EXPECT_FLOAT_EQ(look::kTitleFontSize, 27.95f);
-    EXPECT_EQ(look::kHeaderInset + look::kLogoWidth + look::kLogoGap, 97) << "where every title starts";
+    EXPECT_FLOAT_EQ(look::kTitleFontSize, 19.565f) << "0.7 of 27.95: the header leaves its level bars room";
+    EXPECT_EQ(look::kHeaderInset + look::kLogoWidth + look::kLogoGap, 80) << "where every title starts";
     EXPECT_EQ(look::colors::kInk.argb(), 0xffe8dcc8u) << "the cream";
     EXPECT_EQ(look::colors::kAmber.argb(), 0xffe0a038u) << "the amber";
     EXPECT_EQ(look::colors::kLensRim.argb(), 0xff7d7a75u) << "the chrome rim";
@@ -658,10 +658,10 @@ TEST(LookHeader, TheRuleLiesOnTheSeamAndTheTitleFollowsTheMark)
     EXPECT_FLOAT_EQ(last.rect.right(), 600.0f);
     EXPECT_EQ(last.color, rule);
 
-    // The mark kHeaderInset in, fitted to its cell held kLogoInset off the edges: 48 px of a 52 px cell, centered.
+    // The mark kHeaderInset in, fitted to its cell held kLogoInset off the edges: 34 px of a 36 px cell, centered.
     const auto drawn = c.Of("DrawImage");
     ASSERT_EQ(drawn.size(), 1u);
-    EXPECT_TRUE(Near(drawn[0].rect, {42.0f, 5.0f, 48.0f, 48.0f})) << Str(drawn[0].rect);
+    EXPECT_TRUE(Near(drawn[0].rect, {41.0f, 12.0f, 34.0f, 34.0f})) << Str(drawn[0].rect);
 
     // The title on a row as tall as its font, centered on the header, after the mark and its gap; the stamp after it.
     const auto texts = c.Of("DrawText");
@@ -675,7 +675,7 @@ TEST(LookHeader, TheRuleLiesOnTheSeamAndTheTitleFollowsTheMark)
     EXPECT_TRUE(texts[0].font.bold);
     EXPECT_FLOAT_EQ(texts[0].font.height, title_height);
     const int rows = static_cast<int>(std::lrint(title_height));
-    EXPECT_TRUE(Near(texts[0].rect, gfx::RectF(97.0f, static_cast<float>((look::kHeaderHeight - rows) / 2), 463.0f,
+    EXPECT_TRUE(Near(texts[0].rect, gfx::RectF(80.0f, static_cast<float>((look::kHeaderHeight - rows) / 2), 480.0f,
                                                static_cast<float>(rows))))
         << Str(texts[0].rect);
     EXPECT_EQ(texts[1].text, "v0.1.3");

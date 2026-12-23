@@ -34,7 +34,8 @@ namespace reckless::panel
     the slot has room for: measured on every paint from the header's own text (look::TitleRight: the title, the
     version stamp and the badge), the screen takes what is left of the slot short of the text and the gear by kEdgeGap,
     up to kMaxScreenWidth. So a header too full for the bars - a long title, a version, an UPDATE or DEMO badge on a
-    narrow panel - gets shorter bars and nothing else on it moves; the legends IN and OUT are left out when they
+    narrow panel - gets shorter bars and nothing else on it moves, the version stamp giving way when it would leave
+    the bars under kMinTrackWithStamp; the legends IN and OUT are left out when they
     would cost the bars more than kMinBarForCaptions, the figures when the bars are shorter than kMinBarForFigures
     (the -20 and the 0 alone down to kMinBarForSparseFigures; the ticks always); under kMinScreenWidth nothing is
     drawn. An instrument has no input: with `has_input` false the one bar, OUT, is shown alone with its scale under it.
@@ -50,14 +51,14 @@ class HeaderLevelBarsView final : public view::View
         kHeaderHeight. */
     static constexpr int kScreenHeight = 46;
     /** The widest screen drawn, in design pixels. */
-    static constexpr int kMaxScreenWidth = 176;
+    static constexpr int kMaxScreenWidth = 360;
     /** The narrowest screen drawn, in design pixels; the slot has room for less and nothing is drawn. */
     static constexpr int kMinScreenWidth = 56;
     /** The clear space kept between the screen and the header's text at its left and the gear at its right, in design
         pixels. */
     static constexpr int kEdgeGap = 6;
     /** The screen's padding left and right, in design pixels; the end figures reach over the bars' ends. */
-    static constexpr int kPadding = 9;
+    static constexpr int kPadding = 8;
     /** A bar's thickness, in design pixels. */
     static constexpr int kBarThickness = 12;
     /** The scale's band between the two bars, in design pixels: a tick, the figures' row and a tick. */
@@ -68,6 +69,10 @@ class HeaderLevelBarsView final : public view::View
     static constexpr float kMinorTick = 2.0f;
     /** The legends' column, in design pixels, with the gap after it. */
     static constexpr int kCaptionColumn = 34;
+    /** The shortest the bars may be left, in design pixels, by the version stamp: the longest bar there is - the
+        widest screen, less its padding and legends - so the stamp stays only where the bars are at their longest, and
+        gives way to them everywhere else. */
+    static constexpr int kMinTrackWithStamp = kMaxScreenWidth - 2 * kPadding - kCaptionColumn;
     /** The shortest a bar may be left, in design pixels, for the legends to be drawn at all. */
     static constexpr int kMinBarForCaptions = 40;
     /** The shortest a bar may be left, in design pixels, for the figures to be printed (the ticks stay). */
@@ -159,9 +164,9 @@ class HeaderLevelBarsView final : public view::View
         return room < kMinScreenWidth ? 0 : std::min(room, kMaxScreenWidth);
     }
 
-    /** The version stamp the header draws: `version`, or none while a badge shows and the stamp would leave the bars
-        less than kMinScreenWidth of the room from the title to the gear - every Standalone shows its levels, so on a
-        narrow header the stamp gives way to the badge, and nothing else moves.
+    /** The version stamp the header draws: `version`, or none when keeping it would leave the bars shorter than
+        kMinTrackWithStamp - every Standalone shows its levels, so on a header too full for both the stamp gives way
+        (a badge, UPDATE or DEMO, stays), and nothing else moves.
         @param c          the canvas that measures the header's text
         @param title      the plugin's name
         @param version    the version stamp
@@ -172,12 +177,12 @@ class HeaderLevelBarsView final : public view::View
     static std::string_view VersionFor(gfx::Canvas &c, std::string_view title, std::string_view version,
                                        std::string_view badge, gfx::RectI content, int slot_right)
     {
-        if (badge.empty() || version.empty())
+        if (version.empty())
         {
             return version;
         }
-        return ScreenWidthFor(look::TitleRight(c, title, content, version, badge), slot_right) == 0 ? std::string_view()
-                                                                                                    : version;
+        const int screen = ScreenWidthFor(look::TitleRight(c, title, content, version, badge), slot_right);
+        return screen > 0 && BarLengthFor(screen) >= kMinTrackWithStamp ? version : std::string_view();
     }
 
     /** Whether a screen of `screen_width` carries the legends IN and OUT: when the bars keep at least

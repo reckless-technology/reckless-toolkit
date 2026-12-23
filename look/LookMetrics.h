@@ -125,20 +125,19 @@ inline constexpr float kTextScale = 1.1f;
 /** A header's title and the version stamp beside it (DrawTitle), before kTextScale, and the gap between them: the
     title in the series' title font on one row, the stamp kVersionGap after it in kVersionFontSize at 35 % of the
     ink, its baseline on the title's. */
-inline constexpr float kTitleFontSize   = 27.95f;
-inline constexpr float kVersionFontSize = 11.4f; ///< the version stamp's size before kTextScale
-inline constexpr int   kVersionGap      = 12;    ///< between the title and the stamp, in pixels
+inline constexpr float kTitleFontSize = 19.565f; ///< 0.7 of the 27.95 it was, so the header has room for its level bars
+inline constexpr float kVersionFontSize = 9.12f; ///< the version stamp's size before kTextScale: 0.8 of 11.4
+inline constexpr int   kVersionGap      = 10;    ///< between the title and the stamp, in pixels
 
 /** The header (DrawHeader): everything kHeaderInset in from the window's left edge, clear of the corner screw baked
     into the face plate; the company mark in a kLogoWidth cell, then kLogoGap, then the title. kLogoInset holds the
-    mark off the header's top and bottom edges: the mark is a roundel on transparency, so it is drawn as large as the
-    header sensibly allows - at 48 px in a 58 px header it clears the rule and the plate's seam, and the cell it sits
-    in is the wider for it, the gap after it narrower by as much, so the title stands where it always did. A circle
-    gives the title more air than its cell's edge suggests - the roundel curves away from it. */
+    mark off the header's top and bottom edges: the mark is a roundel on transparency. The mark and the title are 0.7
+    of their old size, the stamp 0.8, in every header alike - every plugin's window and every pedal's - to leave the
+    Standalone's level bars (HeaderLevelBarsView) room for a bar two and a half times the length they had. */
 inline constexpr int kHeaderInset = 40;
-inline constexpr int kLogoWidth   = 52; ///< the company mark's cell, in pixels
-inline constexpr int kLogoGap     = 5;  ///< between the mark's cell and the title, in pixels
-inline constexpr int kLogoInset   = 5;  ///< the mark's inset from the header's edges, in pixels
+inline constexpr int kLogoWidth   = 36; ///< the company mark's cell, in pixels: 0.7 of the 52 it was
+inline constexpr int kLogoGap     = 4;  ///< between the mark's cell and the title, in pixels
+inline constexpr int kLogoInset   = 12; ///< the mark's inset from the header's edges, in pixels: a 34 px mark in 58
 
 /** The legend plate's arrow (DrawLegendPlate): its center kArrowInset in from the plate's right edge (the plate is
     the box less a pixel), kArrowHalfWidth to either side - so it reaches kArrowInset + kArrowHalfWidth + 1 in from the
