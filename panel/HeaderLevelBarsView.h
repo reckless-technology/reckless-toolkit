@@ -30,15 +30,14 @@ namespace reckless::panel
    0 up. A bar takes a peak at once and discharges with no hold (an RC of 250 ms), a peak line holds it a second and
    then discharges the same way; a level over full scale clamps both at the right end, the line in the red.
 
-    The view is laid out as a slot - the header's width from the title's start to the gear - and draws only the screen
-    the slot has room for: measured on every paint from the header's own text (look::TitleRight: the title, the
-    version stamp and the badge), the screen takes what is left of the slot short of the text and the gear by kEdgeGap,
-    up to kMaxScreenWidth. So a header too full for the bars - a long title, a version, an UPDATE or DEMO badge on a
-    narrow panel - gets shorter bars and nothing else on it moves, the version stamp giving way when it would leave
-    the bars under kMinTrackWithStamp; the legends IN and OUT are left out when they
-    would cost the bars more than kMinBarForCaptions, the figures when the bars are shorter than kMinBarForFigures
-    (the -20 and the 0 alone down to kMinBarForSparseFigures; the ticks always); under kMinScreenWidth nothing is
-    drawn. An instrument has no input: with `has_input` false the one bar, OUT, is shown alone with its scale under it.
+    The view is laid out as a slot - the header's width from the title's start to the gear - and draws one screen of one
+    size, kScreenWidth by kScreenHeight, the same on every plugin and every pedal, at the slot's right end against the
+    gear (kEdgeGap): so the bars, their scale, their figures and their legends look the same in every header, and a
+    wide header leaves the rest of its slot empty. Every header has the room: the title and the mark are sized so
+    (look/LookMetrics.h), and measured on every paint from the header's own text (look::TitleRight: the title, the
+    version stamp and the badge) the screen is drawn only where the text leaves kScreenWidth and the edge gaps - a
+    badge on a narrow header takes the version stamp's place first (VersionFor). An instrument has no input: with
+    `has_input` false the one bar, OUT, is shown alone with its scale under it.
 
     Advance() is fed what the audio device's callback held (view::IoLevels) once a display frame. The marks are drawn
     in the series' cream and red on a screen of their own near-black, whatever the plate, so the contrast does not
@@ -50,15 +49,14 @@ class HeaderLevelBarsView final : public view::View
     /** The screen's height, in design pixels: two bars, the scale between them and a little air, of the header's
         kHeaderHeight. */
     static constexpr int kScreenHeight = 46;
-    /** The widest screen drawn, in design pixels. */
-    static constexpr int kMaxScreenWidth = 360;
-    /** The narrowest screen drawn, in design pixels; the slot has room for less and nothing is drawn. */
-    static constexpr int kMinScreenWidth = 56;
+    /** The screen's width, in design pixels: one width for every header, the narrowest header's room less its edge
+        gaps (the Drive's: its title, its stamp, the gear and the lamp beside it). */
+    static constexpr int kScreenWidth = 160;
     /** The clear space kept between the screen and the header's text at its left and the gear at its right, in design
         pixels. */
-    static constexpr int kEdgeGap = 6;
+    static constexpr int kEdgeGap = 4;
     /** The screen's padding left and right, in design pixels; the end figures reach over the bars' ends. */
-    static constexpr int kPadding = 8;
+    static constexpr int kPadding = 6;
     /** A bar's thickness, in design pixels. */
     static constexpr int kBarThickness = 12;
     /** The scale's band between the two bars, in design pixels: a tick, the figures' row and a tick. */
@@ -68,17 +66,7 @@ class HeaderLevelBarsView final : public view::View
     /** A minor tick's length, in design pixels. */
     static constexpr float kMinorTick = 2.0f;
     /** The legends' column, in design pixels, with the gap after it. */
-    static constexpr int kCaptionColumn = 34;
-    /** The shortest the bars may be left, in design pixels, by the version stamp: the longest bar there is - the
-        widest screen, less its padding and legends - so the stamp stays only where the bars are at their longest, and
-        gives way to them everywhere else. */
-    static constexpr int kMinTrackWithStamp = kMaxScreenWidth - 2 * kPadding - kCaptionColumn;
-    /** The shortest a bar may be left, in design pixels, for the legends to be drawn at all. */
-    static constexpr int kMinBarForCaptions = 40;
-    /** The shortest a bar may be left, in design pixels, for the figures to be printed (the ticks stay). */
-    static constexpr int kMinBarForFigures = 72;
-    /** The shortest a bar may be left, in design pixels, for the -20 and the 0 to be printed on their own. */
-    static constexpr int kMinBarForSparseFigures = 36;
+    static constexpr int kCaptionColumn = 30;
     /** The peak line's thickness, in design pixels: the panel bars'. */
     static constexpr float kPeakLine = LevelBarGraph::kPeakLine;
 
@@ -153,20 +141,19 @@ class HeaderLevelBarsView final : public view::View
         return graph_.peak_db(bar);
     }
 
-    /** The screen's width for a slot that ends `slot_right` and a text that ends `text_right`, in the same pixels: the
-        room between them less kEdgeGap at each end, up to kMaxScreenWidth, and 0 when that is under kMinScreenWidth.
+    /** The screen's width for a slot that ends `slot_right` and a text that ends `text_right`, in the same pixels:
+        kScreenWidth where the room between them, less kEdgeGap at each end, holds it, and 0 where it does not.
         @param text_right  where the header's text ends
         @param slot_right  where the slot ends: the gear's left edge
-        @return            the screen's width, in design pixels; 0 for none */
+        @return            kScreenWidth, in design pixels; 0 for none */
     static int ScreenWidthFor(int text_right, int slot_right) noexcept
     {
-        const int room = slot_right - text_right - 2 * kEdgeGap;
-        return room < kMinScreenWidth ? 0 : std::min(room, kMaxScreenWidth);
+        return slot_right - text_right - 2 * kEdgeGap < kScreenWidth ? 0 : kScreenWidth;
     }
 
-    /** The version stamp the header draws: `version`, or none when keeping it would leave the bars shorter than
-        kMinTrackWithStamp - every Standalone shows its levels, so on a header too full for both the stamp gives way
-        (a badge, UPDATE or DEMO, stays), and nothing else moves.
+    /** The version stamp the header draws: `version`, always - the stamp is part of every header - but while a badge
+        shows and the stamp would leave the screen less than kScreenWidth of the room from the title to the gear,
+        when it gives way to the badge and nothing else moves.
         @param c          the canvas that measures the header's text
         @param title      the plugin's name
         @param version    the version stamp
@@ -177,46 +164,27 @@ class HeaderLevelBarsView final : public view::View
     static std::string_view VersionFor(gfx::Canvas &c, std::string_view title, std::string_view version,
                                        std::string_view badge, gfx::RectI content, int slot_right)
     {
-        if (version.empty())
+        if (badge.empty() || version.empty())
         {
             return version;
         }
-        const int screen = ScreenWidthFor(look::TitleRight(c, title, content, version, badge), slot_right);
-        return screen > 0 && BarLengthFor(screen) >= kMinTrackWithStamp ? version : std::string_view();
+        return ScreenWidthFor(look::TitleRight(c, title, content, version, badge), slot_right) == 0 ? std::string_view()
+                                                                                                    : version;
     }
 
-    /** Whether a screen of `screen_width` carries the legends IN and OUT: when the bars keep at least
-        kMinBarForCaptions after them.
-        @param screen_width  the screen's width, in design pixels
-        @return              true for captions */
-    static bool HasCaptions(int screen_width) noexcept
+    /** The bars' length, in design pixels: the screen's width less its padding and the legends' column.
+        @return  the bars' length */
+    static constexpr int BarLength() noexcept
     {
-        return screen_width - 2 * kPadding - kCaptionColumn >= kMinBarForCaptions;
+        return kScreenWidth - 2 * kPadding - kCaptionColumn;
     }
 
-    /** The bars' length on a screen of `screen_width`, in design pixels: the width less the padding and, with the
-        legends, their column.
-        @param screen_width  the screen's width, in design pixels
-        @return              the bars' length */
-    static int BarLengthFor(int screen_width) noexcept
+    /** The figures the header prints, of LevelBarGraph::kFigures, in the face's decibels: -30, -20, -10, the 0 where
+        the red begins and the top +6; the other figures are ticks alone.
+        @return  the printed figures */
+    static std::span<const double> PrintedFigures() noexcept
     {
-        return screen_width - 2 * kPadding - (HasCaptions(screen_width) ? kCaptionColumn : 0);
-    }
-
-    /** The figures the header prints on a screen of `screen_width`, of LevelBarGraph::kFigures, in the face's
-        decibels: -30, -20, -10, the 0 where the red begins and the top +6 when the bars are at least kMinBarForFigures
-        long; on a shorter bar, down to kMinBarForSparseFigures, the -20 and the 0 alone; under that none. The ticks
-        stay whatever the figures.
-        @param screen_width  the screen's width, in design pixels
-        @return              the printed figures */
-    static std::span<const double> PrintedFigures(int screen_width) noexcept
-    {
-        const int bar = BarLengthFor(screen_width);
-        if (bar >= kMinBarForFigures)
-        {
-            return kPrintedFigures;
-        }
-        return bar >= kMinBarForSparseFigures ? std::span<const double>(kSparseFigures) : std::span<const double>();
+        return kPrintedFigures;
     }
 
     /** The screen the last paint drew, in the view's local pixels; empty before a paint, and when the slot was too
@@ -244,20 +212,6 @@ class HeaderLevelBarsView final : public view::View
         return scale_band_;
     }
 
-    /** Whether the last paint printed the figures.
-        @return  true when the scale's figures were printed */
-    bool has_figures() const noexcept
-    {
-        return has_figures_;
-    }
-
-    /** Whether the last paint drew the legends.
-        @return  true when IN and OUT were printed */
-    bool has_captions() const noexcept
-    {
-        return has_captions_;
-    }
-
     /** Only the screen is the view's, so the title's row under the rest of the slot keeps the pointer.
         @param point  the point, in the view's coordinates
         @return       true inside the screen */
@@ -273,8 +227,6 @@ class HeaderLevelBarsView final : public view::View
         screen_          = gfx::RectI{};
         tracks_          = {};
         scale_band_      = gfx::RectI{};
-        has_captions_    = false;
-        has_figures_     = false;
         const auto local = LocalBounds();
         // Measured here, on the canvas that draws the header's text.
         const int text_right =
@@ -294,14 +246,11 @@ class HeaderLevelBarsView final : public view::View
         c.SetColor(frame_.WithAlpha(0.6f));
         c.DrawRoundedRect(screen.ToFloat().Reduced(0.6f), kCorner, 1.2f);
 
-        const bool captions = HasCaptions(width);
-        has_captions_       = captions;
-        has_figures_        = !PrintedFigures(width).empty();
-        const int rows      = has_input_ ? 2 : 1;
+        const int rows = has_input_ ? 2 : 1;
         // IN, the scale, OUT; or OUT and the scale under it.
         const int stack  = rows * kBarThickness + kScaleBand;
         const int top    = screen.y() + (screen.height() - stack) / 2;
-        const int left   = screen.x() + kPadding + (captions ? kCaptionColumn : 0);
+        const int left   = screen.x() + kPadding + kCaptionColumn;
         const int right  = screen.right() - kPadding;
         bar_length_      = static_cast<float>(right - left);
         const int band_y = top + kBarThickness;
@@ -314,7 +263,6 @@ class HeaderLevelBarsView final : public view::View
             const auto track = gfx::RectI{left, bar_y, right - left, kBarThickness};
             tracks_[static_cast<std::size_t>(b)] = track;
             graph_.DrawBar(c, track.ToFloat(), b, kScreen, kBarCorner);
-            if (captions)
             {
                 c.SetColor(look::colors::kInk.WithAlpha(0.8f));
                 c.SetFont(gfx::Font(look::kCaptionFontSize * look::kTextScale).Bold());
@@ -329,7 +277,7 @@ class HeaderLevelBarsView final : public view::View
         graph_.DrawScale(c,
                          {static_cast<float>(left), bar_length_, static_cast<float>(band_y),
                           static_cast<float>(band_y + kScaleBand), kMajorTick, kMinorTick, reach, has_input_},
-                         PrintedFigures(width));
+                         PrintedFigures());
     }
 
   private:
@@ -338,8 +286,6 @@ class HeaderLevelBarsView final : public view::View
 
     /** The figures printed, in the face's decibels. */
     static constexpr double kPrintedFigures[] = {-30.0, -20.0, -10.0, 0.0, 6.0};
-    /** The figures printed on a short bar. */
-    static constexpr double kSparseFigures[] = {-20.0, 0.0};
 
     LevelBarGraph             graph_{LevelBarGraph::Orientation::kHorizontal, 2}; ///< IN and OUT: the family's bars
     std::array<gfx::RectI, 2> tracks_{};                                          ///< the tracks the last paint drew
@@ -350,10 +296,8 @@ class HeaderLevelBarsView final : public view::View
     gfx::RectI                content_{};               ///< the header's content area, in the panel's pixels
     gfx::RectI                screen_{};                ///< the screen the last paint drew, in local pixels
     gfx::RectI                scale_band_{};            ///< the scale's band the last paint drew
-    float                     bar_length_{96.0f};       ///< the bars' length at the last paint, in pixels
-    bool                      has_input_{true};         ///< whether there is an input to show
-    bool                      painted_has_input_{true}; ///< has_input_ as last painted
-    bool                      has_captions_{false};     ///< whether the last paint printed the legends
-    bool                      has_figures_{false};      ///< whether the last paint printed the figures
+    float bar_length_{static_cast<float>(BarLength())}; ///< the bars' length at the last paint, in pixels
+    bool  has_input_{true};                             ///< whether there is an input to show
+    bool  painted_has_input_{true};                     ///< has_input_ as last painted
 };
 } // namespace reckless::panel
