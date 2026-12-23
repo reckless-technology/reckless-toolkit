@@ -26,9 +26,9 @@ namespace reckless::panel
     scale, the law, the detector, the attack and release, the peak line's hold, the zone colors and the clip indication
     are the panel bars' own code, only turned on their side: kMinDb -30 to kMaxDb +6 left to right, read six decibels
     over the digital level (kZeroDbfs), so a -6 dBFS peak stands on the 0 where the red begins and full scale at the
-    right end; ticks every 2 dB and at the figures, printed -30, -20, -10, 0 and +6, red from the 0 up. A bar takes a
-    peak at once and discharges with no hold (an RC of 250 ms), a peak line holds it a second and then discharges the
-    same way; a level over full scale clamps both at the right end, the line in the red.
+    right end; ticks every 2 dB and at the figures, printed -30, -20, -10, 0 and +6 in the cream, the ticks red from the
+   0 up. A bar takes a peak at once and discharges with no hold (an RC of 250 ms), a peak line holds it a second and
+   then discharges the same way; a level over full scale clamps both at the right end, the line in the red.
 
     The view is laid out as a slot - the header's width from the title's start to the gear - and draws only the screen
     the slot has room for: measured on every paint from the header's own text (look::TitleRight: the title, the

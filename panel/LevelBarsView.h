@@ -205,7 +205,8 @@ class LevelBarsView final : public view::View
         }
 
         // The scale between the first two bars (right of the first when it is alone): a minor tick every 2 dB and a
-        // major one at each figure on both bars' facing edges, the figure between them; red from the 0 up.
+        // major one at each figure on both bars' facing edges, the figure between them; the ticks red from the 0 up,
+        // the figures cream.
         const auto  first   = BarColumn(0);
         const float left_x  = first.right();
         const float right_x = bar_count() > 1 ? BarColumn(1).x() : left_x + static_cast<float>(kScaleWidth);

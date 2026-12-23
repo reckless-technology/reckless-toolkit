@@ -197,6 +197,20 @@ class LevelBarGraph
         return (reading_db >= kRedFromDb ? look::meter_art::kRed : look::colors::kInk).WithAlpha(alpha);
     }
 
+    /** A scale tick's color: the red from the 0 up, at full opacity - a red this dark reaches 3:1 against a near-black
+        screen only undimmed - the series' ink under it at `alpha`.
+        @param reading_db  the tick's reading, in the face's decibels
+        @param alpha       the ink's opacity, 0 to 1
+        @return            the color */
+    static gfx::Color TickColour(double reading_db, float alpha) noexcept
+    {
+        return reading_db >= kRedFromDb ? look::meter_art::kRed : look::colors::kInk.WithAlpha(alpha);
+    }
+
+    /** The figures' opacity: every figure is the cream ink, the red zone's too, since the red is under 1.5:1 against
+        a near-black screen and cannot be read by luminance. */
+    static constexpr float kFigureAlpha = 0.75f;
+
     /** Bar `bar`: the track dark, the bar cream to the 0 and red over it, a segment line every kSegmentDb across it in
         `screen`, and the peak line in its zone's color, on the bar's end when nothing is held over it.
         @param c       the canvas
@@ -279,7 +293,7 @@ class LevelBarGraph
 
     /** The scale between two bars (beside one when `is_two_sided` is false): a minor tick every kSegmentDb and a major
         one at each of kFigures on the band's edges, the figure between them in the canvas's font at each of
-        `labelled`; red from the 0 up.
+        `labelled`; the ticks red from the 0 up, the figures all cream.
         @param c         the canvas, its font set to the figures'
         @param scale     where the scale stands
         @param labelled  the kFigures that are printed; the others are ticks alone */
@@ -292,7 +306,7 @@ class LevelBarGraph
         };
         auto tick = [&](double db, float length, float alpha) {
             const float mark = mark_at(db);
-            c.SetColor(ZoneColour(db, alpha));
+            c.SetColor(TickColour(db, alpha));
             if (is_vertical)
             {
                 c.FillRect(gfx::RectF{scale.band_from + 1.0f, mark, length, 1.0f});
@@ -324,7 +338,7 @@ class LevelBarGraph
             }
             const float along  = static_cast<float>(Position(db)) * scale.length;
             const auto  figure = gfx::RoundToInt(db);
-            c.SetColor(ZoneColour(db, 0.75f));
+            c.SetColor(look::colors::kInk.WithAlpha(kFigureAlpha));
             const auto text = (figure > 0 ? "+" : "") + std::to_string(figure);
             if (is_vertical)
             {
