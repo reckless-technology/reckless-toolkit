@@ -2277,7 +2277,6 @@ TEST(HeaderLevelBarsView, DrawsTheFamilysScaleOnItsSide)
 TEST(HeaderLevelBarsView, IsOneSizeOnEveryHeaderAndLeavesTheRestOfAWideSlotEmpty)
 {
     using Header = panel::HeaderLevelBarsView;
-    gfx::RectI      first_screen;
     RecordingCanvas c;
     for (const int slot : {200, 420, 700, 1200})
     {
