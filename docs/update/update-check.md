@@ -45,7 +45,9 @@ The website writes each manifest from the product's newest public release as the
 A checker does nothing on its own: the window's frame calls `Poll(shown)` about once a second, `shown` whether a window
 of the product is on a screen a person can see, and reads `revision()` to know when what the menu or a header says may
 have changed. A check is started by `Poll` when one is due and the window shows and checks are automatic, or by
-`CheckNow`. `available()` is the newer release, where one is out - what a header's UPDATE badge reads.
+`CheckNow`. A check cut short before its answer is taken (the window closed, the process ended) is tried again after an
+hour, as one that found no network is. `available()` is the newer release, where one is out - what a header's UPDATE
+badge reads.
 
 ## The Updates menu
 

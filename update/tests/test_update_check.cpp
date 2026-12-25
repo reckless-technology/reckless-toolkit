@@ -216,6 +216,49 @@ TEST(UpdateCheck, SameOrOlderIsCurrentAndAFailureRetriesWithinTheHour)
     EXPECT_EQ(checker->state(), update::State::kFailed);
 }
 
+TEST(UpdateCheck, ACheckCutShortIsTriedAgainWithinTheHourAndIsNotTheAnswerBefore)
+{
+    TempFolder folder;
+    Script     script;
+    script.body    = R"({"version": "1.1.5", "page": "https://recklesstechnology.com/plugins/download/"})";
+    double now     = 1.0e9;
+    auto   checker = MakeChecker(folder.File(), script, now);
+    checker->Poll(true);
+    Settle(*checker);
+    ASSERT_EQ(checker->state(), update::State::kCurrent);
+    checker.reset();
+
+    // Weeks on, a release is out, and the window closes before the check's answer is taken.
+    script.body = R"({"version": "2.0.0", "page": "https://recklesstechnology.com/plugins/download/"})";
+    now += 30.0 * update::Checker::kIntervalSeconds;
+    checker = MakeChecker(folder.File(), script, now);
+    checker->Poll(true);
+    ASSERT_EQ(checker->state(), update::State::kChecking);
+    checker.reset();
+    const int after_cut = script.requests;
+
+    now += update::Checker::kRetrySeconds - 1.0;
+    checker = MakeChecker(folder.File(), script, now);
+    EXPECT_EQ(checker->state(), update::State::kFailed) << "the check had no answer, and the menu says so";
+    checker->Poll(true);
+    EXPECT_EQ(script.requests, after_cut) << "within the hour: not yet";
+    now += 2.0;
+    checker->Poll(true);
+    Settle(*checker);
+    EXPECT_EQ(script.requests, after_cut + 1) << "an hour after: tried again, not a day after";
+    ASSERT_TRUE(checker->available().has_value());
+    EXPECT_EQ(checker->available()->version, (update::Version{2, 0, 0}));
+    checker.reset();
+
+    // A release already known is offered still, whatever becomes of a later check.
+    now += 2.0 * update::Checker::kIntervalSeconds;
+    checker = MakeChecker(folder.File(), script, now);
+    checker->Poll(true);
+    checker.reset();
+    checker = MakeChecker(folder.File(), script, now);
+    EXPECT_EQ(checker->state(), update::State::kAvailable);
+}
+
 TEST(UpdateCheck, OffMeansNoCheckButByHandAndSwitchedOffMeansNone)
 {
     TempFolder folder;
