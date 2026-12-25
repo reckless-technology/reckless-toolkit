@@ -440,7 +440,9 @@ class Checker
     }
 
     /** A check started on its own thread, its time written first so every other process waits for its answer rather
-        than making one of its own. */
+        than making one of its own. It is written as one that has not succeeded: cut short - the window closed, the
+        process ended - it leaves a file that asks again after kRetrySeconds, never one that says the answer before
+        it is today's. */
     void Start()
     {
         if (worker_.joinable())
@@ -448,6 +450,7 @@ class Checker
             worker_.join();
         }
         attempted_ = clock_();
+        succeeded_ = false;
         Write();
         in_flight_ = true;
         ++revision_;
