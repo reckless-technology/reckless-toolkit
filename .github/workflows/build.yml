@@ -186,7 +186,7 @@ jobs:
       - name: Test the windows on a display (xvfb-run)
         env:
           RECKLESS_REQUIRE_WINDOW: 1
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-toolkit --output-on-failure -L '^window$' -E '^gpu_window_software$'
+        run: tools/ci/with-display.sh ctest --test-dir build/ci-toolkit --output-on-failure -L '^window$' -E '^gpu_window_software$'
       # The GPU window's suite again, with a software GL named (RECKLESS_GPU_DRAWING=software, set by the test) so that
       # on these runners, which have no GPU, Mesa's llvmpipe is drawn on and the GPU path's context, surface, frame,
       # readback and loss handling run; the step before leaves them skipped. RECKLESS_REQUIRE_GPU makes a runner whose
@@ -195,7 +195,7 @@ jobs:
         env:
           RECKLESS_REQUIRE_WINDOW: 1
           RECKLESS_REQUIRE_GPU: 1
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-toolkit --output-on-failure -R '^gpu_window_software$'
+        run: tools/ci/with-display.sh ctest --test-dir build/ci-toolkit --output-on-failure -R '^gpu_window_software$'
 
   # gcc 13 at -O2 under AddressSanitizer and UndefinedBehaviorSanitizer, the toolkit's own -Werror warnings on. The Release
   # job above never sees a warning that only a sanitizer build raises (the false -Warray-bounds in JackDevice.cpp, #177,
@@ -254,7 +254,7 @@ jobs:
       - name: Test the windows on a display (xvfb-run)
         env:
           RECKLESS_REQUIRE_WINDOW: 1
-        run: xvfb-run -a -s "-screen 0 1280x1024x24" ctest --test-dir build/ci-sanitizers --output-on-failure -L '^window$' -E '^gpu_window_software$'
+        run: tools/ci/with-display.sh ctest --test-dir build/ci-sanitizers --output-on-failure -L '^window$' -E '^gpu_window_software$'
 
   windows:
     name: Windows (MSVC)

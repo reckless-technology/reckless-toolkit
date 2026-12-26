@@ -144,6 +144,15 @@ if(RECKLESS_TOOLKIT_BUILD_TESTS)
                      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/download-test/upstream_wrong_hash
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_download_cache.cmake)
     set_tests_properties(download_upstream_wrong_hash PROPERTIES PASS_REGULAR_EXPRESSION "is not the pinned file")
+    # The shared CI scripts (tools/ci) on fake files and stub programs (tests/check_ci_scripts.sh). /bin/bash by name:
+    # on macOS it is the 3.2 the scripts must run under.
+    if(UNIX)
+        foreach(ci_script build-width with-display)
+            add_test(NAME toolkit_${ci_script}
+                     COMMAND /bin/bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_ci_scripts.sh ${ci_script}
+                             ${CMAKE_CURRENT_BINARY_DIR}/ci-script-test/${ci_script})
+        endforeach()
+    endif()
     # GoogleTest for the gtest suites: gtest alone, nothing here mocks, and gmock is four more libraries to compile.
     if(NOT TARGET GTest::gtest)
         set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)

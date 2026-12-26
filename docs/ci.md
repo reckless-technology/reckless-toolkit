@@ -17,8 +17,8 @@ Jobs:
 
 - `changes`: the commits' identity, `check-docs.py --tracked`, and whether code changed.
 - `linux`: gcc, every suite, the device suite with `RECKLESS_AUDIO_REQUIRE=ALSA,JACK` after
-  `tools/audio-test-devices.sh` wherever the kernel has sound, the window suites under `xvfb-run` with
-  `RECKLESS_REQUIRE_WINDOW`.
+  `tools/audio-test-devices.sh` wherever the kernel has sound, the window suites under `tools/ci/with-display.sh`
+  (`xvfb-run`) with `RECKLESS_REQUIRE_WINDOW`.
   The GPU window's suite then runs a second time, `gpu_window_software`, with a software GL named
   (`RECKLESS_GPU_DRAWING=software`) and `RECKLESS_REQUIRE_GPU=1`, on Mesa's llvmpipe under the same Xvfb, which the
   `cpp` action makes sure the runner has (`libegl-mesa0`, `libgl1-mesa-dri`; a missing `50_mesa.json` vendor file stops
@@ -43,11 +43,11 @@ Jobs:
   None of it is in the coverage job's filter either.
 - `sanitizers`: gcc 13 at `-O2` with `-fsanitize=address,undefined -fno-omit-frame-pointer` on every compile and link,
   the toolkit's `-Werror` warnings on its own targets, every target built, every suite run except the device suite
-  (`audio_devices`, which needs real devices), the window suites under `xvfb-run` but `gpu_window_software` (Mesa's
-  and LLVM's own code would run under the sanitizers with nothing suppressed). `ASAN_OPTIONS` and `UBSAN_OPTIONS`
-  make any report fail the run, and nothing is suppressed. UBSan's `vptr` check alone is off: the prebuilt Skia has no
-  RTTI, so the check cannot link. It catches what only a sanitizer build raises, as #177's false `-Warray-bounds` in
-  `JackDevice.cpp` was.
+  (`audio_devices`, which needs real devices), the window suites under `tools/ci/with-display.sh` but
+  `gpu_window_software` (Mesa's and LLVM's own code would run under the sanitizers with nothing suppressed).
+  `ASAN_OPTIONS` and `UBSAN_OPTIONS` make any report fail the run, and nothing is suppressed. UBSan's `vptr` check
+  alone is off: the prebuilt Skia has no RTTI, so the check cannot link. It catches what only a sanitizer build raises,
+  as #177's false `-Warray-bounds` in `JackDevice.cpp` was.
 - `windows`: MSVC, `RECKLESS_AUDIO_REQUIRE=ASIO` on the SDK fetched by name and hash.
 - `macos`: universal arm64 and x86_64, every binary read with `lipo` and `vtool` for both slices and the 13.3 floor,
   `RECKLESS_AUDIO_REQUIRE=CoreAudio`, `RECKLESS_REQUIRE_WINDOW`.
