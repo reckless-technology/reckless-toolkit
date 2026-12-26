@@ -372,6 +372,15 @@ The ALSA back end therefore does it (`audio/linux/DesktopSound.cpp`, `PulseServe
   (libpulse's `set_default_sink`) overwrites it with the suffixed name, and the suffix is WirePlumber 0.4's artifact,
   absent after a restart (the studio issue 488: each use also pushed the real name one place further down
   WirePlumber's eight-entry history). Without `pw-metadata` nothing is set and the desktop stays where WirePlumber put it.
+- **Other cards' defaults.** Taking one card must leave every other card's nodes, and the default sink and source that
+  were on them, as they were (Reckless Studio's issue 595: a webcam's microphone, on another card, was the default
+  source). Before the first card is taken it also records the server's live default sink and source
+  (`CaptureDefaults`). After the release (`RestoreDefaults`), where a default that was on another card has moved onto the
+  returned card's nodes - a session manager re-picking the highest-priority input - and the recorded node still exists,
+  it makes the recorded node the live default again. A default now on any other card is the person's choice and is left.
+  Measured on one machine (PipeWire 1.0.5, WirePlumber 0.4.17, 2026-12-06): a USB interface taken and given back left a
+  webcam's source, its state, priorities, volume and the default source exactly as they were, so this is a guard for the
+  session managers that do move the default, not a repair of a measured fault there.
 - **No libpulse, no server, or a node that does not return** means no restore, and one line on standard error
   ("reckless audio: ..."). A crash or SIGKILL restores nothing: the bus frees the name with nobody left to restore, and
   the desktop stays where WirePlumber left it until a person moves it back or WirePlumber restarts; a product could repair

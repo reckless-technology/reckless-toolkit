@@ -30,6 +30,14 @@ struct Node
 /** What a card's nodes were: recorded before the card is taken, used after it is given back. */
 using Snapshot = std::vector<Node>;
 
+/** The names of the server's live default sink and source: recorded before a card is taken, so that taking one card
+    can be shown to leave the defaults that were on other cards where they were. */
+struct Defaults
+{
+    std::string sink;   ///< the default sink's name, empty where there is none or it is not known
+    std::string source; ///< the default source's name, empty likewise
+};
+
 /** The sound server, as far as the restore needs one; the real one speaks libpulse (PulseServer.cpp) and a suite's is
     in memory. */
 class SoundServer
@@ -48,6 +56,24 @@ class SoundServer
         @param card  the ALSA card's number
         @return      its sinks and sources, with `is_default` read from the server's defaults */
     virtual std::vector<Node> NodesOfCard(int card) = 0;
+
+    /** The server's live default sink and source now.
+        @return  their names; empty ones (the default, for a server that cannot say) restore nothing */
+    virtual Defaults LiveDefaults()
+    {
+        return {};
+    }
+
+    /** Whether the server has a sink or source of this name now, whichever card it is on.
+        @param is_sink  true for a sink, false for a source
+        @param name     the node's name
+        @return         true when it exists; false where the server cannot say */
+    virtual bool HasNode(bool is_sink, const std::string &name)
+    {
+        static_cast<void>(is_sink);
+        static_cast<void>(name);
+        return false;
+    }
 
     /** A node's volumes set.
         @param node     the node (its kind and its name are used)
@@ -85,6 +111,25 @@ std::unique_ptr<SoundServer> MakePulseServer();
     @param card    the card's number
     @return        its nodes; empty, and a line logged, where there is no library or no server */
 Snapshot Capture(SoundServer &server, int card);
+
+/** The server's live defaults recorded, for `RestoreDefaults`.
+    @param server  the sound server, connected by an earlier `Capture`
+    @return        the defaults; empty names where the server is not there */
+Defaults CaptureDefaults(SoundServer &server);
+
+/** The defaults that were on another card put back where a card's return has moved them onto the card.
+    Taking one card must leave every other card's nodes and the defaults that were on them as they were. A session
+    manager that re-picks a default when the returned nodes appear may pick one of them - a USB interface's inputs over
+    a webcam's microphone - and a program set to the default microphone then follows it. This sets the live default
+    back to the recorded node only where the default now is a node of `card` and the recorded one still exists: a
+    default the person chose meanwhile, on any other card, is never overwritten, and a default that was on `card` is
+    `Restore`'s. It writes the live default only (`SetLiveDefault`).
+    @param server    the sound server
+    @param before    what `CaptureDefaults` recorded before the card was taken
+    @param snapshot  what `Capture` recorded of `card`
+    @param card      the card's number
+    @return          a line saying what was put back, empty where nothing was */
+std::string RestoreDefaults(SoundServer &server, const Defaults &before, const Snapshot &snapshot, int card);
 
 /** What a restore did, for a log and for the suites. */
 struct Restored

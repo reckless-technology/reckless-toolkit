@@ -1170,7 +1170,12 @@ class AlsaSystem final : public AudioSystem
                 {
                     sound_ = desktop_sound::MakePulseServer();
                 }
-                snapshots_[card] = desktop_sound::Capture(*sound_, card);
+                const bool is_first = snapshots_.empty();
+                snapshots_[card]    = desktop_sound::Capture(*sound_, card);
+                if (is_first)
+                {
+                    defaults_ = desktop_sound::CaptureDefaults(*sound_); // before any card is taken
+                }
             }
         }
         const reservation::Result result = reservation_->Acquire(cards);
@@ -1251,6 +1256,12 @@ class AlsaSystem final : public AudioSystem
             if (!restored.log.empty())
             {
                 desktop_sound::Log(restored.log);
+            }
+            // The defaults that were on other cards, where the card's return has moved them onto it.
+            if (const std::string said = desktop_sound::RestoreDefaults(*sound_, defaults_, snapshot->second, card);
+                !said.empty())
+            {
+                desktop_sound::Log("card " + std::to_string(card) + " given back: " + said);
             }
             snapshots_.erase(snapshot);
         }
@@ -1675,8 +1686,9 @@ class AlsaSystem final : public AudioSystem
     std::vector<pollfd>        descriptors_;         ///< what a wait polls: the wake and the sides' descriptors
     bool                       pending_xrun_{false}; ///< an xrun to tell the next callback of
     bool                       has_called_{false};   ///< true once the callback has run since the Start
-    std::unique_ptr<reservation::ReservationBus>  bus_;       ///< the session bus while a reservation is wanted
-    std::unique_ptr<desktop_sound::SoundServer>   sound_;     ///< the sound server, while a reservation is wanted
+    std::unique_ptr<reservation::ReservationBus> bus_;   ///< the session bus while a reservation is wanted
+    std::unique_ptr<desktop_sound::SoundServer>  sound_; ///< the sound server, while a reservation is wanted
+    desktop_sound::Defaults defaults_; ///< the live default sink and source before the first card was taken
     std::map<int, desktop_sound::Snapshot>        snapshots_; ///< each reserved card's nodes as they were before
     std::string                                   kept_application_name_; ///< the name `reservation_` was made under
     std::string                                   released_by_;           ///< who released a card, kept across a reopen
