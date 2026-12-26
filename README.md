@@ -172,6 +172,23 @@ Every product's release signs with the same three files, run from where the prod
 The toolkit holds no secret. Each product keeps its own copies of the secrets in its own repository and hands them to
 these scripts through the environment of its release job; the scripts never print them.
 
+## CI scripts
+
+Two scripts a product's own workflow calls from where it holds the toolkit, so there is one copy of each:
+
+```sh
+jobs=$(external/reckless-toolkit/tools/ci/build-width.sh 1536)      # compile jobs, at 1536 MiB of memory each
+memory_kib=$(external/reckless-toolkit/tools/ci/build-width.sh --memory-kib)
+external/reckless-toolkit/tools/ci/with-display.sh ctest --test-dir build -L window
+```
+
+- `tools/ci/build-width.sh` (Linux, macOS) sizes a build by the memory the job may use - `MemTotal`, or less where the
+  job's cgroup v2 group or one above it sets `memory.high` or `memory.max` - and never exceeds the cores or falls below
+  one. With `--memory-kib` it prints that memory alone, for a workflow with its own arithmetic.
+- `tools/ci/with-display.sh` (Linux) runs a command on an `xvfb-run` display of its own, 1600x1200x24
+  (`RECKLESS_DISPLAY_SCREEN` names another) with `-noreset`, with `DISPLAY` and `WAYLAND_DISPLAY` unset, and returns the
+  command's exit status.
+
 ## Layout
 
 | Directory | What it is |
@@ -193,5 +210,5 @@ these scripts through the environment of its release job; the scripts never prin
 | `tests/` | The suites, and what every suite shares (`reckless_toolkit_test_support`), among it an app platform of the suites' own with no display (`FakeAppPlatform.h`). |
 | `cmake/` | The helpers above and the pins (`ToolkitPins.cmake`). |
 | `docs/` | The documents, every one listed in [docs/index.md](docs/index.md), and `docs/namespaces.dox`, every namespace documented once for Doxygen. |
-| `tools/` | The setup scripts, coverage on Windows, every consumer configured on this checkout (`check-consumers.sh`, CI's `consumers` job), the Linux test devices' setup, the license's reference signer (`licence.py`), the documents' check (`check-docs.py`), the README's filter for Doxygen, and the release signing every product shares (`sign-mac.sh`, `esigner-sign.ps1`, `installer/app.entitlements`; above, under Release signing). |
+| `tools/` | The setup scripts, the CI scripts products share (`ci/`; above, under CI scripts), coverage on Windows, every consumer configured on this checkout (`check-consumers.sh`, CI's `consumers` job), the Linux test devices' setup, the license's reference signer (`licence.py`), the documents' check (`check-docs.py`), the README's filter for Doxygen, and the release signing every product shares (`sign-mac.sh`, `esigner-sign.ps1`, `installer/app.entitlements`; above, under Release signing). |
 | `.githooks/` | `pre-commit` (the one identity, and staged C++ clean under clang-format 23.1.5) and `pre-push` (no push to `main`, no commit under another identity). |

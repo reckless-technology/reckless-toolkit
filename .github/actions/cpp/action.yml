@@ -62,11 +62,10 @@ runs:
           fi
           if [ -n "$missing" ]; then echo "::error::the runner lacks:$missing. sudo apt install $apt_line"; exit 1; fi
           compiler="gcc$(g++ -dumpversion | cut -d. -f1)"
-          mem_gb=$(( $(grep MemTotal /proc/meminfo | awk '{print $2}') / 1048576 ))
-          # A job per two thirds of a gigabyte, never more than the cores: a translation unit can peak past a gigabyte
-          # under gcc, and the out-of-memory killer would take the compilers down at a job per core.
-          jobs=$(( mem_gb * 2 / 3 )); [ "$jobs" -gt "$(nproc)" ] && jobs=$(nproc); [ "$jobs" -lt 1 ] && jobs=1
-          echo "$(nproc) cores, $mem_gb GB, $(. /etc/os-release && echo "$PRETTY_NAME"); $(g++ --version | head -1)"
+          # A job per 1.5 GiB of what the job may use, never more than the cores: a translation unit can peak past a
+          # gigabyte under gcc, and the out-of-memory killer would take the compilers down at a job per core.
+          jobs=$(tools/ci/build-width.sh 1536)
+          echo "$(nproc) cores, $(. /etc/os-release && echo "$PRETTY_NAME"); $(g++ --version | head -1)"
         else
           [ "$(uname -m)" = arm64 ] || { echo "::error::the macOS jobs run on Apple silicon; this runner is $(uname -m)"; exit 1; }
           for tool in clang cmake ninja xcrun lipo vtool; do
