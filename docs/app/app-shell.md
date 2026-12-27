@@ -65,23 +65,42 @@ loop ever returning**, so the platform runs the ending itself first (`AppPlatfor
 to its once-only ending; a platform that wraps another must forward it). Nothing after `RunApp` returns is certain to
 run.
 
+**An app that must ask before it ends** (unsaved changes) or needs time to finish sets `AppRunHooks::on_end_query`.
+`RunApp` asks it before the close button, macOS's terminate request or a termination signal ends the app:
+
+```cpp
+hooks.on_end_query = [&] {
+    if (!project.HasUnsavedChanges())
+    {
+        return reckless::app::EndAnswer::kEnd;
+    }
+    ShowUnsavedCard(); // does nothing while the card is already up: every further request asks again
+    return reckless::app::EndAnswer::kNotYet;
+};
+// Save, Don't Save: platform.Quit();   Cancel: platform.DeclineQuitFromOutside();
+```
+
+`Quit` always ends the app and is never asked about, so the app's own Quit command asks first and then calls it. An app
+that answers `kNotYet` to a SIGTERM stays alive until it ends itself. `on_session_query` remains Windows' own question
+at a log off, since the system shows its reason; a session ended by force asks nothing.
+
 - **macOS's terminate request** (the app menu's Quit, Cmd+Q, the Dock's quit Apple event, a logout or restart, and a
   termination signal - SIGTERM, SIGINT, SIGHUP - which the platform turns into the same request) runs the quit handler
   `RunApp` installs. AppKit is inside `-terminate:` then, and whatever it is answered it never lets `[NSApp run]`
   return: `NSTerminateNow` ends the process as the delegate returns, and `NSTerminateLater` makes it wait in a nested
   loop of its own (`NSModalPanelRunLoopMode`) for `replyToApplicationShouldTerminate:` and end the process from there.
   So **if the handler agreed** (it called `Quit`), the app's ending runs inside the request and the answer is
-  `NSTerminateNow`. If it declined with nothing to wait for, the answer is `NSTerminateCancel`, the app's no. **An app
-  that asks the person a question instead** (an unsaved-changes card) calls `AppPlatform::HoldQuitFromOutside` inside
-  its quit handler: the answer is `NSTerminateLater`, so a logout, restart or shutdown waits on the card as it does on
-  any app's. The person's answer settles it, once: Save or Don't Save calls `Quit`, and once that call has returned -
-  in AppKit's nested loop - the app's ending runs and then the yes; Cancel calls `DeclineQuitFromOutside`, the no, with
-  the program still running. The answers are `app/TerminateRequest.h`, which has no AppKit in it, so the fake platform
-  gives the same ones (`TerminateReply`, and `HasProcessEnded` once a yes would have ended the process), and
-  `tests/test_app_terminate_mac.mm` holds them on the real AppKit in a child process. Two earlier answers were wrong:
-  `NSTerminateNow` with the ending left to run after the loop ended the process before it ran, and `NSTerminateLater`
-  with `Quit` stopping the loop and the yes after the loop (`FinishQuitFromOutside`) hung for ever, the loop never
-  returning to read its stop.
+  `NSTerminateNow`. If it declined with nothing to wait for, the answer is `NSTerminateCancel`, the app's no. **For an
+  app that asks the person a question instead** (`on_end_query` answering `kNotYet`) `RunApp` calls
+  `AppPlatform::HoldQuitFromOutside` inside the quit handler: the answer is `NSTerminateLater`, so a logout, restart or
+  shutdown waits on the card as it does on any app's. The person's answer settles it, once: Save or Don't Save calls
+  `Quit`, and once that call has returned - in AppKit's nested loop - the app's ending runs and then the yes; Cancel
+  calls `DeclineQuitFromOutside`, the no, with the program still running. The answers are `app/TerminateRequest.h`,
+  which has no AppKit in it, so the fake platform gives the same ones (`TerminateReply`, and `HasProcessEnded` once a
+  yes would have ended the process), and `tests/test_app_terminate_mac.mm` holds them on the real AppKit in a child
+  process. Two earlier answers were wrong: `NSTerminateNow` with the ending left to run after the loop ended the process
+  before it ran, and `NSTerminateLater` with `Quit` stopping the loop and the yes after the loop
+  (`FinishQuitFromOutside`) hung for ever, the loop never returning to read its stop.
 - **Windows' session end.** At `WM_QUERYENDSESSION` the platform asks `AppRunHooks::on_session_query`: a reason
   ("Unsaved changes in Song") means the app began asking the person, and the platform holds the end with Windows' own
   `ShutdownBlockReasonCreate` and answers FALSE; empty lets it end. The card's answer ends the app (`Quit`, an ordinary

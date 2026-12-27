@@ -515,7 +515,8 @@ class AppPlatform
         @return  the process's exit code */
     virtual int Run() = 0;
 
-    /** The loop ends after the event being handled, Run returning. */
+    /** The loop ends after the event being handled, Run returning. The app's own word that it ends: nothing asks about
+        it (AppRunHooks::on_end_query is asked for what comes from outside, the close button among it). */
     virtual void Quit() = 0;
 
     /** What runs when the person asks the app to end from outside its windows (the app menu's Quit, the Dock), or the
@@ -524,10 +525,11 @@ class AppPlatform
         @param handler  the app's ending, called on the main thread */
     virtual void SetQuitHandler(std::function<void()> handler) = 0;
 
-    /** Called by the app, from inside its quit handler, when it did not end the loop because it asked the person a
-        question (an unsaved-changes card) and will answer later: the system's request that caused the quit - macOS's
-        terminate request - is held pending, not answered, so a logout waits on the card as it does on any app's. The
-        app then calls `Quit` (the person agreed: once that call's event has returned the app's ending runs -
+    /** RunApp calls this for an app that answers `kNotYet` (AppRunHooks::on_end_query); an app that sets a quit handler
+        of its own calls it. Called from inside the quit handler when it did not end the loop because it asked the
+       person a question (an unsaved-changes card) and will answer later: the system's request that caused the quit -
+       macOS's terminate request - is held pending, not answered, so a logout waits on the card as it does on any app's.
+       The app then calls `Quit` (the person agreed: once that call's event has returned the app's ending runs -
         `SetEndHandler` - and the request is answered yes, which ends the process with the loop never returning) or
         `DeclineQuitFromOutside` (the person canceled). Outside such a request it does nothing. */
     virtual void HoldQuitFromOutside()

@@ -84,12 +84,14 @@ void SendQuitAppleEvent()
 }
 
 /** The child: the real app runner on the real platform, ending as `name` says.
-    @param name    the case: accept, save, dont-save, cancel, cancel-then-accept, apple-event, signal
+    @param name    the case: accept, save, dont-save, cancel, cancel-then-accept, apple-event, signal,
+                   or query-save, query-cancel and query-signal, the same through AppRunHooks::on_end_query
     @param folder  where the child writes what it reached
     @return        the exit code, though a terminate request that is answered yes ends the process before it */
 int RunChild(const std::string &name, const std::filesystem::path &folder)
 {
-    const bool is_card = name == "save" || name == "dont-save" || name == "cancel" || name == "cancel-then-accept";
+    const bool is_card  = name == "save" || name == "dont-save" || name == "cancel" || name == "cancel-then-accept";
+    const bool is_query = name.starts_with("query-");
     std::unique_ptr<reckless::app::AppPlatform> platform =
         reckless::app::AppPlatform::Create("RecklessTerminateTest", {});
     reckless::app::AppPlatform &app = *platform;
@@ -145,16 +147,47 @@ int RunChild(const std::string &name, const std::filesystem::path &folder)
     };
 
     reckless::app::AppRunHooks hooks;
+    if (is_query)
+    {
+        // Asked by RunApp, which holds the request itself: the close button first, then the request while the card its
+        // press raised is up. One answer settles both.
+        hooks.on_end_query = [&, asked = 0]() mutable {
+            if (++asked == 1)
+            {
+                Touch(folder / "asked");
+                after(600, [&] {
+                    if (name == "query-cancel")
+                    {
+                        app.DeclineQuitFromOutside();
+                        Touch(folder / "declined");
+                    }
+                    else
+                    {
+                        app.Quit();
+                    }
+                });
+            }
+            else
+            {
+                Touch(folder / "asked-again");
+            }
+            return reckless::app::EndAnswer::kNotYet;
+        };
+    }
     hooks.on_end  = [&](std::optional<std::pair<int, int>>) { Touch(folder / "ended"); };
-    hooks.on_open = [&](reckless::app::AppWindow &) {
+    hooks.on_open = [&](reckless::app::AppWindow &window) {
         // Once the loop runs, after RunApp has set its quit handler (which agrees at once).
-        app.CallSoon([&] {
+        app.CallSoon([&, &window = window] {
             if (is_card)
             {
                 app.SetQuitHandler(show_card);
             }
+            if (is_query && name != "query-signal")
+            {
+                [[(__bridge NSView *)window.Handle() window] performClose:nil];
+            }
             Touch(folder / "running");
-            if (name != "signal")
+            if (name != "signal" && name != "query-signal")
             {
                 after(200, ask_to_end); // the parent sends SIGTERM itself
             }
@@ -360,6 +393,34 @@ TEST(AppTerminate, SigtermRunsTheAppsEndingAndEndsTheProcess)
     ASSERT_TRUE(child.WaitToReach("running", kEndSeconds)) << "the child's loop never ran";
     ASSERT_EQ(kill(child.Pid(), SIGTERM), 0);
     ExpectEndedWithItsEnding(child, "SIGTERM");
+}
+
+TEST(AppTerminate, AnAppAskedAtItsCloseButtonAndAgainAtTheQuitEndsAtItsOneAnswer)
+{
+    Child child("query-save");
+    ASSERT_TRUE(child.IsStarted());
+    ExpectEndedWithItsEnding(child, "asked, then ended");
+    EXPECT_TRUE(child.HasReached("asked"));
+    EXPECT_TRUE(child.HasReached("asked-again")) << "the terminate request asked too, while the card was up";
+}
+
+TEST(AppTerminate, AnAppAskedThatDeclinesGoesOn)
+{
+    Child child("query-cancel");
+    ASSERT_TRUE(child.IsStarted());
+    ASSERT_TRUE(child.WaitToReach("declined", kEndSeconds)) << "the card was never answered";
+    EXPECT_FALSE(child.WaitToEnd(1.5).has_value()) << "canceled: the program goes on";
+    EXPECT_FALSE(child.HasReached("ended"));
+}
+
+TEST(AppTerminate, SigtermAsksAnAppThatWantsToBeAsked)
+{
+    Child child("query-signal");
+    ASSERT_TRUE(child.IsStarted());
+    ASSERT_TRUE(child.WaitToReach("running", kEndSeconds)) << "the child's loop never ran";
+    ASSERT_EQ(kill(child.Pid(), SIGTERM), 0);
+    ExpectEndedWithItsEnding(child, "SIGTERM, asked");
+    EXPECT_TRUE(child.HasReached("asked"));
 }
 
 /** The suite, or - with --terminate-child <case> <folder> - one case's child.

@@ -904,8 +904,9 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
     # it needs a display, so it runs with the window suites (under xvfb-run in CI); on macOS Run takes the focus.
     if(RECKLESS_TOOLKIT_GUI)
         add_executable(reckless_app_platform_test tests/test_app_platform.cpp)
-        target_link_libraries(reckless_app_platform_test PRIVATE reckless_app_platform reckless_toolkit_test_support
-                                                                 reckless_warnings GTest::gtest_main)
+        target_link_libraries(reckless_app_platform_test PRIVATE reckless_app_platform reckless_app_shell
+                                                                 reckless_toolkit_test_support reckless_warnings
+                                                                 GTest::gtest_main)
         # TIMEOUT 30 on app_platform, clipboard and app_menu: a window suite once hung for two hours with no bound
         # (vst-plugins CI, 2026-11-16), and a hang is what the limit catches. It is not sized to the suites' own run
         # (milliseconds to a few seconds), because process launch is not theirs: on a slower or busier Windows host a
@@ -951,7 +952,7 @@ inline constexpr EmbeddedFile kEmbeddedFiles[] = {
         # Cancel, the Dock's quit Apple event, SIGTERM - and holds, with a bound on each wait, that the child ends with
         # the app's ending run (or, canceled, goes on). A fake platform cannot see the deadlock this guards against:
         # AppKit answering inside a nested loop of its own while `[NSApp run]` never returns. Its own main, not
-        # gtest_main, since the child is the same binary. TIMEOUT: seven children, each ending in under a second when
+        # gtest_main, since the child is the same binary. TIMEOUT: ten children, each ending in under a second when
         # it works and bounded at 15 s inside the suite when it does not - so 120 lets every case report its hang.
         if(APPLE)
             add_executable(reckless_app_terminate_test tests/test_app_terminate_mac.mm)

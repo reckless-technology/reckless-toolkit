@@ -54,6 +54,19 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
 
     std::unique_ptr<AppWindow>           window;
     std::unique_ptr<window::ChildWindow> child;
+    bool                                 has_ended = false;
+
+    // Everything outside the app's own code that ends it comes here: the app is asked first where it wants to be, and a
+    // system's request that came with this one is held while it says not yet. Held weakly by a call left in the
+    // platform's queue, which may outlive this run.
+    const auto ask_to_end = std::make_shared<std::function<void()>>([&platform, &hooks, &options, &has_ended] {
+        if (hooks.on_end_query && !options.is_smoke && !has_ended && hooks.on_end_query() == EndAnswer::kNotYet)
+        {
+            platform.HoldQuitFromOutside();
+            return;
+        }
+        platform.Quit();
+    });
 
     WindowOptions window_options;
     window_options.title              = name + "  v" + version;
@@ -73,7 +86,14 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
             on_full_screen(is_full_screen);
         }
     };
-    window_options.closing   = [&platform] { platform.CallSoon([&platform] { platform.Quit(); }); };
+    window_options.closing = [&platform, asking = std::weak_ptr<std::function<void()>>(ask_to_end)] {
+        platform.CallSoon([asking] {
+            if (const auto ask = asking.lock())
+            {
+                (*ask)();
+            }
+        });
+    };
     window_options.constrain = [minimum](gfx::PointF proposed) {
         return gfx::PointF{std::max(proposed.x, static_cast<float>(minimum.x)),
                            std::max(proposed.y, static_cast<float>(minimum.y))};
@@ -150,7 +170,6 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
 
     int  drawn       = 0;
     bool is_quitting = false;
-    bool has_ended   = false;
     child->SetFrameCallback([&, steps = view::FrameSteps{}]() mutable {
         if (has_ended)
         {
@@ -167,11 +186,7 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
             platform.CallSoon([&platform] { platform.Quit(); });
         }
     });
-    platform.SetQuitHandler([&platform] { platform.Quit(); });
-    if (hooks.on_session_end)
-    {
-        platform.SetSessionEndHandler(hooks.on_session_end);
-    }
+    platform.SetQuitHandler([ask_to_end] { (*ask_to_end)(); });
     if (hooks.on_session_query)
     {
         platform.SetSessionQueryHandler(hooks.on_session_query);
@@ -207,6 +222,18 @@ int RunApp(AppPlatform &platform, view::View &root, gfx::PointI minimum, const A
         }
     };
     platform.SetEndHandler(end);
+    if (hooks.on_session_end)
+    {
+        platform.SetSessionEndHandler(hooks.on_session_end);
+    }
+    else if (hooks.on_end_query)
+    {
+        // A session ended by force: with no handler the platform runs the quit handler, which would ask.
+        platform.SetSessionEndHandler([&platform, &end] {
+            platform.Quit();
+            end();
+        });
+    }
 
     const int code = platform.Run();
     end();
