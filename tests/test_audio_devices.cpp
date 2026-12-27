@@ -1598,9 +1598,10 @@ namespace
     @param api      the API's name, for the tables
     @param is_scheduler_timed  whether the machine is one whose timing is a hypervisor's
    (TestDevice::is_scheduler_timed, decided as the suite decides it for the API's audio): there the test's own clock
-   reads and wakes are late by milliseconds, so the median lateness is held to the millisecond and every message to 50
-   ms, and the close is judged only when the test closed in time and counts a message as after it only when it came 50
-   ms after. Real hardware is held to the strict bars: every message within the millisecond, and nothing at all after
+   reads and wakes are late by milliseconds, so every message is held to 50 ms and the median lateness to a millisecond
+   more than that of a thread of the test's own waking at the same times, which is what the machine makes of any
+   thread; and the close is judged only when the test closed in time and counts a message as after it only when it came
+   50 ms after. Real hardware is held to the strict bars: every message within the millisecond, and nothing at all after
    the close. */
 void SendAndReadBack(reckless::audio::MidiSystem &midi, int port, Collected &arrived, const std::string &api,
                      bool is_scheduler_timed)
@@ -1634,7 +1635,21 @@ void SendAndReadBack(reckless::audio::MidiSystem &midi, int port, Collected &arr
     want.emplace_back(past_sent, std::vector<std::uint8_t>(past, past + 3)); // due when it was sent
     std::stable_sort(want.begin(), want.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
 
-    const bool came = arrived.AwaitCount(static_cast<int>(want.size()));
+    // How late the machine wakes any thread, over the same times: a thread that does nothing but wait for each.
+    std::vector<double> wake_lateness;
+    std::thread         waking([&want, &wake_lateness] {
+        for (const auto &message : want)
+        {
+            std::this_thread::sleep_until(
+                std::chrono::steady_clock::time_point(std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::nanoseconds(message.first))));
+            wake_lateness.push_back(static_cast<double>(NowNanoseconds() - message.first) * 1e-3);
+        }
+    });
+    const bool          came = arrived.AwaitCount(static_cast<int>(want.size()));
+    waking.join();
+    std::sort(wake_lateness.begin(), wake_lateness.end());
+    const double wake_median = wake_lateness[wake_lateness.size() / 2];
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const int counted = arrived.count();
 
@@ -1697,6 +1712,7 @@ void SendAndReadBack(reckless::audio::MidiSystem &midi, int port, Collected &arr
         result.Row("lateness", "median " + Fixed(sorted[sorted.size() / 2], 1) + " us, earliest " +
                                    Fixed(sorted.front(), 1) + " us, latest " + Fixed(sorted.back(), 1) + " us");
     }
+    result.Row("a thread waking at the same times", "median " + Fixed(wake_median, 1) + " us late");
     result.Row("after the output closed",
                Str(after_close) + " messages" +
                    (is_scheduler_timed ? " (counted from 50 ms after CloseAll returned)" : ""));
@@ -1705,8 +1721,8 @@ void SendAndReadBack(reckless::audio::MidiSystem &midi, int port, Collected &arr
                                       (is_close_judged ? "" : ": too late to judge what left after it"));
     result
         .Row("held to", is_scheduler_timed
-                            ? "a scheduler-timed machine's bars: median within 1 ms, each within 50 ms, none 1 ms "
-                              "early; the close judged only when it began in time"
+                            ? "a scheduler-timed machine's bars: median within 1 ms of that thread's, each within 50 "
+                              "ms, none 1 ms early; the close judged only when it began in time"
                             : "real hardware's bars: each within 1 ms of its time (a poll period more for one "
                               "sent for a time past), none 1 ms early, nothing after the close")
         .Print();
@@ -1736,7 +1752,8 @@ void SendAndReadBack(reckless::audio::MidiSystem &midi, int port, Collected &arr
     }
     if (is_scheduler_timed && !sorted.empty())
     {
-        EXPECT_LE(sorted[sorted.size() / 2], 1000.0) << "the median message left more than a millisecond late";
+        EXPECT_LE(sorted[sorted.size() / 2], wake_median + 1000.0)
+            << "the median message left more than a millisecond later than the machine wakes a thread";
     }
     if (is_close_judged)
     {
