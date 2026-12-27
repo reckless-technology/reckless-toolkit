@@ -41,11 +41,37 @@ AppOptions ParseAppOptions(const std::vector<std::string> &arguments);
 using ChildMaker = std::function<std::unique_ptr<window::ChildWindow>(
     void *parent, view::View &root, int width, int height, float scale, std::unique_ptr<window::RunLoop> loop)>;
 
+/** An app's answer to being asked whether it may end (AppRunHooks::on_end_query). */
+enum class EndAnswer
+{
+    kEnd,    ///< end now
+    kNotYet, ///< go on: the app is asking the person, or finishing something, and ends or declines later
+};
+
 /** What RunApp says of the app and its window: its name and version, and the hooks it calls. */
 struct AppRunHooks
 {
     /** Called once a display frame with the seconds since the last (view::FrameSteps); may be empty. */
     std::function<void(double seconds)> on_frame;
+    /** Asked, on the main thread, before anything from outside the app's own code ends it: the window's close button,
+        macOS's terminate request (the app menu's Quit, the Dock, a logout) and a termination signal (SIGTERM, SIGINT,
+        SIGHUP on macOS and Linux). `kEnd` ends the app. `kNotYet` keeps the loop running, for as long as the app needs,
+        with a macOS request held unanswered; the app then either
+
+        - **ends itself** with `AppPlatform::Quit`, which always ends the app and is never asked about, or
+        - **declines** with `AppPlatform::DeclineQuitFromOutside`, when the person cancels: a held macOS request is
+          answered no, and a reason Windows shows for holding the session's end is taken away.
+
+        Either may also be called inside the hook, before it returns `kNotYet`, and is then the answer.
+
+        It is asked again at every further request, also while a question is already up: answer `kNotYet` and raise no
+        second one; the one answer settles them all. RunApp keeps no note of a question being up, so an answer that is
+        forgotten never leaves an app that cannot be closed. **An app that answers `kNotYet` to a termination signal
+        stays alive** until it ends itself. An app's own Quit command asks its own question and then calls `Quit`. A
+        smoke run is never asked, nor is an app whose session Windows ends by force (`on_session_end`, or without one
+        `on_end`, runs at once); to hold a session's end on Windows, set `on_session_query`. Empty, as every app was
+        before, ends the app at once. */
+    std::function<EndAnswer()> on_end_query;
     /** The app's ending: called once with where the window stood, before it closes, whichever way the app ends;
         may be empty. Mostly as the loop returns; but **a macOS terminate request** (the app menu's Quit, the Dock, a
         logout) **and a Windows session end with no `on_session_end` call it while the loop is still running**, and the

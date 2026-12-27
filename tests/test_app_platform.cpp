@@ -19,14 +19,19 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "AppPlatform.h"
+#include "AppRun.h"
 #include "SkiaCanvas.h"
 #include "TestHostWindow.h"
+#include "View.h"
+#include "Window.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -40,6 +45,7 @@
 
 #if defined(__linux__)
 #include "linux/KeySymShortcut.h"
+#include <csignal>
 #include <dlfcn.h>
 #include <unistd.h>
 // Xlib last: its macros (None, Bool, Status, True) would reach into the headers above.
@@ -113,6 +119,37 @@ void RunFor(reckless::app::AppPlatform &platform, double seconds)
     RunUntil(platform, [started, seconds] {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() >= seconds;
     });
+}
+#endif
+
+#if defined(_WIN32)
+constexpr int kAskings = 1; ///< the close button
+
+/** The person presses a window's close button.
+    @param window  the window */
+void PressClose(const reckless::app::AppWindow &window)
+{
+    PostMessageW(static_cast<HWND>(window.Handle()), WM_CLOSE, 0, 0);
+}
+#elif defined(__linux__)
+constexpr int kAskings = 2; ///< the close button, then a termination signal
+
+/** The person presses a window's close button: the window manager's WM_DELETE_WINDOW, from another connection.
+    @param window  the window */
+void PressClose(const reckless::app::AppWindow &window)
+{
+    Display *display = XOpenDisplay(nullptr);
+    ASSERT_NE(display, nullptr);
+    const auto id = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(window.Handle()));
+    XEvent     close{};
+    close.xclient.type         = ClientMessage;
+    close.xclient.window       = id;
+    close.xclient.message_type = XInternAtom(display, "WM_PROTOCOLS", False);
+    close.xclient.format       = 32;
+    close.xclient.data.l[0]    = static_cast<long>(XInternAtom(display, "WM_DELETE_WINDOW", False));
+    close.xclient.data.l[1]    = CurrentTime;
+    XSendEvent(display, id, False, NoEventMask, &close);
+    XCloseDisplay(display); // sends what is queued
 }
 #endif
 
@@ -591,6 +628,63 @@ TEST(AppPlatform, ADescriptorWatchedForTheAppIsPolledByTheLoopUntilItIsUnwatched
     platform->UnwatchFileDescriptor(424242);
     close(fds[0]);
     close(fds[1]);
+}
+#endif
+
+#if !defined(__APPLE__) // the Mac's is test_app_terminate_mac.mm
+TEST(AppPlatform, AnAppAskedAtItsCloseButtonGoesOnUntilItEndsItself)
+{
+    // The app runner on the real platform: the window's own close button - and on Linux then SIGTERM, whose quit
+    // handler is the platform's - asks the app, which is not ready, and the loop goes on until the app's own Quit.
+    const std::unique_ptr<reckless::app::AppPlatform> platform = PlatformOrNull();
+    REQUIRE_PLATFORM(platform);
+
+    /** A child window that draws nothing: the app's views are never shown. */
+    class QuietChild final : public reckless::window::ChildWindow
+    {
+      public:
+        void SetScale(float scale) override
+        {
+            static_cast<void>(scale);
+        }
+
+        void SetFrameCallback(std::function<void()> callback) override
+        {
+            frame_ = std::move(callback);
+        }
+
+      private:
+        std::function<void()> frame_; ///< RunApp's frame callback, never called
+    };
+
+    reckless::view::View root;
+    root.SetBounds({320, 240});
+    int                        asked = 0, ended = 0, ended_while_asked = -1;
+    reckless::app::AppRunHooks hooks;
+    hooks.on_end_query = [&] {
+        if (++asked == kAskings)
+        {
+            platform->CallSoon([&] {
+                ended_while_asked = ended;
+                platform->Quit();
+            });
+        }
+#if defined(__linux__)
+        else
+        {
+            platform->CallSoon([] { raise(SIGTERM); });
+        }
+#endif
+        return reckless::app::EndAnswer::kNotYet;
+    };
+    hooks.on_end  = [&](std::optional<std::pair<int, int>>) { ++ended; };
+    hooks.on_open = [&](reckless::app::AppWindow &window) { platform->CallSoon([&window] { PressClose(window); }); };
+    const auto make_child = [](void *, reckless::view::View &, int, int, float,
+                               std::unique_ptr<reckless::window::RunLoop>) { return std::make_unique<QuietChild>(); };
+    EXPECT_EQ(reckless::app::RunApp(*platform, root, {320, 240}, {}, "Asked Test", "0.0.0", make_child, hooks), 0);
+    EXPECT_EQ(asked, kAskings);
+    EXPECT_EQ(ended_while_asked, 0) << "not ready: the app had not ended";
+    EXPECT_EQ(ended, 1);
 }
 #endif
 
