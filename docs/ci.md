@@ -53,13 +53,13 @@ Jobs:
   `RECKLESS_AUDIO_REQUIRE=CoreAudio`, `RECKLESS_REQUIRE_WINDOW`.
 - `minimal`: no GUI, no audio device layer.
 - `consumers` (Linux): `tools/check-consumers.sh` clones the plugin suite, IR Capture, Amphitheater, Knect 4, Sudoku,
-  Sentinel and Reckless Studio at their default branches' heads through the consumer guard's deploy keys
-  ([consumers.md](consumers.md); Studio's suite dependency, the plugin suite, is cloned at Studio's pinned commit with
-  `CONSUMER_VST_PLUGINS_DEPLOY_KEY`), links this checkout in at each one's `external/reckless-toolkit`, configures each
-  as its own CI does and builds a few of its targets - the suite's `reckless_update_shared` and
-  `reckless_plugin_view_test`, IR Capture's `ir_capture_ui`, Amphitheater's `amphitheater_gui`, Knect 4's
-  `knect4_gui`, Sudoku's `sudoku_gui`, Sentinel's `Sentinel`, Studio's `studio_app_shell` and `studio_engine` - so a
-  target, CTest or option named as a product's, a header a product's shadows, or a moved function fails here.
+  Sentinel, Guardian and Reckless Studio at their default branches' heads through the consumer guard's deploy keys
+  ([consumers.md](consumers.md); a private library a product pins, the plugin suite or `reckless-arcade`, is cloned at
+  that commit with its own key), links this checkout in at each one's `external/reckless-toolkit`, configures each as
+  its own CI does and builds a few of its targets - the suite's `reckless_update_shared` and
+  `reckless_plugin_view_test`, IR Capture's `ir_capture_ui`, Amphitheater's `amphitheater_gui`, Knect 4's `knect4_gui`,
+  Sudoku's `sudoku_gui`, Sentinel's `Sentinel`, Guardian's `Guardian`, Studio's `studio_app_shell` and `studio_engine` -
+  so a target, CTest or option named as a product's, a header a product's shadows, or a moved function fails here.
 - `coverage`: gcc, gcovr on `core/`, `gfx/` but its Skia canvas, `input/` but its platforms' translation units,
   `look/`, `view/`, `net/`, `update/` and `licence/`, red under the floor `--fail-under-line` names; built with
   `-fprofile-update=atomic`, because the Ogg Vorbis suite opens files on eight threads at once and gcovr exited 64 on
