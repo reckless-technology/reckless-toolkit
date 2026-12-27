@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Every product built on the toolkit, configured on this checkout of it: vst-plugins, Reckless IR Capture, Reckless
-# Amphitheater, Knect 4, Reckless Sudoku, Sentinel and Reckless Studio, each at the head of its default branch with this toolkit in place of the
-# commit it pins, configured as its own CI configures it and a few of its targets built. A toolkit change that clashes
-# with a product - a target, a CTest or an option of the same name, an include a product's header shadows, a header or a
-# function a product calls that moved - fails here, on the toolkit's pull request, rather than at the product's next
-# submodule bump.
+# Amphitheater, Knect 4, Reckless Sudoku, Sentinel, Guardian and Reckless Studio, each at the head of its default branch
+# with this toolkit in place of the commit it pins, configured as its own CI configures it and a few of its targets
+# built. A toolkit change that clashes with a product - a target, a CTest or an option of the same name, an include a
+# product's header shadows, a header or a function a product calls that moved - fails here, on the toolkit's pull
+# request, rather than at the product's next submodule bump.
 #
 # Usage: tools/check-consumers.sh <work-dir> <fetch-dir> <python>
 #   <work-dir>   where the products' clones (src/<product>) and their build trees (build/<product>) are kept between
@@ -51,6 +51,7 @@ products=(
     "knect4|main|CONSUMER_KNECT4_DEPLOY_KEY|public|-DCMAKE_BUILD_TYPE=Release -DKNECT4_BUILD_TESTS=ON|knect4_gui"
     "sudoku|main|CONSUMER_SUDOKU_DEPLOY_KEY|public|-DCMAKE_BUILD_TYPE=Release -DSUDOKU_BUILD_TESTS=ON|sudoku_gui"
     "sentinel|main|CONSUMER_SENTINEL_DEPLOY_KEY|private|-DCMAKE_BUILD_TYPE=Release|Sentinel|reckless-arcade:ARCADE_READ_KEY:SENTINEL_ARCADE_DIR:cmake/arcade.cmake:SENTINEL_ARCADE_COMMIT"
+    "guardian|main|CONSUMER_GUARDIAN_DEPLOY_KEY|private|-DCMAKE_BUILD_TYPE=Release|Guardian|reckless-arcade:ARCADE_READ_KEY:GUARDIAN_ARCADE_DIR:cmake/arcade.cmake:GUARDIAN_ARCADE_COMMIT;vst-plugins:CONSUMER_VST_PLUGINS_DEPLOY_KEY:GUARDIAN_SUITE_DIR:cmake/suite.cmake:GUARDIAN_SUITE_COMMIT"
     "reckless-studio|main|CONSUMER_STUDIO_DEPLOY_KEY|private|-DCMAKE_BUILD_TYPE=Release|studio_app_shell studio_engine|vst-plugins:CONSUMER_VST_PLUGINS_DEPLOY_KEY:STUDIO_SUITE_DIR:cmake/suite.cmake:STUDIO_SUITE_COMMIT"
 )
 
@@ -93,8 +94,8 @@ for entry in "${products[@]}"; do
         set -euo pipefail
         # A private consumer is read through its own read-only deploy key, whose private half is this repository's
         # secret; a public one needs none and is cloned over https, which is what a checkout with no key can do.
-        # Amphitheater, Knect 4 and Sudoku went public and GPL on 2026-10-24 and have no key any more; vst-plugins
-        # and Sentinel are private and keep one each.
+        # Amphitheater, Knect 4 and Sudoku went public and GPL on 2026-10-24 and have no key any more; vst-plugins,
+        # Sentinel, Guardian and Reckless Studio are private and keep one each.
         key="${!key_variable:-}"
         if [ -n "$key" ]; then
             (umask 077; printf '%s\n' "$key" > "$key_dir/$product")

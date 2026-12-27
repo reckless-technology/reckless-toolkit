@@ -393,7 +393,7 @@ jobs:
         run: tools/check-warnings-option.sh "$RUNNER_TEMP/warnings-option"
 
   # Every product built on the toolkit - vst-plugins, Reckless IR Capture, Reckless Amphitheater, Knect 4, Reckless
-  # Sudoku and Sentinel - at the head of its default branch with this pull request's toolkit in place of the commit it pins,
+  # Sudoku, Sentinel, Guardian and Reckless Studio - at the head of its default branch with this pull request's toolkit in place of the commit it pins,
   # configured as the product configures itself and a few of its targets built (tools/check-consumers.sh): a target, a
   # CTest or an option of the same name as one of a product's, a header a product's own shadows, or a function a product
   # calls that moved fails the toolkit's pull request, not the product's next bump. Linux alone, the cheapest of the three platforms;
@@ -437,6 +437,7 @@ jobs:
         env:
           CONSUMER_VST_PLUGINS_DEPLOY_KEY: ${{ secrets.CONSUMER_VST_PLUGINS_DEPLOY_KEY }}
           CONSUMER_SENTINEL_DEPLOY_KEY: ${{ secrets.CONSUMER_SENTINEL_DEPLOY_KEY }}
+          CONSUMER_GUARDIAN_DEPLOY_KEY: ${{ secrets.CONSUMER_GUARDIAN_DEPLOY_KEY }}
           CONSUMER_STUDIO_DEPLOY_KEY: ${{ secrets.CONSUMER_STUDIO_DEPLOY_KEY }}
           ARCADE_READ_KEY: ${{ secrets.ARCADE_READ_KEY }}
           JOBS: ${{ steps.cpp.outputs.jobs }}
