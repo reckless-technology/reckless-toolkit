@@ -188,6 +188,17 @@ TEST(MenuBar, EachPlatformWritesAShortcutItsOwnWay)
     EXPECT_EQ(ShortcutText(Shortcut::Plain(ShortcutKey::kEscape), false), "Esc");
 }
 
+TEST(MenuBar, TheMacsApplicationMenuShortcutsAreListedOnEveryPlatform)
+{
+    // Hide, Hide Others and Quit, as a Mac draws them: what an app refuses when the person chooses its keys.
+    std::vector<std::string> written;
+    for (const Shortcut &shortcut : reckless::app::MacApplicationMenuShortcuts())
+    {
+        written.push_back(ShortcutText(shortcut, true));
+    }
+    EXPECT_EQ(written, (std::vector<std::string>{"\xe2\x8c\x98H", "\xe2\x8c\xa5\xe2\x8c\x98H", "\xe2\x8c\x98Q"}));
+}
+
 TEST(MenuBar, EntriesAreNumberedDepthFirstAndChosenByTheirActionThenTheirId)
 {
     std::vector<std::string> log;

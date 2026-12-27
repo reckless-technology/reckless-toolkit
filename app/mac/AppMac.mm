@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1350,16 +1351,18 @@ class MacPlatform final : public AppPlatform
             about.tag    = command;
         }
         [app_menu addItem:[NSMenuItem separatorItem]];
-        [app_menu addItemWithTitle:[@"Hide " stringByAppendingString:name] action:@selector(hide:) keyEquivalent:@"h"];
-        NSMenuItem *others               = [app_menu addItemWithTitle:@"Hide Others"
-                                                               action:@selector(hideOtherApplications:)
-                                                        keyEquivalent:@"h"];
-        others.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
+        const std::span<const Shortcut> shortcuts = MacApplicationMenuShortcuts(); // Hide, Hide Others, Quit
+        const auto                      add       = [app_menu](NSString *title, SEL action, const Shortcut &shortcut) {
+            NSEventModifierFlags mask      = 0;
+            NSString            *key       = KeyEquivalentOf(shortcut, mask);
+            NSMenuItem          *item      = [app_menu addItemWithTitle:title action:action keyEquivalent:key];
+            item.keyEquivalentModifierMask = mask;
+        };
+        add([@"Hide " stringByAppendingString:name], @selector(hide:), shortcuts[0]);
+        add(@"Hide Others", @selector(hideOtherApplications:), shortcuts[1]);
         [app_menu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
         [app_menu addItem:[NSMenuItem separatorItem]];
-        [app_menu addItemWithTitle:[@"Quit " stringByAppendingString:name]
-                            action:@selector(terminate:)
-                     keyEquivalent:@"q"];
+        add([@"Quit " stringByAppendingString:name], @selector(terminate:), shortcuts[2]);
         NSMenuItem *app_item = [[NSMenuItem alloc] init];
         app_item.submenu     = app_menu;
         [bar addItem:app_item];

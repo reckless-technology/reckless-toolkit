@@ -81,6 +81,11 @@ action included. The app menu macOS puts before the bar's menus has an About ite
 `MenuBar::about_id` names one of the bar's entries, which it then chooses as that entry's own click does: the app's own
 About window.
 
+The app menu keeps three keys of its own - Hide (Cmd+H), Hide Others (Cmd+Option+H) and Quit (Cmd+Q) - which macOS takes
+before the bar's menus see them. An app that lets the person choose its keys reads them from
+`MacApplicationMenuShortcuts` (`app/MenuBar.h`, the same list on every platform) and refuses them on a Mac. The menu is
+built from that list.
+
 ### Notes
 
 `MenuEntry::Note(text)` (and `view::MenuItem::is_note`) is a line of text that tells the person something - what is
