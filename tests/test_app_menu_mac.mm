@@ -10,8 +10,10 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <span>
 
 #include "AppPlatform.h"
+#include "MenuBar.h"
 
 /** A view that takes the keyboard and every key down, as a text view with the keyboard takes its own keys. */
 @interface RecklessKeyTaker : NSView
@@ -128,4 +130,35 @@ TEST(AppMenuBar, TheScreensBarShowsTheMenusAndTheWindowTakesTheirShortcuts)
     // A click on the item: its target, by its command number.
     [file performActionForItemAtIndex:0];
     EXPECT_EQ(new_games, 3);
+}
+
+TEST(AppMenuBar, TheApplicationMenuCarriesExactlyTheListedShortcuts)
+{
+    // What an app reads to refuse the keys macOS keeps (MacApplicationMenuShortcuts) against the menu AppKit has: the
+    // items of the application menu with a key, in order, each with its title, its key and its modifiers.
+    const auto platform = reckless::app::AppPlatform::Create("RecklessMenuTest", {});
+    platform->SetMenuBar({}, nullptr);
+    NSMutableArray<NSMenuItem *> *keyed = [NSMutableArray array];
+    for (NSMenuItem *item in [NSApp.mainMenu itemAtIndex:0].submenu.itemArray)
+    {
+        if (item.keyEquivalent.length > 0)
+        {
+            [keyed addObject:item];
+        }
+    }
+    NSArray<NSString *> *titles = @[ @"Hide RecklessMenuTest", @"Hide Others", @"Quit RecklessMenuTest" ];
+    const std::span<const reckless::app::Shortcut> listed = reckless::app::MacApplicationMenuShortcuts();
+    ASSERT_EQ(keyed.count, listed.size()) << "an item with a key the list lacks, or one listed that no item carries";
+    ASSERT_EQ(titles.count, listed.size());
+    for (std::size_t i = 0; i < listed.size(); ++i)
+    {
+        const reckless::app::Shortcut &shortcut = listed[i];
+        const NSEventModifierFlags     mask =
+            (shortcut.primary ? NSEventModifierFlagCommand : 0) | (shortcut.alt ? NSEventModifierFlagOption : 0) |
+            (shortcut.shift ? NSEventModifierFlagShift : 0) | (shortcut.control ? NSEventModifierFlagControl : 0);
+        EXPECT_TRUE([keyed[i].title isEqualToString:titles[i]]) << i << ": " << keyed[i].title.UTF8String;
+        ASSERT_EQ(keyed[i].keyEquivalent.length, 1U) << i;
+        EXPECT_EQ(static_cast<char32_t>([keyed[i].keyEquivalent characterAtIndex:0]), shortcut.character) << i;
+        EXPECT_EQ(keyed[i].keyEquivalentModifierMask, mask) << i;
+    }
 }

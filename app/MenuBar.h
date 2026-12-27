@@ -1,9 +1,11 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -197,6 +199,18 @@ struct MenuBar
         app's own About window); 0 for the system's standard About panel. The other platforms have no app menu. */
     int about_id{0};
 };
+
+/** The shortcuts of macOS's application menu, which the toolkit builds beside an app's own menus: Hide (Cmd+H), Hide
+    Others (Cmd+Option+H) and Quit (Cmd+Q), in the menu's order. The menu is built from this list, so the two cannot
+    disagree. macOS takes these keys before the app's own menus see them, so an app whose keys the person may choose
+    refuses them on a Mac. The list is the same on every platform; the other platforms have no such menu.
+    @return  the shortcuts, which live as long as the program */
+inline std::span<const Shortcut> MacApplicationMenuShortcuts()
+{
+    static const std::array<Shortcut, 3> shortcuts{Shortcut::Primary('h'), Shortcut::Primary('h', false, true),
+                                                   Shortcut::Primary('q')};
+    return shortcuts;
+}
 
 /**
     A menu bar as every platform shows it and every key reaches it: the bar the app set, its entries numbered one by
