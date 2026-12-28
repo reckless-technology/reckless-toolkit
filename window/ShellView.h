@@ -79,7 +79,7 @@ inline ShellStyle ShellStyleOf(view::Panel &panel)
         style.tooltip.background     = palette.panel.Brighter(0.08f);
         style.tooltip.outline        = palette.accent.WithAlpha(0.5f);
         style.tooltip.text           = palette.ink;
-        style.dialog                 = panel::DialogStyle(palette);
+        style.dialog                 = panel::DialogStyle(palette, series->chrome().plate_edge);
     }
     return style;
 }

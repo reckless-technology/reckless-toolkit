@@ -1634,6 +1634,91 @@ TEST(Button, ARightClickIsItsSecondActionWhenItHasOne)
     EXPECT_EQ(seconds, 1) << "dimmed: nothing";
 }
 
+TEST(Button, ADisabledButtonThatDidNotAskToRefuseStillClicks)
+{
+    Scene              s;
+    int                clicks = 0, seconds = 0;
+    view::Button::Look painted;
+    view::Button       roll(
+        "ROLL", [&](Canvas &, RectI, std::string_view, view::Button::Look look) { painted = look; }, [&] { ++clicks; });
+    roll.on_secondary_click = [&] { ++seconds; };
+    roll.SetBounds({10, 10, 60, 24});
+    s.left.AddChild(roll); // at (20, 20) in the root
+    roll.SetEnabled(false);
+    for (const bool is_right : {false, true})
+    {
+        s.router.Down({30.0f, 30.0f}, 1, is_right, {});
+        s.router.Up({30.0f, 30.0f}, {});
+    }
+    view::KeyEvent key;
+    key.key = view::Key::kReturn;
+    EXPECT_TRUE(roll.KeyPressed(key));
+    EXPECT_EQ(clicks, 2) << "by the pointer and by the key";
+    EXPECT_EQ(seconds, 1);
+    s.router.Down({30.0f, 30.0f}, 1, true, {});
+    roll.SetDimmed(true);
+    s.router.Up({30.0f, 30.0f}, {});
+    roll.SetDimmed(false);
+    EXPECT_EQ(seconds, 2) << "dimmed between a right press and its release, the action still runs";
+    RecordingCanvas canvas;
+    roll.Paint(canvas);
+    EXPECT_FALSE(painted.is_disabled) << "so a painter does not fade it";
+    s.router.Move({31.0f, 30.0f}, {});
+    EXPECT_EQ(roll.cursor, view::Cursor::kPointingHand);
+}
+
+TEST(Button, ADisabledButtonThatAskedRefusesAPressAKeyAndTheSecondActionAndItsPainterCanTell)
+{
+    Scene              s;
+    int                clicks = 0, seconds = 0;
+    view::Button::Look painted;
+    view::Button       roll(
+        "ROLL", [&](Canvas &, RectI, std::string_view, view::Button::Look look) { painted = look; }, [&] { ++clicks; });
+    roll.tooltip                    = "Rolls a design.";
+    roll.on_secondary_click         = [&] { ++seconds; };
+    roll.does_refuse_while_disabled = true;
+    roll.SetBounds({10, 10, 60, 24});
+    s.left.AddChild(roll); // at (20, 20) in the root
+    const auto press = [&](bool is_right) {
+        s.router.Down({30.0f, 30.0f}, 1, is_right, {});
+        s.router.Up({30.0f, 30.0f}, {});
+    };
+    view::KeyEvent space;
+    space.key       = view::Key::kCharacter;
+    space.character = U' ';
+
+    roll.SetEnabled(false);
+    press(false);
+    press(true);
+    EXPECT_FALSE(roll.KeyPressed(space));
+    EXPECT_EQ(clicks, 0) << "disabled: no click, by the pointer or a key";
+    EXPECT_EQ(seconds, 0) << "and no second action";
+    RecordingCanvas canvas;
+    roll.Paint(canvas);
+    EXPECT_TRUE(painted.is_disabled);
+    EXPECT_FALSE(painted.held);
+    s.router.Move({31.0f, 30.0f}, {});
+    EXPECT_EQ(roll.cursor, view::Cursor::kArrow);
+    EXPECT_EQ(roll.tooltip, "Rolls a design.") << "it still says what it does";
+
+    // A disabled parent disables it too, and a button disabled while it is held does nothing on the release.
+    roll.SetEnabled(true);
+    s.left.SetEnabled(false);
+    press(false);
+    EXPECT_EQ(clicks, 0);
+    s.left.SetEnabled(true);
+    s.router.Down({30.0f, 30.0f}, 1, false, {});
+    roll.SetEnabled(false);
+    s.router.Up({30.0f, 30.0f}, {});
+    EXPECT_EQ(clicks, 0) << "disabled between the press and the release";
+
+    roll.SetEnabled(true);
+    press(false);
+    EXPECT_EQ(clicks, 1) << "enabled again";
+    roll.Paint(canvas);
+    EXPECT_FALSE(painted.is_disabled);
+}
+
 TEST(Button, AMomentaryActionIsToldTheHeldStateAsAJuceButtonsIsDownReadsIt)
 {
     // The Comp's LISTEN: held while pressed with the pointer over it, let go when dragged off, held again when dragged

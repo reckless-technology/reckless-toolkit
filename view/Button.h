@@ -26,6 +26,9 @@ class Button final : public View
         bool held{false};   ///< pressed, the pointer still over it
         bool dimmed{false}; ///< disabled: drawn faded, and a press does nothing
         bool lamp{false};   ///< a toggle that shows whether it is on by a lamp on its plate, lit or dark
+        /** True while the button refuses input because it is not enabled: does_refuse_while_disabled is set and the
+            view or a parent is not enabled. Always false where it is not set. */
+        bool is_disabled{false};
     };
 
     /** How the plate is drawn: the panel's, normally the series' button plate.
@@ -52,6 +55,11 @@ class Button final : public View
         the button in place of the click; a release elsewhere runs nothing. Unset, a right press clicks as a left one
         does. A double click could not carry it: the first click of the pair would act before the second arrived. */
     std::function<void()> on_secondary_click;
+
+    /** True for a button that refuses a press, a key and the second action while it or a parent is not enabled
+        (SetEnabled), shows an arrow cursor, and tells its painter (Look::is_disabled). False, as it comes, for a button
+        that acts whether or not it is enabled. Set it before the button is first shown. */
+    bool does_refuse_while_disabled{false};
 
     /** Change the text; repaints when it differs.
         @param text  the new text */
@@ -138,7 +146,9 @@ class Button final : public View
         @param c  the canvas, in the button's local coordinates */
     void Paint(gfx::Canvas &c) override
     {
-        painter_(c, LocalBounds(), text_, look_);
+        Look shown        = look_;
+        shown.is_disabled = IsRefusing();
+        painter_(c, LocalBounds(), text_, shown);
         if (is_focused_)
         {
             c.SetColor(gfx::Color::FromRgb(255, 255, 255));
@@ -176,11 +186,11 @@ class Button final : public View
 
     /** Space or Return, with the keyboard on the button, is a click: a toggle flips and the action runs.
         @param key  the key pressed
-        @return     true for Space or Return, which the button used, unless it is dimmed */
+        @return     true for Space or Return, which the button used, unless it is dimmed or refusing */
     bool KeyPressed(const KeyEvent &key) override
     {
         const bool is_space = key.key == Key::kCharacter && key.character == U' ';
-        if ((key.key != Key::kReturn && !is_space) || look_.dimmed)
+        if ((key.key != Key::kReturn && !is_space) || !IsUsable())
         {
             return false;
         }
@@ -196,9 +206,14 @@ class Button final : public View
         return true;
     }
 
-    /** The pointer is over the plate: lit a shade. */
+    /** The pointer is over the plate: lit a shade; a button that refuses while disabled sets its cursor here, an arrow
+        where a press would do nothing. */
     void MouseEnter(const MouseEvent &) override
     {
+        if (does_refuse_while_disabled)
+        {
+            cursor = IsUsable() ? Cursor::kPointingHand : Cursor::kArrow;
+        }
         Set(true, look_.held);
     }
 
@@ -208,12 +223,12 @@ class Button final : public View
         Set(false, false);
     }
 
-    /** A press holds the plate down, unless the button is dimmed; a right press with a second action set waits for
-        its release instead.
+    /** A press holds the plate down, unless the button is dimmed or refusing; a right press with a second action set
+        waits for its release instead.
         @param e  the press: its position and button */
     void MouseDown(const MouseEvent &e) override
     {
-        if (look_.dimmed)
+        if (!IsUsable())
         {
             return;
         }
@@ -245,7 +260,7 @@ class Button final : public View
         if (secondary_pending_)
         {
             secondary_pending_ = false;
-            if (LocalBounds().ToFloat().Contains(e.position) && on_secondary_click)
+            if (!IsRefusing() && LocalBounds().ToFloat().Contains(e.position) && on_secondary_click)
             {
                 const auto action = on_secondary_click; // a copy: the action may destroy the button it belongs to
                 action();
@@ -256,7 +271,7 @@ class Button final : public View
         pressed_               = false;
         const bool inside      = LocalBounds().ToFloat().Contains(e.position);
         Set(inside, false);
-        if (was_pressed && inside && !look_.dimmed)
+        if (was_pressed && inside && IsUsable())
         {
             if (toggle_)
             {
@@ -271,6 +286,18 @@ class Button final : public View
     }
 
   private:
+    /** @return  true while the button refuses input because it is not enabled */
+    bool IsRefusing() const noexcept
+    {
+        return does_refuse_while_disabled && !IsEnabled();
+    }
+
+    /** @return  true while a press, a key and the second action act: neither dimmed nor refusing */
+    bool IsUsable() const noexcept
+    {
+        return !look_.dimmed && !IsRefusing();
+    }
+
     /** Move the look's over and held flags, repainting and telling OnHeldChanged's callback when held moved.
         @param over  the pointer is over the button
         @param held  pressed with the pointer over */

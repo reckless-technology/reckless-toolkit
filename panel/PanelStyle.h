@@ -100,11 +100,13 @@ inline view::MenuStyle MenuStyle(const look::Palette &palette)
 
 /** The series' legend plate (look::DrawSwitchPlate in the palette's colors), darker while a press holds it.
     @param palette  the plugin's palette
+    @param edge     where the plate's edge line lies
     @return         the painter, which keeps a copy of the palette */
-inline view::Switch::PlatePainter PlatePainter(const look::Palette &palette)
+inline view::Switch::PlatePainter PlatePainter(const look::Palette &palette,
+                                               look::PlateEdge      edge = look::PlateEdge::kOnFillBoundary)
 {
-    return [palette](gfx::Canvas &c, gfx::RectI bounds, bool held) {
-        look::DrawSwitchPlate(c, palette, bounds.width(), bounds.height(), held);
+    return [palette, edge](gfx::Canvas &c, gfx::RectI bounds, bool held) {
+        look::DrawSwitchPlate(c, palette, bounds.width(), bounds.height(), held, edge);
     };
 }
 
@@ -173,16 +175,18 @@ inline void DrawButtonText(gfx::Canvas &c, const look::Palette &palette, gfx::Re
     text in the button font (detail::DrawButtonText); a toggle - a button whose look carries the lamp - shows its state
     by a lamp at the plate's left (look::DrawPlateLamp), lit while on, and its text keeps clear of it.
     @param palette  the plugin's palette
+    @param edge     where the plate's edge line lies
     @return         the painter, which keeps a copy of the palette */
-inline view::Button::Painter ButtonPainter(const look::Palette &palette)
+inline view::Button::Painter ButtonPainter(const look::Palette &palette,
+                                           look::PlateEdge      edge = look::PlateEdge::kOnFillBoundary)
 {
-    return [palette](gfx::Canvas &c, gfx::RectI bounds, std::string_view text, view::Button::Look state) {
-        look::DrawButtonPlate(c, palette, bounds, state.on, state.over, state.held);
+    return [palette, edge](gfx::Canvas &c, gfx::RectI bounds, std::string_view text, view::Button::Look state) {
+        look::DrawButtonPlate(c, palette, bounds, state.on, state.over, state.held, edge);
         if (state.lamp)
         {
             look::DrawPlateLamp(c, bounds, state.on);
         }
-        detail::DrawButtonText(c, palette, bounds, text, state.dimmed, state.lamp, false);
+        detail::DrawButtonText(c, palette, bounds, text, state.dimmed || state.is_disabled, state.lamp, false);
     };
 }
 
@@ -190,21 +194,25 @@ inline view::Button::Painter ButtonPainter(const look::Palette &palette)
     plate's arrow at its right (look::DrawPlateArrow, in the ink as a switch's), so it reads as the drop-down it is and
     not as a button that acts, and its text keeping clear of the arrow.
     @param palette  the plugin's palette
+    @param edge     where the plate's edge line lies
     @return         the painter, which keeps a copy of the palette */
-inline view::Button::Painter MenuButtonPainter(const look::Palette &palette)
+inline view::Button::Painter MenuButtonPainter(const look::Palette &palette,
+                                               look::PlateEdge      edge = look::PlateEdge::kOnFillBoundary)
 {
-    return [palette](gfx::Canvas &c, gfx::RectI bounds, std::string_view text, view::Button::Look state) {
-        look::DrawButtonPlate(c, palette, bounds, state.on, state.over, state.held);
-        look::DrawPlateArrow(c, bounds, palette.ink.WithAlpha(state.dimmed ? 0.4f : 0.8f));
-        detail::DrawButtonText(c, palette, bounds, text, state.dimmed, false, true);
+    return [palette, edge](gfx::Canvas &c, gfx::RectI bounds, std::string_view text, view::Button::Look state) {
+        look::DrawButtonPlate(c, palette, bounds, state.on, state.over, state.held, edge);
+        look::DrawPlateArrow(c, bounds, palette.ink.WithAlpha(state.dimmed || state.is_disabled ? 0.4f : 0.8f));
+        detail::DrawButtonText(c, palette, bounds, text, state.dimmed || state.is_disabled, false, true);
     };
 }
 
 /** A question over the panel in the palette: its panel color under the ink, the accent round the card, the series'
     buttons, and a line to type into in the editor's look.
     @param palette  the plugin's palette
+    @param edge     where the edge line of its buttons' plates lies
     @return         the style */
-inline view::Dialog::Style DialogStyle(const look::Palette &palette)
+inline view::Dialog::Style DialogStyle(const look::Palette &palette,
+                                       look::PlateEdge      edge = look::PlateEdge::kOnFillBoundary)
 {
     view::Dialog::Style style;
     style.card           = palette.panel;
@@ -213,7 +221,7 @@ inline view::Dialog::Style DialogStyle(const look::Palette &palette)
     style.font           = gfx::Font(look::kPopupMenuFontSize);
     style.field          = ValueEditorStyle(gfx::Font(look::kValueBoxFontSize * look::kTextScale));
     style.field.outline  = look::colors::kEditorFocusedOutline;
-    style.button_painter = ButtonPainter(palette);
+    style.button_painter = ButtonPainter(palette, edge);
     style.button_height  = look::kPlateHeight;
     return style;
 }

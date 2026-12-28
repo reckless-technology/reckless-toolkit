@@ -979,6 +979,51 @@ TEST(AppWidgets, TheSliderFollowsThePointerAndTheWheelAndTellsEachNewValue)
     EXPECT_EQ(told, (std::vector<int>{10, 0, 1}));
 }
 
+TEST(AppWidgets, ADisabledSliderThatDidNotAskToRefuseStillFollowsTheHand)
+{
+    reckless::app::Slider slider(SuiteTheme(), 0, 10, 4);
+    slider.SetBounds({0, 0, 116, 20});
+    slider.SetEnabled(false);
+
+    reckless::view::MouseEvent press;
+    press.position = {116.0f, 10.0f};
+    slider.MouseEnter(press);
+    EXPECT_EQ(slider.cursor, reckless::view::Cursor::kPointingHand);
+    slider.MouseDown(press);
+    EXPECT_EQ(slider.value(), 10);
+    press.position = {0.0f, 10.0f};
+    slider.MouseDrag(press);
+    EXPECT_EQ(slider.value(), 0);
+    reckless::view::MouseEvent wheel;
+    wheel.wheel_y = 3.0f;
+    EXPECT_TRUE(slider.MouseWheel(wheel));
+    EXPECT_EQ(slider.value(), 1);
+}
+
+TEST(AppWidgets, ADisabledSliderThatAskedRefusesAPressADragAndTheWheel)
+{
+    reckless::app::Slider slider(SuiteTheme(), 0, 10, 4);
+    slider.SetBounds({0, 0, 116, 20});
+    std::vector<int> told;
+    slider.on_change                  = [&](int value) { told.push_back(value); };
+    slider.does_refuse_while_disabled = true;
+    slider.SetEnabled(false);
+
+    reckless::view::MouseEvent press;
+    press.position = {116.0f, 10.0f};
+    slider.MouseDown(press);
+    slider.MouseDrag(press);
+    reckless::view::MouseEvent wheel;
+    wheel.wheel_y = 3.0f;
+    EXPECT_FALSE(slider.MouseWheel(wheel)) << "the wheel goes on to whatever is under it";
+    EXPECT_EQ(slider.value(), 4);
+    EXPECT_TRUE(told.empty());
+
+    slider.SetEnabled(true);
+    slider.MouseDown(press);
+    EXPECT_EQ(slider.value(), 10);
+}
+
 TEST(AppWidgets, TextSectionsPlatesAndButtonsKeepWhatTheyAreGiven)
 {
     const reckless::app::Theme theme = SuiteTheme();

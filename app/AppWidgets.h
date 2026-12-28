@@ -169,6 +169,11 @@ class Slider final : public view::View
 
     std::function<void(int value)> on_change; ///< hears each new value from the person's hand
 
+    /** True for a slider that refuses a press, a drag and the wheel while it or a parent is not enabled (SetEnabled),
+        and shows an arrow cursor. False, as it comes, for a slider that follows the hand whether or not it is enabled.
+        Set it before the slider is first shown. */
+    bool does_refuse_while_disabled{false};
+
     /** @return  the value */
     int value() const noexcept
     {
@@ -205,25 +210,45 @@ class Slider final : public view::View
         c.DrawEllipse(gfx::RectF{x - 7.0f, y - 7.0f, 14.0f, 14.0f}, 1.0f);
     }
 
-    /** A press jumps to the pointer.
+    /** The pointer is over the slider: one that refuses while disabled sets its cursor here, an arrow while it
+        refuses. */
+    void MouseEnter(const view::MouseEvent &) override
+    {
+        if (does_refuse_while_disabled)
+        {
+            cursor = IsRefusing() ? view::Cursor::kArrow : view::Cursor::kPointingHand;
+        }
+    }
+
+    /** A press jumps to the pointer, unless the slider is refusing.
         @param e  the press */
     void MouseDown(const view::MouseEvent &e) override
     {
-        Follow(e.position.x);
+        if (!IsRefusing())
+        {
+            Follow(e.position.x);
+        }
     }
 
-    /** A drag follows it.
+    /** A drag follows it, unless the slider is refusing.
         @param e  the drag */
     void MouseDrag(const view::MouseEvent &e) override
     {
-        Follow(e.position.x);
+        if (!IsRefusing())
+        {
+            Follow(e.position.x);
+        }
     }
 
     /** The wheel steps the value by one.
         @param e  the wheel's travel
-        @return   true: the slider takes the wheel */
+        @return   true: the slider takes the wheel; false while it is refusing, the wheel going on up */
     bool MouseWheel(const view::MouseEvent &e) override
     {
+        if (IsRefusing())
+        {
+            return false;
+        }
         const float travel = std::abs(e.wheel_y) >= std::abs(e.wheel_x) ? e.wheel_y : e.wheel_x;
         if (travel != 0.0f)
         {
@@ -255,6 +280,12 @@ class Slider final : public view::View
         const float right = static_cast<float>(width()) - kInset;
         const float t     = right > left ? std::clamp((x - left) / (right - left), 0.0f, 1.0f) : 0.0f;
         Move(minimum_ + static_cast<int>(std::lround(t * static_cast<float>(maximum_ - minimum_))));
+    }
+
+    /** @return  true while the slider refuses input because it is not enabled */
+    bool IsRefusing() const noexcept
+    {
+        return does_refuse_while_disabled && !IsEnabled();
     }
 
     /** `value` held to the range, told when it moved.
@@ -289,9 +320,10 @@ class ChoicePlate
 {
   public:
     /** @param theme    the colors it is drawn in
-        @param caption  the caption; empty for none */
-    ChoicePlate(const Theme &theme, std::string caption)
-        : plate_(control_, std::move(caption), panel::PlatePainter(theme.Palette()),
+        @param caption  the caption; empty for none
+        @param edge     where the plate's edge line lies */
+    ChoicePlate(const Theme &theme, std::string caption, look::PlateEdge edge = look::PlateEdge::kOnFillBoundary)
+        : plate_(control_, std::move(caption), panel::PlatePainter(theme.Palette(), edge),
                  panel::SwitchStyle(theme.Palette())),
           caption_(theme.ink_dim, fonts::Caption(), gfx::Justify::kCentredLeft)
     {
@@ -372,11 +404,13 @@ class ChoicePlate
     @param text     the button's text
     @param clicked  its action
     @param toggle   true for a toggle, lit by a lamp while on
+    @param edge     where the plate's edge line lies
     @return         the button */
 inline std::unique_ptr<view::Button> MakeButton(const Theme &theme, std::string text, std::function<void()> clicked,
-                                                bool toggle = false)
+                                                bool            toggle = false,
+                                                look::PlateEdge edge   = look::PlateEdge::kOnFillBoundary)
 {
-    return std::make_unique<view::Button>(std::move(text), panel::ButtonPainter(theme.Palette()), std::move(clicked),
-                                          toggle);
+    return std::make_unique<view::Button>(std::move(text), panel::ButtonPainter(theme.Palette(), edge),
+                                          std::move(clicked), toggle);
 }
 } // namespace reckless::app
