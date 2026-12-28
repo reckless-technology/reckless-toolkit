@@ -1522,6 +1522,64 @@ TEST(SeriesPanel, ThePresetsPlateCarriesTheArrowOfAPlateThatOpensAMenu)
     EXPECT_EQ(c.paths, 1) << "the arrow every plate that opens a menu carries";
 }
 
+/** RowPanel in a chrome that asks for its plates' edge lines on the middle of a pixel. */
+class MiddleEdgePanel final : public panel::SeriesPanel
+{
+  public:
+    explicit MiddleEdgePanel(const view::PanelContext &context) : SeriesPanel(648, 238), face_(*this, context, Chrome())
+    {
+    }
+
+    reckless::panel::SeriesFace &face() noexcept override
+    {
+        return face_;
+    }
+
+    static panel::Chrome Chrome()
+    {
+        panel::Chrome chrome = TestChrome();
+        chrome.plate_edge    = look::PlateEdge::kOnPixelMiddle;
+        return chrome;
+    }
+
+  private:
+    panel::SeriesFace face_;
+};
+
+TEST(PanelStyle, EveryPlatePainterStrokesItsEdgeWhereItWasAsked)
+{
+    const auto  palette = look::Palette::Series(kPanelColor, Color{0xff334455});
+    const RectI box{0, 0, 96, 28};
+    const RectF boundary{1.0f, 1.0f, 94.0f, 26.0f};
+    const RectF middle{0.5f, 0.5f, 95.0f, 27.0f};
+    for (const auto edge : {look::PlateEdge::kOnFillBoundary, look::PlateEdge::kOnPixelMiddle})
+    {
+        const RectF     expected = edge == look::PlateEdge::kOnPixelMiddle ? middle : boundary;
+        RecordingCanvas c;
+        panel::ButtonPainter(palette, edge)(c, box, "OK", {});
+        panel::MenuButtonPainter(palette, edge)(c, box, "PRESETS", {});
+        panel::DialogStyle(palette, edge).button_painter(c, box, "OK", {});
+        panel::PlatePainter(palette, edge)(c, box, false);
+        ASSERT_EQ(c.rounded.size(), 4u);
+        for (const RectF &line : c.rounded)
+        {
+            EXPECT_EQ(line, expected);
+        }
+    }
+}
+
+TEST(SeriesPanel, ThePresetsPlateStrokesItsEdgeAsTheChromeAsks)
+{
+    Fixture         f;
+    const auto      p      = f.Open<MiddleEdgePanel>();
+    auto           &button = p->presets().button();
+    RecordingCanvas c;
+    button.SetBounds({0, 0, 96, 28});
+    button.Paint(c);
+    ASSERT_EQ(c.rounded.size(), 1u);
+    EXPECT_EQ(c.rounded[0], (RectF{0.5f, 0.5f, 95.0f, 27.0f}));
+}
+
 TEST(PanelStyle, AKnobsCaptionIsTheSeriesBoldCaptionAndItsBoxTheWidthAsked)
 {
     // The knob's dress: the caption in the caption font, 12.1 under the 1.1 text scale, bold, centered, in the ink; the

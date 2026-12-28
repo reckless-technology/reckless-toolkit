@@ -207,27 +207,44 @@ void FillDropShadow(gfx::Canvas &c, gfx::RectI target, gfx::Color color, int rad
     c.FillRect(area);
 }
 
+namespace
+{
+
+/** Strokes a plate's 1.2 px edge in the color set on the canvas.
+    @param c      the canvas
+    @param plate  the filled plate, on whole pixels, its corners 4
+    @param line   on the fill's boundary, or half a pixel outside it (corner 4.5), where at 1x the line's path is on
+                  the middle of a pixel and fills it rather than making two faint ones */
+void StrokePlateEdge(gfx::Canvas &c, gfx::RectF plate, PlateEdge line)
+{
+    const float out = line == PlateEdge::kOnPixelMiddle ? 0.5f : 0.0f;
+    c.DrawRoundedRect(plate.Expanded(out), 4.0f + out, 1.2f);
+}
+
+} // namespace
+
 void DrawLegendPlate(gfx::Canvas &c, int width, int height, bool is_button_down, gfx::Color plate,
-                     gfx::Color pressed_plate, gfx::Color edge, gfx::Color arrow)
+                     gfx::Color pressed_plate, gfx::Color edge, gfx::Color arrow, PlateEdge edge_line)
 {
     const auto rect = gfx::RectF(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)).Reduced(1.0f);
     FillDropShadow(c, rect.ToNearestInt(), gfx::colors::kBlack.WithAlpha(0.45f), 6, {2, 3});
     c.SetColor(is_button_down ? pressed_plate : plate);
     c.FillRoundedRect(rect, 4.0f);
     c.SetColor(edge);
-    c.DrawRoundedRect(rect, 4.0f, 1.2f);
+    StrokePlateEdge(c, rect, edge_line);
 
     DrawPlateArrow(c, gfx::RectI(width, height), arrow);
 }
 
-void DrawSwitchPlate(gfx::Canvas &c, const Palette &palette, int width, int height, bool is_button_down)
+void DrawSwitchPlate(gfx::Canvas &c, const Palette &palette, int width, int height, bool is_button_down,
+                     PlateEdge edge_line)
 {
     DrawLegendPlate(c, width, height, is_button_down, palette.plate, palette.plate.Darker(0.4f), palette.plate_edge,
-                    palette.ink.WithAlpha(0.8f));
+                    palette.ink.WithAlpha(0.8f), edge_line);
 }
 
 void DrawButtonPlate(gfx::Canvas &c, const Palette &palette, gfx::RectI bounds, bool on, bool is_mouse_over,
-                     bool is_button_down)
+                     bool is_button_down, PlateEdge edge_line)
 {
     // The same plate as a switch, without the switch's shadow, lit a shade under the mouse and a shade more
     // while held; the edge comes up with it and further while the button is on (a toggled CABINET MAKER).
@@ -237,7 +254,7 @@ void DrawButtonPlate(gfx::Canvas &c, const Palette &palette, gfx::RectI bounds, 
     c.SetColor(is_button_down ? fill.Brighter(kPlatePressedLift) : lit ? fill.Brighter(kPlateLitLift) : fill);
     c.FillRoundedRect(plate, 4.0f);
     c.SetColor(palette.plate_edge.WithMultipliedAlpha(on ? 1.8f : lit ? 1.6f : 1.0f));
-    c.DrawRoundedRect(plate, 4.0f, 1.2f);
+    StrokePlateEdge(c, plate, edge_line);
 }
 
 void DrawPlateArrow(gfx::Canvas &c, gfx::RectI bounds, gfx::Color arrow)

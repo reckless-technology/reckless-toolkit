@@ -164,6 +164,13 @@ class CompanyMark
     @param offset  where the shadow sits against the plate, in pixels */
 void FillDropShadow(gfx::Canvas &, gfx::RectI target, gfx::Color color, int radius, gfx::PointI offset);
 
+/** Where a plate's 1.2 px edge line lies. */
+enum class PlateEdge
+{
+    kOnFillBoundary, ///< its path on the boundary of the fill, half the line over it: two faint pixels at 1x
+    kOnPixelMiddle   ///< its path half a pixel outside the fill, on the middle of a pixel, which at 1x it fills
+};
+
 /** A dark legend plate screwed to the panel, like the model plate on an amp head, `width` by `height` from the
     canvas's origin: a drop shadow, the plate (`pressed_plate` while pressed), an edge, a small arrow at the right for
     the choice printed over it (kArrowInset, kArrowHalfWidth). The drawing is the series'; the four colors are the
@@ -174,17 +181,21 @@ void FillDropShadow(gfx::Canvas &, gfx::RectI target, gfx::Color color, int radi
     @param plate           the plate's color
     @param pressed_plate   the plate's color while pressed
     @param edge            the edge's color
-    @param arrow           the arrow's color */
+    @param arrow           the arrow's color
+    @param edge_line       where the edge line lies */
 void DrawLegendPlate(gfx::Canvas &, int width, int height, bool is_button_down, gfx::Color plate,
-                     gfx::Color pressed_plate, gfx::Color edge, gfx::Color arrow);
+                     gfx::Color pressed_plate, gfx::Color edge, gfx::Color arrow,
+                     PlateEdge edge_line = PlateEdge::kOnFillBoundary);
 
 /** Every switched setting in the series is a legend plate in its palette's colors: the plate, darker while pressed,
     its edge, the arrow in the ink. One drawing, a coloring per plugin: the same drop-downs across the suite, a
     two-way setting included - a toggle reads as a lever, a three-way choice never does.
     @param width           the plate's width, in design pixels
     @param height          the plate's height, in design pixels
-    @param is_button_down  true while the plate is pressed */
-void DrawSwitchPlate(gfx::Canvas &, const Palette &, int width, int height, bool is_button_down);
+    @param is_button_down  true while the plate is pressed
+    @param edge_line       where the edge line lies */
+void DrawSwitchPlate(gfx::Canvas &, const Palette &, int width, int height, bool is_button_down,
+                     PlateEdge edge_line = PlateEdge::kOnFillBoundary);
 
 /** A button is a legend plate too, without the switch's shadow - the Cab's drawer buttons, the Comp's LISTEN, the
     PRESETS plate: the plate `bounds` less a pixel, a shade lighter under the mouse (kPlateLitLift) and lighter again
@@ -192,9 +203,10 @@ void DrawSwitchPlate(gfx::Canvas &, const Palette &, int width, int height, bool
     @param bounds          the button's bounds, in the canvas's design pixels
     @param on              true while the button is toggled on
     @param is_mouse_over   true while the pointer is over the button
-    @param is_button_down  true while the button is pressed */
+    @param is_button_down  true while the button is pressed
+    @param edge_line       where the edge line lies */
 void DrawButtonPlate(gfx::Canvas &, const Palette &, gfx::RectI bounds, bool on, bool is_mouse_over,
-                     bool is_button_down);
+                     bool is_button_down, PlateEdge edge_line = PlateEdge::kOnFillBoundary);
 
 /** A menu's arrow on a button plate - a plate that opens a menu, the PRESETS plate among them - the legend plate's
     own arrow (DrawLegendPlate), so every plate that opens a menu reads as one: its center kArrowInset in from the

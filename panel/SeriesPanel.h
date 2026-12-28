@@ -84,6 +84,8 @@ struct Chrome
         geometry look::kKnobMargin fixes; the look layer reads the frame count from its height, so a strip of any
         count draws without telling it. */
     std::string knob{};
+    /** Where the edge line of every plate the panel draws lies: its switches, PRESETS and its questions' buttons. */
+    look::PlateEdge plate_edge{look::PlateEdge::kOnFillBoundary};
 };
 
 /** The knob bank's sizes on every panel of the series: the look's own numbers (LookMetrics.h), so a change to them
@@ -127,11 +129,12 @@ class PresetPlateView final : public view::View
                                the menu Reset to defaults alone
         @param palette         the plugin's palette
         @param panel           the panel the questions and messages are laid over; outlives the plate
-        @param reset_controls  puts every control on the panel back to its default; used only when there is no model */
+        @param reset_controls  puts every control on the panel back to its default; used only when there is no model
+        @param edge            where the edge lines of the plate and of its questions' buttons lie */
     PresetPlateView(view::PresetModel *model, const look::Palette &palette, view::View &panel,
-                    std::function<void()> reset_controls)
+                    std::function<void()> reset_controls, look::PlateEdge edge = look::PlateEdge::kOnFillBoundary)
         : model_(model), palette_(palette), panel_(panel), reset_controls_(std::move(reset_controls)),
-          button_(kNoPreset, MenuButtonPainter(palette), [this] { ShowMenu(); })
+          plate_edge_(edge), button_(kNoPreset, MenuButtonPainter(palette, edge), [this] { ShowMenu(); })
     {
         button_.tooltip = "Presets: the plugin's by name, save, save as, delete, load from a file, the folder, and "
                           "Reset to defaults.";
@@ -410,16 +413,16 @@ class PresetPlateView final : public view::View
     void Ask(std::string question, std::optional<std::string> text, std::string yes, std::string no,
              std::function<void(const std::string &)> on_yes)
     {
-        dialog_ =
-            std::make_unique<view::Dialog>(panel_, std::move(question), std::move(text), std::move(yes), std::move(no),
-                                           DialogStyle(palette_), [this, on_yes](std::optional<std::string> answer) {
-                                               dialog_.reset();
-                                               if (answer.has_value() && on_yes)
-                                               {
-                                                   on_yes(*answer);
-                                               }
-                                               Refresh();
-                                           });
+        dialog_ = std::make_unique<view::Dialog>(panel_, std::move(question), std::move(text), std::move(yes),
+                                                 std::move(no), DialogStyle(palette_, plate_edge_),
+                                                 [this, on_yes](std::optional<std::string> answer) {
+                                                     dialog_.reset();
+                                                     if (answer.has_value() && on_yes)
+                                                     {
+                                                         on_yes(*answer);
+                                                     }
+                                                     Refresh();
+                                                 });
     }
 
     /** What went wrong, said over the panel; nothing for nothing.
@@ -437,6 +440,7 @@ class PresetPlateView final : public view::View
     look::Palette                      palette_;        ///< the plugin's palette
     view::View                        &panel_;          ///< the panel the dialog is laid over
     std::function<void()>              reset_controls_; ///< Reset to defaults where there is no model
+    look::PlateEdge                    plate_edge_;     ///< where the plates' edge lines lie
     view::Button                       button_;         ///< the button that fills the plate
     std::unique_ptr<view::MenuSession> menu_;           ///< the open menu; null when closed
     std::unique_ptr<view::Dialog>      dialog_;         ///< the question or message over the panel; null when none
@@ -593,7 +597,8 @@ class SeriesFace
                                                                           : std::string_view(chrome_.knob)))),
           mark_(images_, Decode("RecklessRtLogo.png")),
           plate_(chrome_.plate.empty() ? gfx::Image() : Decode(chrome_.plate)),
-          presets_(context.presets, chrome_.palette, panel, [this] { ResetControls(); }),
+          presets_(
+              context.presets, chrome_.palette, panel, [this] { ResetControls(); }, chrome_.plate_edge),
           settings_(context.presets, chrome_.palette), io_levels_(chrome_.palette.ink)
     {
         panel_.AddChild(presets_);
@@ -690,7 +695,8 @@ class SeriesFace
     view::Switch &AddPlate(std::string_view id, std::string caption, std::string tip)
     {
         auto plate     = std::make_unique<view::Switch>(context_.parameter(id), std::move(caption),
-                                                        PlatePainter(chrome_.palette), SwitchStyle(chrome_.palette));
+                                                        PlatePainter(chrome_.palette, chrome_.plate_edge),
+                                                        SwitchStyle(chrome_.palette));
         plate->tooltip = std::move(tip);
         panel_.AddChild(*plate);
         panel_.AddChild(plate->caption());

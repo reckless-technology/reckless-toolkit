@@ -599,6 +599,31 @@ TEST(LookPlates, AButtonLightsUnderTheMouseAndMoreWhileHeldAndItsEdgeComesUpWhen
     }
 }
 
+TEST(LookPlates, APlateAskedForItsEdgeOnPixelMiddlesStrokesHalfAPixelOutsideTheSameFill)
+{
+    const auto      palette = look::Palette::Series(kPanel, kPlate);
+    constexpr auto  kMiddle = look::PlateEdge::kOnPixelMiddle;
+    RecordingCanvas legend;
+    look::DrawLegendPlate(legend, 100, 28, false, kPlate, kPlate, kPlate, look::colors::kInk, kMiddle);
+    RecordingCanvas toggle;
+    look::DrawSwitchPlate(toggle, palette, 100, 28, false, kMiddle);
+    RecordingCanvas button;
+    look::DrawButtonPlate(button, palette, {0, 0, 100, 28}, false, false, false, kMiddle);
+    for (const RecordingCanvas *c : {&legend, &toggle, &button})
+    {
+        const auto edges = c->Of("DrawRoundedRect");
+        ASSERT_EQ(edges.size(), 1u);
+        EXPECT_TRUE(Near(edges[0].rect, {0.5f, 0.5f, 99.0f, 27.0f})) << Str(edges[0].rect);
+        EXPECT_FLOAT_EQ(edges[0].value, 4.5f) << "the corner";
+        EXPECT_TRUE(Near(c->Of("FillRoundedRect").back().rect, {1.0f, 1.0f, 98.0f, 26.0f})) << "the fill stays";
+    }
+
+    RecordingCanvas usual;
+    look::DrawButtonPlate(usual, palette, {0, 0, 100, 28}, false, false, false);
+    EXPECT_TRUE(Near(usual.Of("DrawRoundedRect")[0].rect, {1.0f, 1.0f, 98.0f, 26.0f})) << "as it comes: the boundary";
+    EXPECT_FLOAT_EQ(usual.Of("DrawRoundedRect")[0].value, 4.0f);
+}
+
 TEST(LookPlates, AMenuPlatesArrowIsTheLegendPlatesAndAToggleLampMirrorsIt)
 {
     // The arrow a button that opens a menu carries is the legend plate's own: the same triangle, kArrowInset in from
